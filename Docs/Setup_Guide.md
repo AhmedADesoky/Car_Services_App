@@ -35,7 +35,7 @@ How we use Supabase:
 
 | Purpose | Role | Host : port | Env var |
 |---|---|---|---|
-| Migrations + seed | `postgres` | `aws-1-eu-west-1.pooler.supabase.com:5432` (**session** pooler) | `MIGRATION_DATABASE_URL` |
+| Migrations and access inspection | `postgres` | `aws-1-eu-west-1.pooler.supabase.com:5432` (**session** pooler) | `MIGRATION_DATABASE_URL` |
 | API at runtime | `app_rw` (NOBYPASSRLS) | `aws-1-eu-west-1.pooler.supabase.com:6543` (**transaction** pooler) | `DATABASE_URL` |
 
 The direct host `db.<ref>.supabase.co:5432` is IPv6-only and fails on many home networks — use the pooler.
@@ -52,26 +52,26 @@ copy .env.example .env      # skip if .env already exists
 Open `Backend\.env` and fill in:
 * `YOUR-DATABASE-PASSWORD` → the Supabase database password (Project Settings → Database).
 * `SUPABASE_SECRET_KEY` → the **new** (rotated) secret key.
-* `APP_DB_PASSWORD` and the same value inside `DATABASE_URL` → a long random password for the `app_rw` role.
+* `DATABASE_URL` → the connection string for the pre-provisioned `app_rw` role. The migration runner does not create roles or change credentials.
+* `MIGRATION_CONNECTION_MODE` → `session` for the Supabase session pooler in the table above, or `direct` for an authorized direct migration endpoint. Match the URI in `MIGRATION_DATABASE_URL`.
 * `JWT_ACCESS_SECRET` → 64 random characters.
 
 ```powershell
-npm run Db_Migrate      # creates schema app, tables, RLS policies, role app_rw
-npm run Db_Rls_Check    # must print "RLS coverage OK"
-npm run Db_Seed         # 3 synthetic stations: ALNOUR, SPEEDFIX, DELTA1
+npm run Db_Migrate      # authorized session connection and pre-provisioned app_rw required
+npm run Db_Rls_Check    # strict verification, exits nonzero while access findings remain
 npm run start:dev       # API on http://localhost:3000/v1
 ```
 Check:
 ```powershell
 curl http://localhost:3000/v1/health
 ```
-Expected: `{"status":"ok","db":"up",...}`. Then run the isolation tests:
-```powershell
+Expected: `{"status":"ok","db":"up",...}`. Run the isolation tests from `Backend/` using the local fixture. On Windows, use WSL with Docker integration. The fixture generates the connection settings and seeds its synthetic stations and users for the duration of the tests. [Disposable database setup](Database_Security_Foundation.md)
+
+```sh
 npm run test:isolation
 ```
 
-Seeded users in every station: `owner`, `karim.adel`, `accountant`. Their test password is
-`SEED_USER_PASSWORD` in your `.env`.
+`Db_Seed` is available only through the verified disposable test fixture. Use the harness to load the synthetic data.
 
 ### Backend layout
 ```
@@ -88,9 +88,9 @@ Backend/
   Database/Scripts/Run_Migrations.ts, Check_Rls_Coverage.ts
   Tests/Cross_Tenant/Cross_Tenant_Isolation.spec.ts
 ```
-**Adding a tenant table:** new file `Database/Migrations/000N_<Name>.sql` with `tenant_id uuid NOT NULL`,
+**Adding a tenant table:** new file `Database/Migrations/YYYYMMDDHHMM_<Module>_<What>.sql` with `tenant_id uuid NOT NULL`,
 `UNIQUE (tenant_id, id)`, composite FKs `(tenant_id, x_id)`, then `SELECT app.enable_tenant_rls('app.<table>');`.
-`npm run Db_Rls_Check` fails if you forget.
+Keep the historical `0001`–`0003` files under their original names. `npm run Db_Rls_Check` reports missing or invalid RLS along with database access findings.
 
 ---
 
@@ -103,8 +103,8 @@ Backend/
 5. Start the backend (`npm run start:dev`).
 6. Select the **App** run configuration → ▶ Run.
 
-Flow: **Station code** (`ALNOUR`) → **Sign in** (`karim.adel` + seed password) → **Home** shows
-*API: Connected* and *Supabase DB: Connected*. Tap **EN / عربي** to switch language — the layout mirrors to RTL.
+Use the station code and sign-in credentials assigned for your development database. On **Home**, check
+*API: Connected* and *Supabase DB: Connected*. Tap **EN / عربي** to switch language and mirror the layout to RTL.
 
 ### How the app reaches the backend
 | Where the app runs | BASE_URL | Set in |

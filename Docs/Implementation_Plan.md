@@ -48,7 +48,7 @@ The apps never call Supabase directly. The tenant comes **only** from our JWT `t
 * `GET /v1/health`, `POST /v1/devices/bind`, `POST /v1/auth/login`, `POST /v1/auth/refresh`, `GET /v1/auth/me`.
 * RFC 9457 errors, zod validation, Argon2id, a 5-attempt / 15-minute lockout, and refresh-token rotation with reuse detection.
 * Migrations: schema `app`, `uuidv7()`, `enable_tenant_rls()`, platform tables, identity tables, role `app_rw`.
-* `Db_Rls_Check` (CI gate) and `Cross_Tenant_Isolation.spec.ts`.
+* Backend CI compares disposable database findings with the unapproved access proposal and runs `Cross_Tenant_Isolation.spec.ts`. Use strict inspection to check for unresolved access findings. [Database access inspection](Database_Security_Foundation.md#access-inspection)
 
 **Android**
 * Modules: App, Core_Designsystem, Core_Network, Core_Security, Feature_Auth, Feature_Home.
@@ -59,7 +59,7 @@ The apps never call Supabase directly. The tenant comes **only** from our JWT `t
 * 21 notebooks with model code, training loops, evaluation and export, plus `Common_Utils`.
 
 ## 5. Next tasks (Sprint 1 of P1)
-1. Fill in `Backend/.env`, run `Db_Migrate`, `Db_Seed` and `test:isolation` (everyone).
+1. Run `npm run test:isolation` against its disposable PostgreSQL fixture. Configure `Backend/.env` and run `Db_Migrate` separately when setting up an authorized development database. [Disposable database setup](Database_Security_Foundation.md)
 2. Backend: `idempotency_keys`, `audit_logs` (hash chain), `outbox_events` migrations + interceptor.
 3. Backend: password change + forced change on first login, TOTP 2FA for owner / accountant.
 4. Android: QR scan on Bind (CameraX + ML Kit barcode), change-password screen (S2), Roboto Flex + Noto Kufi fonts in `res/font`.
