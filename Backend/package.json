@@ -13,7 +13,8 @@
     "Db_Seed": "ts-node Database/Seeds/Seed_Three_Tenants.ts",
     "Db_Rls_Check": "ts-node Database/Scripts/Check_Rls_Coverage.ts",
     "test": "jest",
-    "test:isolation": "jest Tests/Cross_Tenant"
+    "test:isolation": "ts-node Database/Testing/Start_Disposable_Postgres.ts Tests/Cross_Tenant",
+    "test:phase1a": "ts-node Database/Testing/Start_Disposable_Postgres.ts"
   },
   "jest": {
     "moduleFileExtensions": [

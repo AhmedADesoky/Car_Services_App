@@ -1,0 +1,5 @@
+{
+  "0001_Platform_Tables.sql": "fa64e709ca300de84445e0e9f62612a2d9b689ed362b6f846162882d2b2ff204",
+  "0002_Identity_Tables.sql": "9cf2e16c1949286eea8e11034e44a9b6d1bb1f50d885a6f69e45367bcf86807d",
+  "0003_App_Role_Grants.sql": "b7db44c7d56a8310d265b3b7f56f41a8df62fa0f2e14f31e582297236d2ddd40"
+}

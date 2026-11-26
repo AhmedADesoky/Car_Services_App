@@ -1,12 +1,10 @@
 /**
- * Seed_Three_Tenants.ts - synthetic data for development and the cross-tenant tests (spec P1).
+ * Seed_Three_Tenants.ts - synthetic data for the disposable PostgreSQL test fixture.
  * Creates 3 stations that deliberately share the same usernames, proving uniqueness is per tenant.
- * Test-only password comes from SEED_USER_PASSWORD in Backend/.env (never use a real password).
- * Usage: npm run Db_Seed   (idempotent - safe to run again)
+ * The fixture supplies its own seed password and bootstrap connection.
  */
 import * as argon2 from 'argon2';
-import { Client } from 'pg';
-import { migrationConfig } from '../Scripts/Db_Env';
+import { disposableFixture, fixtureClient, verifyDisposableSeedConnection } from '../Testing/Disposable_Db';
 
 const PERMISSIONS: Array<[string, string]> = [
   ['workers.create', 'Add workers'], ['workers.update', 'Edit workers'], ['workers.deactivate', 'Deactivate workers'],
@@ -42,13 +40,38 @@ const USERS = [
   { username: 'accountant', display: 'Accountant', role: 'accountant', locale: 'ar' },
 ];
 
-async function main(): Promise<void> {
-  const password = process.env.SEED_USER_PASSWORD;
-  if (!password || password.length < 8) throw new Error('Set SEED_USER_PASSWORD (8+ chars) in Backend/.env');
-  const hash = await argon2.hash(password, { type: argon2.argon2id });
+export function disposableSeedContext() {
+  if (process.env.NODE_ENV !== 'test') {
+    throw new Error('Run the disposable fixture with npm run test:phase1a');
+  }
+  return Object.freeze(disposableFixture());
+}
 
-  const client = new Client(migrationConfig());
-  await client.connect();
+export async function seedDisposableDatabase(expected?: ReturnType<typeof disposableSeedContext>): Promise<void> {
+  if (['DOTENV_OVERRIDE', 'DOTENV_CONFIG_OVERRIDE', 'DOTENV_PATH', 'DOTENV_CONFIG_PATH']
+    .some((name) => process.env[name])) {
+    throw new Error('Disposable seed refuses dotenv overrides or file paths');
+  }
+  const config = disposableSeedContext();
+  if (expected && Object.keys(config).some((key) => {
+    const field = key as keyof typeof config;
+    return config[field] !== expected[field];
+  })) {
+    throw new Error('Disposable seed connection settings changed');
+  }
+  const hash = await argon2.hash(config.seedPassword, { type: argon2.argon2id });
+
+  const client = fixtureClient(config.bootstrapUrl, config.ca);
+  try {
+    await client.connect().catch(() => { throw new Error('Disposable seed could not open its fixture connection'); });
+    await verifyDisposableSeedConnection(client, config);
+    await writeSeedRows(client, hash);
+  } finally {
+    await client.end();
+  }
+}
+
+async function writeSeedRows(client: ReturnType<typeof fixtureClient>, hash: string): Promise<void> {
   try {
     await client.query('BEGIN');
     for (const [code, name, limits] of [
@@ -121,12 +144,18 @@ async function main(): Promise<void> {
   } catch (error) {
     await client.query('ROLLBACK').catch(() => undefined);
     throw error;
-  } finally {
-    await client.end();
   }
 }
 
-main().catch((error) => {
-  console.error(error.message);
-  process.exit(1);
-});
+if (require.main === module) {
+  seedDisposableDatabase().catch((error: unknown) => {
+    const state = (error as { code?: string })?.code;
+    const message = error instanceof Error ? error.message : '';
+    if (/^(Disposable seed |Unexpected .* for disposable seed$|Invalid disposable |Disposable connections |Run the disposable fixture )/.test(message)) {
+      console.error(message);
+    } else {
+      console.error(typeof state === 'string' && /^[A-Z0-9_]+$/.test(state) ? `Disposable seed failed (${state})` : 'Disposable seed failed');
+    }
+    process.exitCode = 1;
+  });
+}

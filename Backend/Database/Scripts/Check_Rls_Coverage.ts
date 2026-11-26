@@ -1,44 +1,64 @@
-/**
- * Check_Rls_Coverage.ts - CI gate (spec section 3.8).
- * Fails if any table in schema "app" with a tenant_id column is missing
- * ENABLE RLS, FORCE RLS or the tenant_isolation policy.
- * Usage: npm run Db_Rls_Check
- */
+/** Inspect tenant RLS, app object privileges, and defaults for roles that create app objects. */
 import { Client } from 'pg';
+import { connectDisposable } from '../Testing/Disposable_Db';
+import { describeDatabaseAccessFinding, inspectDatabaseAccess } from './Db_Acl';
+import { compareProposedDatabaseBaseline } from './Db_Acl_Baseline';
 import { migrationConfig } from './Db_Env';
 
-const SQL = `
-SELECT c.relname AS table_name, c.relrowsecurity AS rls_enabled, c.relforcerowsecurity AS rls_forced,
-       EXISTS (SELECT 1 FROM pg_policies p
-               WHERE p.schemaname = 'app' AND p.tablename = c.relname AND p.policyname = 'tenant_isolation') AS has_policy
-FROM pg_class c
-JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'app'
-WHERE c.relkind = 'r'
-  AND EXISTS (SELECT 1 FROM information_schema.columns col
-              WHERE col.table_schema = 'app' AND col.table_name = c.relname AND col.column_name = 'tenant_id')
-  AND c.relname NOT IN ('tenant_usage')   -- platform metering table (platform role only)
-ORDER BY 1`;
-
-async function main(): Promise<void> {
-  const client = new Client(migrationConfig());
-  await client.connect();
+async function main(args: string[]): Promise<void> {
+  const mode = args[0] ?? '--strict';
+  if (args.length > 1 || !['--report', '--strict', '--compare-proposed-baseline'].includes(mode)) {
+    console.error('Usage: npm run Db_Rls_Check -- [--report|--strict|--compare-proposed-baseline]');
+    process.exitCode = 1;
+    return;
+  }
+  const compare = mode === '--compare-proposed-baseline';
+  const strict = mode === '--strict';
+  const client = compare ? await connectDisposable('migration') : new Client(migrationConfig());
   try {
-    const { rows } = await client.query(SQL);
-    const bad = rows.filter((r) => !r.rls_enabled || !r.rls_forced || !r.has_policy);
-    rows.forEach((r) =>
-      console.log(`${bad.includes(r) ? 'FAIL' : 'ok  '} ${r.table_name}`),
-    );
-    if (bad.length > 0) {
-      console.error(`${bad.length} tenant table(s) missing RLS/FORCE/policy`);
-      process.exit(1);
+    if (!compare) await client.connect();
+    await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    const report = await inspectDatabaseAccess(client);
+    await client.query('COMMIT');
+    for (const table of report.tenantRls) {
+      if (table.enabled && table.forced && table.tenantPolicy && !table.extraPermissivePolicy) {
+        console.log(`RLS verified: app.${table.name}`);
+      }
     }
-    console.log('RLS coverage OK');
+    const outcome = strict ? 'FAIL' : 'GAP';
+    report.findings.forEach((finding) => console.log(`${outcome}: ${finding}`));
+    if (compare) {
+      let drift: ReturnType<typeof compareProposedDatabaseBaseline>;
+      try {
+        drift = compareProposedDatabaseBaseline(report.normalizedFindings);
+      } catch {
+        console.error('The unapproved database access proposal could not be read or validated.');
+        process.exitCode = 1;
+        return;
+      }
+      const { added, removed } = drift;
+      added.forEach((finding) => console.error(`ADDED: ${describeDatabaseAccessFinding(finding)}`));
+      removed.forEach((finding) => console.error(`REMOVED: ${describeDatabaseAccessFinding(finding)}`));
+      if (added.length > 0 || removed.length > 0) {
+        console.error('Disposable database findings differ from the unapproved review proposal. Review the changes.');
+        process.exitCode = 1;
+      } else {
+        console.log(`Disposable database findings match the unapproved review proposal (${report.findings.length} findings). Security approval remains pending.`);
+      }
+    } else if (report.findings.length === 0) {
+      console.log('RLS coverage and database access checks OK');
+    } else {
+      console.log(`${report.findings.length} database access finding(s) require attention`);
+      if (strict) process.exitCode = 1;
+    }
   } finally {
     await client.end();
   }
 }
 
-main().catch((error) => {
-  console.error(error.message);
-  process.exit(1);
-});
+if (require.main === module) {
+  main(process.argv.slice(2)).catch(() => {
+    console.error('Database access inspection could not complete. Check the migration connection and arguments.');
+    process.exitCode = 1;
+  });
+}

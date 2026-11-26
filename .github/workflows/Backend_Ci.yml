@@ -1,32 +1,45 @@
 name: Backend_Ci
 on:
   pull_request:
-    paths: ["Backend/**", ".github/workflows/Backend_Ci.yml"]
+    paths:
+      - "Backend/**"
+      - "Api_Contract/**"
+      - ".github/workflows/Backend_Ci.yml"
+      - "Android_App/Core_Security/src/main/java/com/carservices/core/security/Session_Store.kt"
+      - "Android_App/Feature_Home/src/main/java/com/carservices/feature/home/Home_View_Model.kt"
   push:
     branches: [main]
-    paths: ["Backend/**"]
+    paths:
+      - "Backend/**"
+      - "Api_Contract/**"
+      - ".github/workflows/Backend_Ci.yml"
+      - "Android_App/Core_Security/src/main/java/com/carservices/core/security/Session_Store.kt"
+      - "Android_App/Feature_Home/src/main/java/com/carservices/feature/home/Home_View_Model.kt"
+permissions:
+  contents: read
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: Backend
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: '22.23.5'
           cache: npm
           cache-dependency-path: Backend/package-lock.json
       - run: npm ci
       - run: npm run typecheck
       - run: npm run build
-      # Isolation tests run against a dedicated Supabase CI project (secrets set in repo settings)
-      - run: npm run Db_Migrate && npm run Db_Rls_Check && npm run Db_Seed && npm test
-        if: ${{ env.MIGRATION_DATABASE_URL != '' }}
-        env:
-          MIGRATION_DATABASE_URL: ${{ secrets.CI_MIGRATION_DATABASE_URL }}
-          DATABASE_URL: ${{ secrets.CI_DATABASE_URL }}
-          APP_DB_PASSWORD: ${{ secrets.CI_APP_DB_PASSWORD }}
-          JWT_ACCESS_SECRET: ${{ secrets.CI_JWT_ACCESS_SECRET }}
-          SEED_USER_PASSWORD: ${{ secrets.CI_SEED_USER_PASSWORD }}
+      - name: Report fixture toolchain
+        run: |
+          node --version
+          docker version --format '{{.Server.Version}}'
+          openssl version
+      - name: Disposable PostgreSQL and auth compatibility
+        run: npm run test:phase1a

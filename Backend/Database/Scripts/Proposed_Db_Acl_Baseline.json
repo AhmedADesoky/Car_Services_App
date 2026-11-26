@@ -1,0 +1,25 @@
+{
+  "formatVersion": 1,
+  "status": "proposed-unapproved",
+  "scope": "disposable-phase1a-legacy",
+  "reviewNote": "Unresolved access findings observed on the disposable Phase 1A fixture. A comparison match confirms the observations are unchanged. Security approval and hosted parity remain pending.",
+  "findings": [
+    { "code": "default-grant", "scope": "app", "kind": "relation", "creator": "phase1a_migrator", "role": "app_rw", "viaRole": null, "grantor": "phase1a_migrator", "privilege": "DELETE", "grantOption": false },
+    { "code": "default-grant", "scope": "app", "kind": "relation", "creator": "phase1a_migrator", "role": "app_rw", "viaRole": null, "grantor": "phase1a_migrator", "privilege": "INSERT", "grantOption": false },
+    { "code": "default-grant", "scope": "app", "kind": "relation", "creator": "phase1a_migrator", "role": "app_rw", "viaRole": null, "grantor": "phase1a_migrator", "privilege": "SELECT", "grantOption": false },
+    { "code": "default-grant", "scope": "app", "kind": "relation", "creator": "phase1a_migrator", "role": "app_rw", "viaRole": null, "grantor": "phase1a_migrator", "privilege": "UPDATE", "grantOption": false },
+    { "code": "default-grant", "scope": "app", "kind": "routine", "creator": "phase1a_migrator", "role": "app_rw", "viaRole": null, "grantor": "phase1a_migrator", "privilege": "EXECUTE", "grantOption": false },
+    { "code": "default-grant", "scope": "global", "kind": "routine", "creator": "phase1a_migrator", "role": "PUBLIC", "viaRole": null, "grantor": "phase1a_migrator", "privilege": "EXECUTE", "grantOption": false },
+    { "code": "object-grant", "kind": "relation", "name": "tenant_usage", "role": "app_rw", "viaRole": null, "grantor": "phase1a_migrator", "privilege": "DELETE", "grantOption": false },
+    { "code": "object-grant", "kind": "relation", "name": "tenant_usage", "role": "app_rw", "viaRole": null, "grantor": "phase1a_migrator", "privilege": "INSERT", "grantOption": false },
+    { "code": "object-grant", "kind": "relation", "name": "tenant_usage", "role": "app_rw", "viaRole": null, "grantor": "phase1a_migrator", "privilege": "SELECT", "grantOption": false },
+    { "code": "object-grant", "kind": "relation", "name": "tenant_usage", "role": "app_rw", "viaRole": null, "grantor": "phase1a_migrator", "privilege": "UPDATE", "grantOption": false },
+    { "code": "object-grant", "kind": "routine", "name": "enable_tenant_rls(tbl regclass)", "role": "app_rw", "viaRole": null, "grantor": "phase1a_migrator", "privilege": "EXECUTE", "grantOption": false },
+    { "code": "object-grant", "kind": "routine", "name": "touch_updated_at()", "role": "app_rw", "viaRole": null, "grantor": "phase1a_migrator", "privilege": "EXECUTE", "grantOption": false },
+    { "code": "object-grant", "kind": "routine", "name": "current_tenant_id()", "role": "PUBLIC", "viaRole": null, "grantor": "phase1a_migrator", "privilege": "EXECUTE", "grantOption": false },
+    { "code": "object-grant", "kind": "routine", "name": "enable_tenant_rls(tbl regclass)", "role": "PUBLIC", "viaRole": null, "grantor": "phase1a_migrator", "privilege": "EXECUTE", "grantOption": false },
+    { "code": "object-grant", "kind": "routine", "name": "touch_updated_at()", "role": "PUBLIC", "viaRole": null, "grantor": "phase1a_migrator", "privilege": "EXECUTE", "grantOption": false },
+    { "code": "object-grant", "kind": "routine", "name": "uuidv7()", "role": "PUBLIC", "viaRole": null, "grantor": "phase1a_migrator", "privilege": "EXECUTE", "grantOption": false },
+    { "code": "invalid-rls", "name": "tenant_usage", "enabled": false, "forced": false, "tenantPolicy": false, "extraPermissivePolicy": false }
+  ]
+}
