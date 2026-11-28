@@ -52,13 +52,16 @@ copy .env.example .env      # skip if .env already exists
 Open `Backend\.env` and fill in:
 * `YOUR-DATABASE-PASSWORD` → the Supabase database password (Project Settings → Database).
 * `SUPABASE_SECRET_KEY` → the **new** (rotated) secret key.
-* `DATABASE_URL` → the connection string for the pre-provisioned `app_rw` role. The migration runner does not create roles or change credentials.
+* `DATABASE_URL` → the connection string for the pre-provisioned `app_rw` role. The Admin API uses a separate `PLATFORM_DATABASE_URL`. The migration runner does not create login roles or change credentials.
 * `MIGRATION_CONNECTION_MODE` → `session` for the Supabase session pooler in the table above, or `direct` for an authorized direct migration endpoint. Match the URI in `MIGRATION_DATABASE_URL`.
+* `DB_SSL_CA_PATH` → the production database trust anchor. Standalone tools can override it with `MIGRATION_DB_SSL_CA_PATH`. Strip SSL settings and routing overrides from the DSN. Only one `application_name` query option is accepted.
+* `TRUST_PROXY` → trusted peer IP addresses or CIDRs. Leave unset for direct connections. Replace the old numeric hop count with the trusted proxy addresses. Admin also requires a valid `PLATFORM_ALLOWED_IPS` list or an explicit empty-list override on an independently enforced private network.
 * `JWT_ACCESS_SECRET` → 64 random characters.
+* `JWT_ACCESS_SECRET_PREVIOUS` → optional Station verification key for planned signing-key rotation. First distribute both keys to every Station replica while keeping the current signer. Then make the new key the signer and keep the old key for verification for the maximum lifetime of outstanding access and MFA tokens. Remove the old key after the overlap. Remove a compromised key immediately. Admin uses a separate signing key.
 
 ```powershell
-npm run Db_Migrate      # authorized session connection and pre-provisioned app_rw required
-npm run Db_Rls_Check    # strict verification, exits nonzero while access findings remain
+npm run Db_Migrate      # verified session connection and pre-provisioned database roles
+npm run Db_Rls_Check    # strict verification, exits nonzero on policy drift
 npm run start:dev       # API on http://localhost:3000/v1
 ```
 Check:
@@ -66,6 +69,8 @@ Check:
 curl http://localhost:3000/v1/health
 ```
 Expected: `{"status":"ok","db":"up",...}`. Run the isolation tests from `Backend/` using the local fixture. On Windows, use WSL with Docker integration. The fixture generates the connection settings and seeds its synthetic stations and users for the duration of the tests. [Disposable database setup](Database_Security_Foundation.md)
+
+Use `GET /v1/ready` for Station API readiness. It returns `503 DATABASE_UNAVAILABLE` when the API cannot read from its database. `/v1/health` keeps returning the structured health state for mobile clients, including during database downtime. Both API entrypoints emit JSON logs. Configure ingress to exclude authorization headers, request bodies, and invitation URLs before enabling operational telemetry.
 
 ```sh
 npm run test:isolation

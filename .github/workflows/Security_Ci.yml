@@ -1,0 +1,63 @@
+name: Security_Ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+    paths:
+      - 'Backend/**'
+      - '.github/workflows/Security_Ci.yml'
+permissions:
+  contents: read
+
+jobs:
+  gitleaks:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan pull request commits for secrets
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          GITLEAKS_IMAGE: ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+        run: |
+          if [[ ! "$PR_BASE_SHA" =~ ^[a-f0-9]{40}$ ]]; then
+            printf '%s\n' 'Missing or invalid pull request base commit' >&2
+            exit 1
+          fi
+          git merge-base --is-ancestor "$PR_BASE_SHA" HEAD
+          git_dir="$(git rev-parse --absolute-git-dir)"
+
+          # Scan Git history without loading configuration or ignore files from the PR worktree.
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" --env HOME=/tmp --env GIT_DIR=/history \
+            --mount "type=bind,source=${git_dir},target=/history,readonly" \
+            "$GITLEAKS_IMAGE" git --no-banner --redact=100 --exit-code=1 --ignore-gitleaks-allow \
+            --log-opts="--full-history --diff-merges=first-parent ${PR_BASE_SHA}..HEAD" /history
+
+  trivy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the backend production image
+        run: docker build --tag vehicle-service-backend:security Backend
+      - name: Scan the image for high and critical vulnerabilities
+        env:
+          TRIVY_IMAGE: ghcr.io/aquasecurity/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+        run: |
+          archive="$(mktemp "${RUNNER_TEMP}/vehicle-service-backend.XXXXXX")"
+          trap 'rm -f -- "$archive"' EXIT
+          docker save --output "$archive" vehicle-service-backend:security
+
+          # Trivy reads the image archive and does not need the host Docker socket.
+          docker run --rm --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" --env HOME=/tmp --workdir /tmp \
+            --mount "type=bind,source=${archive},target=/image.tar,readonly" \
+            "$TRIVY_IMAGE" image --input /image.tar --scanners vuln \
+            --severity HIGH,CRITICAL --exit-code 1 --no-progress --timeout 10m

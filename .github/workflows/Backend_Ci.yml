@@ -34,6 +34,10 @@ jobs:
           cache: npm
           cache-dependency-path: Backend/package-lock.json
       - run: npm ci
+      - run: npm audit --audit-level=critical
+      - run: npm audit --omit=dev --audit-level=high
+      - run: npm run lint
+      - run: npm run format:check
       - run: npm run typecheck
       - run: npm run build
       - name: Report fixture toolchain
@@ -42,4 +46,12 @@ jobs:
           docker version --format '{{.Server.Version}}'
           openssl version
       - name: Disposable PostgreSQL and auth compatibility
-        run: npm run test:phase1a
+        run: npm run test:phase1a -- --coverage
+      - name: Build and smoke-test the production image
+        run: |
+          docker build --tag vehicle-service-backend:ci .
+          docker run --rm --network none --entrypoint node vehicle-service-backend:ci -e '
+            if (process.getuid() === 0 || !process.version.startsWith("v22.")) process.exit(1);
+            require("argon2");
+            for (const file of ["dist/Main.js", "dist/Platform/Platform_Main.js"]) require("node:fs").accessSync(file);
+          '
