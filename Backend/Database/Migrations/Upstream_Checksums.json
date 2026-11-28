@@ -1,0 +1,9 @@
+{
+  "sourceCommit": "c08c44f8583d100c57bb83bbb4400769a4d6a0d7",
+  "files": {
+    "0004_Security_Hardening.sql": "815683f62e31ef0bdeef977acc285c466bb317176ed208ebc85dc8ba539eabe9",
+    "202611241000_Platform_Admin.sql": "a52c78a3c64b5f7fd65b1f8f8b3ede99d0d6490ed50679db0d279a25610c6dbb",
+    "202611241200_Platform_Counts_Fix.sql": "9f81b9cdea746e25c0603981ac5d00f5384e015b72680b390b967cb96b4053f3",
+    "202611250900_Station_Identity.sql": "ba018f8ac7d47ac3e0fa60f31a7ef456353144f34b7fe40d50ce275b9d134a36"
+  }
+}

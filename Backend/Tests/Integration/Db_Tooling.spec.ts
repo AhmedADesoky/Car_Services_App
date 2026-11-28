@@ -1,25 +1,26 @@
 import { once } from 'events';
-import { copyFileSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { Client, type QueryResult } from 'pg';
 import { migrationEndpoint } from '../../Database/Scripts/Db_Env';
-import { MIGRATION_LOCK_KEY, runMigrations as runSessionMigrations } from '../../Database/Scripts/Run_Migrations';
+import { MIGRATION_LOCK_KEY, ORIGINAL_MIGRATION_FILES, runMigrations as runSessionMigrations } from '../../Database/Scripts/Run_Migrations';
 import { createDisposableScenario } from '../../Database/Testing/Disposable_Db';
 
 const baseline = join(__dirname, '../../Database/Migrations');
-const legacyFiles = ['0001_Platform_Tables.sql', '0002_Identity_Tables.sql', '0003_App_Role_Grants.sql'];
+const legacyFiles = ORIGINAL_MIGRATION_FILES;
 const nextFile = '202611240001_Test_Migration.sql';
 const laterFile = '202611240002_Test_Later.sql';
 const boundarySql = 'CREATE TABLE app.boundary_fixture (id int); INSERT INTO app.boundary_fixture VALUES (1);';
+let originalMigrations: string;
 
 function runMigrations(client: Client, options: Omit<Parameters<typeof runSessionMigrations>[1], 'connectionMode'> = {}) {
-  return runSessionMigrations(client, { connectionMode: 'direct', ...options });
+  return runSessionMigrations(client, { connectionMode: 'direct', migrationsDir: originalMigrations, ...options });
 }
 
 function copyMigrations(): string {
   const directory = mkdtempSync(join(tmpdir(), 'phase1a-migrations-'));
-  for (const file of readdirSync(baseline).filter((name) => name.endsWith('.sql'))) {
+  for (const file of legacyFiles) {
     copyFileSync(join(baseline, file), join(directory, file));
   }
   return directory;
@@ -72,6 +73,14 @@ async function expectPendingNotApplied(client: Client): Promise<void> {
 }
 
 describe('migration runner on disposable PostgreSQL', () => {
+  beforeAll(() => {
+    originalMigrations = copyMigrations();
+  });
+
+  afterAll(() => {
+    rmSync(originalMigrations, { recursive: true, force: true });
+  });
+
   it('protects the ledger at the 0003 commit even when the next file fails', async () => {
     const connect = await createDisposableScenario('failed_file');
     const migration = await connect('migration');
@@ -137,17 +146,26 @@ describe('migration runner on disposable PostgreSQL', () => {
   it('serializes competing runners on a database-scoped session lock and recovers after release', async () => {
     const connect = await createDisposableScenario('contention');
     const holder = await connect('migration');
+    const contended = await connect('migration');
     const runner = await connect('migration');
     try {
       await holder.query('SELECT pg_advisory_lock($1::bigint)', [MIGRATION_LOCK_KEY]);
-      await expect(runMigrations(runner, { lockTimeoutMs: 25 })).rejects.toThrow(/migration lock/i);
-      const { rows: [result] } = await runner.query("SELECT to_regclass('app.schema_migrations') AS ledger");
+      await expect(runMigrations(contended, { lockTimeoutMs: 250 })).rejects.toThrow(/timed out .*migration lock/i);
+      // The timed-out contender may be closed if the server could not confirm the lock attempt.
+      const {
+        rows: [result],
+      } = await holder.query("SELECT to_regclass('app.schema_migrations') AS ledger");
       expect(result.ledger).toBeNull();
       await holder.query('SELECT pg_advisory_unlock($1::bigint)', [MIGRATION_LOCK_KEY]);
-      await Promise.all([runMigrations(holder), runMigrations(runner)]);
+      const applied: string[] = [];
+      const onApplied = (name: string) => {
+        applied.push(name);
+      };
+      await Promise.all([runMigrations(holder, { onApplied }), runMigrations(runner, { onApplied })]);
+      expect(applied).toEqual(legacyFiles);
       expect((await history(runner)).rows.map((row) => row.name)).toEqual(legacyFiles);
     } finally {
-      await Promise.all([holder.end(), runner.end()]);
+      await Promise.all([holder.end(), contended.end(), runner.end()]);
     }
   });
 

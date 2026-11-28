@@ -1,6 +1,6 @@
 import { createHash } from 'crypto';
 import { readdirSync, readFileSync } from 'fs';
-import { join } from 'path';
+import { join, resolve } from 'path';
 import { setTimeout as delay } from 'timers/promises';
 import { Client } from 'pg';
 import {
@@ -10,17 +10,27 @@ import { assertTransactionalSql } from './Migration_Sql';
 
 const MIGRATIONS_DIR = join(__dirname, '..', 'Migrations');
 const MIGRATION_FILENAME = /^\d{12}_[A-Za-z0-9]+_[A-Za-z0-9_]+\.sql$/;
+const PLATFORM_ADMIN_MIGRATION = '202611241000_Platform_Admin.sql';
+const UPSTREAM_SOURCE_COMMIT = 'c08c44f8583d100c57bb83bbb4400769a4d6a0d7';
+const UPSTREAM_MIGRATION_FILES = [
+  '0004_Security_Hardening.sql', PLATFORM_ADMIN_MIGRATION,
+  '202611241200_Platform_Counts_Fix.sql', '202611250900_Station_Identity.sql',
+];
+const CHECKSUM_PATTERN = /^[a-f0-9]{64}$/;
 const LOCK_TIMEOUT_MS = 10_000;
 const LOCK_POLL_MS = 100;
 const SESSION_TIMEOUT_MS = 5_000;
 const CHECKSUM_CONSTRAINT = 'schema_migrations_checksum_format';
 const CHECKSUM_EXPRESSION = "checksum ~ '^[0-9a-f]{64}$'::text";
-const APPLICATION_ROLES = ['app_rw', 'anon', 'authenticated', 'platform_rw'];
+const APPLICATION_ROLES = ['app_rw', 'anon', 'authenticated', 'platform_rw', 'usage_rw', 'app_metrics_reader'];
 const activeClients = new WeakSet<Client>();
 const unverifiedClients = new WeakSet<Client>();
 
 // A fixed, database-scoped advisory lock key for the migration session.
 export const MIGRATION_LOCK_KEY = '4855287576076176743';
+export const ORIGINAL_MIGRATION_FILES = Object.freeze([
+  '0001_Platform_Tables.sql', '0002_Identity_Tables.sql', '0003_App_Role_Grants.sql',
+]);
 
 interface Migration_Options {
   connectionMode: Migration_Connection_Mode;
@@ -35,7 +45,7 @@ interface Migration_File {
   name: string;
   sql: string;
   checksum: string;
-  legacy: boolean;
+  source: 'legacy' | 'upstream' | 'new';
 }
 
 interface Migration_Backend {
@@ -63,28 +73,48 @@ function loadMigrations(directory: string): Map<string, Migration_File> {
     readFileSync(join(MIGRATIONS_DIR, 'Legacy_Checksums.json'), 'utf8'),
   ) as Record<string, string>;
   const legacyChecksums = new Map(Object.entries(baseline));
+  if (legacyChecksums.size !== ORIGINAL_MIGRATION_FILES.length ||
+      ORIGINAL_MIGRATION_FILES.some((name) => !CHECKSUM_PATTERN.test(legacyChecksums.get(name) ?? ''))) {
+    throw new Migration_Error('The original migration checksum manifest is incomplete or invalid');
+  }
+  const upstream = JSON.parse(
+    readFileSync(join(MIGRATIONS_DIR, 'Upstream_Checksums.json'), 'utf8'),
+  ) as { sourceCommit: string; files: Record<string, string> };
+  const upstreamChecksums = new Map(Object.entries(upstream.files));
+  if (upstream.sourceCommit !== UPSTREAM_SOURCE_COMMIT || upstreamChecksums.size !== UPSTREAM_MIGRATION_FILES.length ||
+      UPSTREAM_MIGRATION_FILES.some((name) => !CHECKSUM_PATTERN.test(upstreamChecksums.get(name) ?? ''))) {
+    throw new Migration_Error('The upstream migration checksum manifest is incomplete or invalid');
+  }
   const files = readdirSync(directory).filter((name) => name.endsWith('.sql')).sort();
   const migrations = new Map<string, Migration_File>();
   for (const name of files) {
     const legacyChecksum = legacyChecksums.get(name);
-    if (!legacyChecksum && !MIGRATION_FILENAME.test(name)) {
+    const upstreamChecksum = upstreamChecksums.get(name);
+    const expectedChecksum = legacyChecksum ?? upstreamChecksum;
+    if (!expectedChecksum && !MIGRATION_FILENAME.test(name)) {
       throw new Migration_Error('Migration filenames must follow YYYYMMDDHHMM_<Module>_<What>.sql');
     }
     // Hash the executed source so Windows LF/CRLF checkout differences do not change migration history.
     const sql = readFileSync(join(directory, name), 'utf8').replace(/\r\n/g, '\n');
     const checksum = createHash('sha256').update(sql).digest('hex');
-    if (legacyChecksum && legacyChecksum !== checksum) {
-      throw new Migration_Error(`Legacy migration checksum mismatch for ${name}`);
+    if (expectedChecksum && expectedChecksum !== checksum) {
+      throw new Migration_Error(`${legacyChecksum ? 'Legacy' : 'Upstream'} migration checksum mismatch for ${name}`);
     }
     try {
       assertTransactionalSql(sql);
     } catch {
       throw new Migration_Error(`Migration ${name} contains transaction control or unsupported SQL syntax`);
     }
-    migrations.set(name, { name, sql, checksum, legacy: legacyChecksum !== undefined });
+    const source = legacyChecksum ? 'legacy' : upstreamChecksum ? 'upstream' : 'new';
+    migrations.set(name, { name, sql, checksum, source });
   }
   for (const name of legacyChecksums.keys()) {
     if (!migrations.has(name)) throw new Migration_Error(`Required legacy migration is missing: ${name}`);
+  }
+  if (resolve(directory) === MIGRATIONS_DIR) {
+    for (const name of upstreamChecksums.keys()) {
+      if (!migrations.has(name)) throw new Migration_Error(`Required upstream migration is missing: ${name}`);
+    }
   }
   return migrations;
 }
@@ -438,12 +468,15 @@ async function prepareLedger(
   approvedExistingOwner: string | undefined,
 ): Promise<{ applied: Migration_History_Row[]; ledger: Ledger_Object }> {
   return inTransaction(client, session, 'Could not prepare the migration ledger', async () => {
-    const { rows: roles } = await client.query<{ usable: boolean }>(`
-      SELECT rolcanlogin AND NOT rolsuper AND NOT rolbypassrls AS usable
+    const requiredRoles = migrations.has(PLATFORM_ADMIN_MIGRATION) ? ['app_rw', 'platform_rw'] : ['app_rw'];
+    const { rows: roles } = await client.query<{ name: string }>(`
+      SELECT rolname::text AS name
       FROM pg_catalog.pg_roles
-      WHERE rolname = 'app_rw'`);
-    if (!roles[0]?.usable) {
-      throw new Migration_Error('Provision app_rw as a non-superuser login without BYPASSRLS before migrating');
+      WHERE rolname = ANY($1::text[]) AND rolcanlogin AND NOT rolsuper AND NOT rolbypassrls`, [requiredRoles]);
+    for (const name of requiredRoles) {
+      if (!roles.some((role) => role.name === name)) {
+        throw new Migration_Error(`Provision ${name} as a non-superuser login without BYPASSRLS before migrating`);
+      }
     }
 
     let ledger = await readLedger(client);
@@ -478,7 +511,7 @@ async function prepareLedger(
       if (row.name !== orderedFiles[index]) {
         throw new Migration_Error('Applied migrations are not an ordered prefix of the migration directory');
       }
-      if (row.checksum === null && migration.legacy) {
+      if (row.checksum === null && migration.source === 'legacy') {
         const { rows: [upgraded] } = await client.query<Migration_History_Row>(`
           UPDATE app.schema_migrations SET checksum = $1 WHERE name = $2 RETURNING ${HISTORY_FIELDS}`,
         [migration.checksum, migration.name]);
@@ -488,6 +521,8 @@ async function prepareLedger(
         applied.push(upgraded);
       } else if (row.checksum === migration.checksum) {
         applied.push(row);
+      } else if (row.checksum === null && migration.source === 'upstream') {
+        throw new Migration_Error(`Applied upstream migration ${migration.name} has no checksum. Independent ledger attestation is required`);
       } else {
         throw new Migration_Error(`Applied migration checksum mismatch for ${migration.name}`);
       }

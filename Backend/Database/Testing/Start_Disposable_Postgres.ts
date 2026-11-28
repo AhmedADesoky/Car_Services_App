@@ -18,6 +18,8 @@ const container = `vehicle-phase1a-${runId}`;
 const bootstrapPassword = randomBytes(24).toString('hex');
 const migrationPassword = randomBytes(24).toString('hex');
 const appPassword = randomBytes(24).toString('hex');
+const platformPassword = randomBytes(24).toString('hex');
+const usagePassword = randomBytes(24).toString('hex');
 const nativeBin = process.env.PHASE1A_PG_BIN;
 let stopPostgres: (() => void) | undefined;
 let activeChild: ChildProcess | undefined;
@@ -177,6 +179,12 @@ async function main(): Promise<void> {
         PASSWORD ${admin.escapeLiteral(migrationPassword)};
       CREATE ROLE app_rw LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS
         PASSWORD ${admin.escapeLiteral(appPassword)};
+      CREATE ROLE platform_rw LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS
+        PASSWORD ${admin.escapeLiteral(platformPassword)};
+      CREATE ROLE usage_rw LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS
+        PASSWORD ${admin.escapeLiteral(usagePassword)};
+      CREATE ROLE app_metrics_reader NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+      GRANT app_metrics_reader TO phase1a_migrator WITH ADMIN FALSE, INHERIT TRUE, SET TRUE;
       CREATE ROLE anon NOLOGIN;
       CREATE ROLE authenticated NOLOGIN;
     `);
@@ -187,13 +195,28 @@ async function main(): Promise<void> {
 
   const migrationUrl = url('phase1a_migrator', migrationPassword, port, database);
   const bootstrapUrl = url('phase1a_bootstrap', bootstrapPassword, port, database);
+  const usageUrl = url('usage_rw', usagePassword, port, database);
   Object.assign(process.env, {
     PHASE1A_RUN_ID: runId,
     PHASE1A_BOOTSTRAP_URL: bootstrapUrl,
     MIGRATION_DATABASE_URL: migrationUrl,
     DATABASE_URL: url('app_rw', appPassword, port, database),
+    PLATFORM_DATABASE_URL: url('platform_rw', platformPassword, port, database),
+    PHASE1A_USAGE_URL: usageUrl,
+    METERING_DATABASE_URL: usageUrl,
     PHASE1A_TLS_CA: ca,
+    DB_SSL_CA_PATH: join(directory, 'server.crt'),
     JWT_ACCESS_SECRET: randomBytes(32).toString('hex'),
+    JWT_ACCESS_SECRET_PREVIOUS: randomBytes(32).toString('hex'),
+    PLATFORM_JWT_SECRET: randomBytes(32).toString('hex'),
+    PLATFORM_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
+    STATION_SECRETS_KEY: randomBytes(32).toString('base64'),
+    PLATFORM_ALLOWED_IPS: '127.0.0.1,::1,::ffff:127.0.0.1',
+    PLATFORM_ALLOW_ANY_IP: 'false',
+    TRUST_PROXY: '',
+    PUBLIC_SITE_URL: 'http://localhost:3002',
+    PUBLIC_IP_HASH_SECRET: randomBytes(32).toString('hex'),
+    ANTHROPIC_API_KEY: '',
     SEED_USER_PASSWORD: randomBytes(24).toString('hex'),
     NODE_ENV: 'test',
   });
@@ -206,10 +229,17 @@ async function main(): Promise<void> {
   } finally {
     await migrator.end();
   }
-  await child('npm', ['run', 'Db_Rls_Check', '--', '--compare-proposed-baseline']);
   checkInterrupted();
   await seedDisposableDatabase(seedContext);
-  await child(process.execPath, ['node_modules/jest/bin/jest.js', '--runInBand', ...process.argv.slice(2)]);
+  try {
+    await child(process.execPath, ['node_modules/jest/bin/jest.js', '--runInBand', ...process.argv.slice(2)]);
+  } finally {
+    // Still evaluate security drift when tests fail.
+    await child('npm', ['run', 'Db_Rls_Check', '--', '--strict-disposable']).catch((error: Error) => {
+      console.error(error.message);
+      process.exitCode = 1;
+    });
+  }
 }
 
 main().catch((error: unknown) => {

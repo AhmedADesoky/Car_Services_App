@@ -1,15 +1,33 @@
 import { spawnSync } from 'node:child_process';
+import { copyFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Client } from 'pg';
 import { assertDatabaseAccess, inspectDatabaseAccess } from '../../Database/Scripts/Db_Acl';
 import { compareProposedDatabaseBaseline } from '../../Database/Scripts/Db_Acl_Baseline';
-import { connectDisposable } from '../../Database/Testing/Disposable_Db';
+import { ORIGINAL_MIGRATION_FILES, runMigrations } from '../../Database/Scripts/Run_Migrations';
+import { createDisposableScenario } from '../../Database/Testing/Disposable_Db';
 
 describe('app database access inspection', () => {
   let admin: Client;
 
   beforeAll(async () => {
-    admin = await connectDisposable('bootstrap');
+    const connect = await createDisposableScenario('acl_legacy');
+    const migration = await connect('migration');
+    try {
+      const directory = mkdtempSync(join(tmpdir(), 'vehicle-acl-legacy-'));
+      try {
+        for (const name of ORIGINAL_MIGRATION_FILES) {
+          copyFileSync(join(__dirname, '../../Database/Migrations', name), join(directory, name));
+        }
+        await runMigrations(migration, { connectionMode: 'direct', migrationsDir: directory });
+      } finally {
+        rmSync(directory, { recursive: true, force: true });
+      }
+    } finally {
+      await migration.end();
+    }
+    admin = await connect('bootstrap');
   });
 
   afterAll(async () => {
@@ -100,7 +118,7 @@ describe('app database access inspection', () => {
     await admin.query('GRANT EXECUTE ON FUNCTION app.current_tenant_id() TO anon');
     try {
       const cli = join(__dirname, '../../Database/Scripts/Check_Rls_Coverage.ts');
-      const result = spawnSync(process.execPath, ['-r', 'ts-node/register', cli, '--compare-proposed-baseline'], {
+      const result = spawnSync(process.execPath, ['-r', 'ts-node/register', cli, '--compare-proposed-baseline', 'acl_legacy'], {
         encoding: 'utf8', timeout: 15_000,
       });
       expect(result.error).toBeUndefined();

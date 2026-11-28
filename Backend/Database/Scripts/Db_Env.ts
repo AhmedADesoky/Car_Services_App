@@ -1,4 +1,5 @@
 import { ClientConfig } from 'pg';
+import { verifiedDatabaseOptions } from '../../src/Common/Database/Db_Ssl';
 
 export type Migration_Connection_Mode = 'direct' | 'session';
 export class Migration_Connection_Error extends Error {}
@@ -38,15 +39,12 @@ function required(name: string): string {
   return value;
 }
 
-// Supabase requires TLS. For dev we accept the pooler certificate; in production pin the Supabase CA
-// by setting DB_SSL_CA_PATH (see Docs/Setup_Guide.md).
-export function sslOption(): ClientConfig['ssl'] {
-  return { rejectUnauthorized: false };
-}
-
 /** Admin connection for the standalone migration and ACL commands, through a session-affine endpoint. */
 export function migrationConfig(): ClientConfig {
   // Library callers in the disposable fixture supply their own connection without loading a dotenv file.
   require('dotenv/config');
-  return { connectionString: required('MIGRATION_DATABASE_URL'), ssl: sslOption() };
+  return {
+    ...verifiedDatabaseOptions(required('MIGRATION_DATABASE_URL'), process.env.MIGRATION_DB_SSL_CA_PATH || process.env.DB_SSL_CA_PATH),
+    connectionTimeoutMillis: 5000,
+  };
 }

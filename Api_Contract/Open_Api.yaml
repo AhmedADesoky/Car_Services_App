@@ -13,13 +13,25 @@ servers:
 paths:
   /health:
     get:
-      summary: Liveness + database ping
+      summary: Client health and database status
       responses:
         "200":
           description: OK
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Health" }
+        "429": { $ref: "#/components/responses/Problem" }
+  /ready:
+    get:
+      summary: Station API readiness with a live database connection
+      responses:
+        "200":
+          description: Ready to receive traffic
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Health" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
   /devices/bind:
     post:
       summary: Bind this device to a station (S1)
@@ -34,7 +46,11 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Bind_Response" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
   /auth/login:
     post:
       summary: Login with station (from device) + username + password (01)
@@ -45,12 +61,194 @@ paths:
             schema: { $ref: "#/components/schemas/Login_Request" }
       responses:
         "200":
-          description: Tokens
+          description: Full session, restricted setup session, or MFA challenge
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Login_Response" }
+        "400": { $ref: "#/components/responses/Problem" }
         "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
         "423": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+  /auth/mfa/verify:
+    post:
+      summary: Verify a Station authenticator or one-time recovery code
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [mfaToken, code]
+              properties:
+                mfaToken: { type: string, minLength: 20, maxLength: 2000 }
+                code: { type: string, minLength: 6, maxLength: 12, description: Length after trimming surrounding whitespace. }
+      responses:
+        "200":
+          description: Full or restricted setup session
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - { $ref: "#/components/schemas/Full_Login" }
+                  - { $ref: "#/components/schemas/Restricted_Login" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "423": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+  /auth/refresh:
+    post:
+      summary: Rotate a refresh token exactly once
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [refreshToken]
+              properties:
+                refreshToken: { type: string, minLength: 20, maxLength: 400 }
+      responses:
+        "200":
+          description: Replacement token pair
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Token_Pair" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403":
+          description: Station suspended or account must sign in to finish setup
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+  /auth/password:
+    post:
+      summary: Change the Station password with a full or restricted setup bearer
+      security: [{ Bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [currentPassword, newPassword]
+              properties:
+                currentPassword: { type: string, format: password, minLength: 1, maxLength: 200 }
+                newPassword: { type: string, format: password, minLength: 1, maxLength: 200 }
+      responses:
+        "200": { $ref: "#/components/responses/Session_Transition" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+  /auth/mfa/setup:
+    post:
+      summary: Start TOTP enrollment with a full or restricted setup bearer
+      security: [{ Bearer: [] }]
+      responses:
+        "200":
+          description: One-time enrollment material
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [secret, otpauthUri]
+                properties:
+                  secret: { type: string }
+                  otpauthUri: { type: string, format: uri }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+  /auth/mfa/enable:
+    post:
+      summary: Confirm TOTP enrollment and return one-time recovery codes
+      security: [{ Bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [code]
+              properties:
+                code: { type: string, pattern: '^[0-9]{6}$' }
+      responses:
+        "200":
+          description: Session transition and recovery codes shown once
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: "#/components/schemas/Session_Transition" }
+                  - type: object
+                    required: [recoveryCodes]
+                    properties:
+                      recoveryCodes: { type: array, items: { type: string } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+  /auth/logout:
+    post:
+      summary: End Station sessions on this device
+      security: [{ Bearer: [] }]
+      responses:
+        "200": { $ref: "#/components/responses/Signed_Out" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+  /auth/logout-all:
+    post:
+      summary: End every Station session for the authenticated account
+      security: [{ Bearer: [] }]
+      responses:
+        "200": { $ref: "#/components/responses/Signed_Out" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+  /auth/sessions:
+    get:
+      summary: List the authenticated user's signed-in devices
+      security: [{ Bearer: [] }]
+      responses:
+        "200":
+          description: Device sessions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [deviceId, platform, model, appVersion, lastSeen, current]
+                  properties:
+                    deviceId: { type: string, format: uuid }
+                    platform: { type: string, enum: [android, ios] }
+                    model: { type: [string, 'null'] }
+                    appVersion: { type: [string, 'null'] }
+                    lastSeen: { type: string, format: date-time }
+                    current: { type: boolean }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
   /auth/me:
     get:
       summary: Current user (requires Bearer token)
@@ -62,10 +260,101 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Me" }
         "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+  /users/{userId}/branches:
+    put:
+      summary: Replace a Station user's active branch assignments
+      description: Requires a Station Owner with tenant-wide branches.manage. A changed assignment ends the target user's sessions.
+      security: [{ Bearer: [] }]
+      parameters:
+        - { name: userId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [branchIds]
+              properties:
+                branchIds: { type: array, maxItems: 100, items: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Current normalized assignments
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [userId, branchIds]
+                properties:
+                  userId: { type: string, format: uuid }
+                  branchIds: { type: array, items: { type: string, format: uuid } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+  /users/{userId}/sign-out:
+    post:
+      summary: End another user's Station sessions within the actor's permission scope
+      description: A branch-scoped actor must cover all of the target's active branches. Cross-tenant and out-of-branch targets are returned as not found.
+      security: [{ Bearer: [] }]
+      parameters:
+        - { name: userId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { $ref: "#/components/responses/Signed_Out" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+  /usage:
+    servers:
+      - url: http://localhost:3001/platform/v1
+        description: Separate Admin API. Use an Admin access token.
+    get:
+      summary: Read the Admin plate-scan total for the current UTC month
+      description: Requires Admin stations.view. Returns the company total without station identities or business records.
+      security: [{ PlatformBearer: [] }]
+      responses:
+        "200":
+          description: Current UTC calendar month and exact total
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [period, plateScans]
+                additionalProperties: false
+                properties:
+                  period: { type: string, format: date, pattern: '^[0-9]{4}-[0-9]{2}-01$' }
+                  plateScans: { type: string, pattern: '^(0|[1-9][0-9]*)$' }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
 components:
   securitySchemes:
-    Bearer: { type: http, scheme: bearer, bearerFormat: JWT }
+    Bearer: { type: http, scheme: bearer, bearerFormat: JWT, description: Station access token. }
+    PlatformBearer: { type: http, scheme: bearer, bearerFormat: JWT, description: Admin access token. }
   responses:
+    Signed_Out:
+      description: Sessions ended
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [signedOut]
+            properties:
+              signedOut: { const: true }
+    Session_Transition:
+      description: A full session or a replacement restricted setup session
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Session_Transition" }
     Problem:
       description: RFC 9457 problem
       content:
@@ -74,9 +363,10 @@ components:
   schemas:
     Health:
       type: object
+      required: [status, db, time]
       properties:
-        status: { type: string, example: ok }
-        db: { type: string, example: up }
+        status: { type: string, enum: [ok, degraded] }
+        db: { type: string, enum: [up, down] }
         time: { type: string, format: date-time }
     Bind_Request:
       type: object
@@ -84,11 +374,12 @@ components:
       properties:
         stationCode: { type: string, minLength: 4, maxLength: 12, example: ALNOUR }
         platform: { type: string, enum: [android, ios] }
-        model: { type: string }
-        osVersion: { type: string }
-        appVersion: { type: string }
+        model: { type: string, maxLength: 100 }
+        osVersion: { type: string, maxLength: 40 }
+        appVersion: { type: string, maxLength: 40 }
     Bind_Response:
       type: object
+      required: [deviceId, stationCode, stationName, defaultLocale]
       properties:
         deviceId: { type: string, format: uuid }
         stationCode: { type: string }
@@ -96,22 +387,79 @@ components:
         defaultLocale: { type: string, example: ar }
     Login_Request:
       type: object
+      additionalProperties: false
       required: [stationCode, deviceId, username, password]
       properties:
-        stationCode: { type: string }
+        stationCode: { type: string, minLength: 4, maxLength: 12 }
         deviceId: { type: string, format: uuid }
-        username: { type: string }
-        password: { type: string, format: password }
+        username: { type: string, minLength: 1, maxLength: 64 }
+        password: { type: string, format: password, minLength: 1, maxLength: 200 }
     Login_Response:
+      oneOf:
+        - { $ref: "#/components/schemas/Full_Login" }
+        - { $ref: "#/components/schemas/Restricted_Login" }
+        - { $ref: "#/components/schemas/Mfa_Challenge" }
+    Full_Login:
+      allOf:
+        - { $ref: "#/components/schemas/Token_Pair" }
+        - type: object
+          required: [user]
+          properties:
+            setup: { type: 'null' }
+            mustChangePassword: { const: false }
+            mfaRequired: { const: false }
+            recoveryCodeUsed: { type: boolean }
+            user: { $ref: "#/components/schemas/Station_Profile" }
+    Restricted_Login:
+      allOf:
+        - { $ref: "#/components/schemas/Restricted_Session" }
+        - type: object
+          required: [user]
+          properties:
+            mfaRequired: { const: false }
+            recoveryCodeUsed: { type: boolean }
+            user: { $ref: "#/components/schemas/Station_Profile" }
+    Mfa_Challenge:
       type: object
+      required: [mfaRequired, mfaToken, user]
+      properties:
+        mfaRequired: { const: true }
+        mfaToken: { type: string, description: Short-lived MFA challenge bearer }
+        user: { $ref: "#/components/schemas/Station_Profile" }
+      not:
+        anyOf:
+          - { required: [accessToken] }
+          - { required: [refreshToken] }
+          - { required: [setup] }
+    Session_Transition:
+      oneOf:
+        - { $ref: "#/components/schemas/Token_Pair" }
+        - { $ref: "#/components/schemas/Restricted_Session" }
+    Token_Pair:
+      type: object
+      required: [accessToken, refreshToken, expiresIn]
       properties:
         accessToken: { type: string }
         refreshToken: { type: string }
-        expiresIn: { type: integer, example: 900 }
-        mustChangePassword: { type: boolean }
-        user: { $ref: "#/components/schemas/Me" }
-    Me:
+        expiresIn: { type: integer, minimum: 1, example: 900 }
+    Restricted_Session:
       type: object
+      required: [accessToken, refreshToken, expiresIn, setup]
+      properties:
+        accessToken: { type: string, description: Restricted setup bearer }
+        refreshToken: { type: 'null' }
+        expiresIn: { type: integer, minimum: 1 }
+        mustChangePassword: { type: boolean }
+        setup: { $ref: "#/components/schemas/Setup_Needs" }
+    Setup_Needs:
+      type: object
+      required: [password, mfa]
+      properties:
+        password: { type: boolean }
+        mfa: { type: boolean }
+    Station_Profile:
+      type: object
+      required: [id, username, displayName, roles, stationName, locale]
       properties:
         id: { type: string, format: uuid }
         username: { type: string }
@@ -119,11 +467,34 @@ components:
         roles: { type: array, items: { type: string } }
         stationName: { type: string }
         locale: { type: string }
+    Me:
+      allOf:
+        - { $ref: "#/components/schemas/Station_Profile" }
+        - type: object
+          required: [permissions, mfaEnabled, setup]
+          properties:
+            permissions: { type: array, items: { type: string } }
+            mfaEnabled: { type: boolean }
+            setup:
+              oneOf:
+                - { $ref: "#/components/schemas/Setup_Needs" }
+                - { type: 'null' }
     Problem:
       type: object
+      required: [type, title, status, code, detail]
       properties:
-        type: { type: string }
+        type: { type: string, format: uri }
         title: { type: string }
-        status: { type: integer }
+        status: { type: integer, minimum: 400, maximum: 599 }
         code: { type: string, example: INVALID_CREDENTIALS }
         detail: { type: string }
+        errors:
+          type: array
+          items:
+            oneOf:
+              - { type: string }
+              - type: object
+                required: [field, message]
+                properties:
+                  field: { type: string }
+                  message: { type: string }

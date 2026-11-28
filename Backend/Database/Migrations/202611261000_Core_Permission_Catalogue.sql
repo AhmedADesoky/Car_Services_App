@@ -1,0 +1,32 @@
+-- Initializes the station permission catalogue for real onboarding before any synthetic seed.
+-- Snapshot of the Core Default_Roles.ts catalogue shipped in c08c44f.
+INSERT INTO app.permissions (code, description) VALUES
+  ('workers.create', 'Add workers'),
+  ('workers.update', 'Edit workers'),
+  ('workers.deactivate', 'Deactivate workers'),
+  ('workers.view', 'View workers'),
+  ('workers.face.enroll', 'Enroll / reset worker face'),
+  ('branches.manage', 'Manage branches and geofences'),
+  ('attendance.checkin', 'Check in / out'),
+  ('attendance.view', 'View attendance'),
+  ('attendance.correct', 'Correct attendance'),
+  ('orders.create', 'Create orders, add items, checkout'),
+  ('orders.view', 'View orders'),
+  ('orders.cancel', 'Cancel orders'),
+  ('customers.view', 'View customers'),
+  ('customers.create', 'Create / update customers'),
+  ('customers.delete', 'Delete / merge customers'),
+  ('catalog.manage', 'Manage services and prices'),
+  ('tax.manage', 'Manage tax rates'),
+  ('payments.record', 'Record payments'),
+  ('payments.view', 'View payments'),
+  ('finance.correct', 'Corrections / refunds'),
+  ('reports.operations', 'Operations reports'),
+  ('reports.finance', 'Finance reports'),
+  ('data.import', 'Excel import'),
+  ('data.export', 'Excel export'),
+  ('roles.manage', 'Manage roles'),
+  ('audit.view', 'View audit log'),
+  ('settings.manage', 'Station settings'),
+  ('support_access.grant', 'Grant support access')
+ON CONFLICT (code) DO UPDATE SET description = EXCLUDED.description;

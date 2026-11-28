@@ -4,7 +4,7 @@ import type { Db_Access_Finding } from './Db_Acl_Baseline';
 const ROLE_CTES = `
 actors AS (
   SELECT oid, rolname FROM pg_roles
-   WHERE rolname IN ('app_rw', 'platform_rw', 'anon', 'authenticated')
+   WHERE rolname IN ('app_rw', 'platform_rw', 'usage_rw', 'anon', 'authenticated')
 ),
 switchable(actor_id, role_id) AS (
   SELECT oid, oid FROM actors

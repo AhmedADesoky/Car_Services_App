@@ -4,29 +4,8 @@
  * The fixture supplies its own seed password and bootstrap connection.
  */
 import * as argon2 from 'argon2';
+import { ROLE_PERMS } from '../../src/Common/Rbac/Default_Roles';
 import { disposableFixture, fixtureClient, verifyDisposableSeedConnection } from '../Testing/Disposable_Db';
-
-const PERMISSIONS: Array<[string, string]> = [
-  ['workers.create', 'Add workers'], ['workers.update', 'Edit workers'], ['workers.deactivate', 'Deactivate workers'],
-  ['workers.view', 'View workers'], ['workers.face.enroll', 'Enroll / reset worker face'],
-  ['branches.manage', 'Manage branches and geofences'],
-  ['attendance.checkin', 'Check in / out'], ['attendance.view', 'View attendance'], ['attendance.correct', 'Correct attendance'],
-  ['orders.create', 'Create orders, add items, checkout'], ['orders.view', 'View orders'], ['orders.cancel', 'Cancel orders'],
-  ['customers.view', 'View customers'], ['customers.create', 'Create / update customers'], ['customers.delete', 'Delete / merge customers'],
-  ['catalog.manage', 'Manage services and prices'], ['tax.manage', 'Manage tax rates'],
-  ['payments.record', 'Record payments'], ['payments.view', 'View payments'], ['finance.correct', 'Corrections / refunds'],
-  ['reports.operations', 'Operations reports'], ['reports.finance', 'Finance reports'],
-  ['data.import', 'Excel import'], ['data.export', 'Excel export'], ['roles.manage', 'Manage roles'],
-  ['audit.view', 'View audit log'], ['settings.manage', 'Station settings'], ['support_access.grant', 'Grant support access'],
-];
-
-const ROLE_PERMS: Record<string, string[]> = {
-  owner: PERMISSIONS.map(([code]) => code),
-  branch_manager: ['workers.view', 'workers.update', 'attendance.checkin', 'attendance.view', 'attendance.correct',
-    'orders.create', 'orders.view', 'orders.cancel', 'customers.view', 'customers.create', 'payments.record', 'reports.operations'],
-  worker: ['attendance.checkin', 'orders.create', 'orders.view', 'customers.view', 'customers.create', 'payments.record'],
-  accountant: ['workers.view', 'orders.view', 'customers.view', 'payments.view', 'reports.finance', 'data.import', 'data.export', 'audit.view'],
-};
 
 const TENANTS = [
   { code: 'ALNOUR', legal: 'Al-Nour Auto Service LLC', display: 'Al-Nour Auto Service', plan: 'pro' },
@@ -85,13 +64,6 @@ async function writeSeedRows(client: ReturnType<typeof fixtureClient>, hash: str
         [code, name, JSON.stringify(limits)],
       );
     }
-    for (const [code, description] of PERMISSIONS) {
-      await client.query(
-        `INSERT INTO app.permissions(code, description) VALUES ($1,$2)
-         ON CONFLICT (code) DO UPDATE SET description = EXCLUDED.description`,
-        [code, description],
-      );
-    }
     await client.query('COMMIT');
 
     for (const t of TENANTS) {
@@ -118,9 +90,9 @@ async function writeSeedRows(client: ReturnType<typeof fixtureClient>, hash: str
         roleIds[roleName] = role.rows[0].id;
         for (const perm of perms) {
           await client.query(
-            `INSERT INTO app.role_permissions(tenant_id, role_id, permission_code) VALUES ($1,$2,$3)
+            `INSERT INTO app.role_permissions(tenant_id, role_id, permission_code, scope) VALUES ($1,$2,$3,$4)
              ON CONFLICT DO NOTHING`,
-            [tenantId, roleIds[roleName], perm],
+            [tenantId, roleIds[roleName], perm, roleName === 'branch_manager' ? 'branch' : 'all'],
           );
         }
       }

@@ -1,7 +1,7 @@
 import type { ConnectionOptions } from 'node:tls';
 import { Client } from 'pg';
 
-const LOGIN = { bootstrap: 'phase1a_bootstrap', migration: 'phase1a_migrator', app: 'app_rw' } as const;
+const LOGIN = { bootstrap: 'phase1a_bootstrap', migration: 'phase1a_migrator', app: 'app_rw', platform: 'platform_rw', usage: 'usage_rw' } as const;
 type Fixture_Role = keyof typeof LOGIN;
 
 function loopbackUrl(value: string | undefined): URL | undefined {
@@ -31,10 +31,15 @@ export function disposableFixture() {
   const app = localUrl(process.env.DATABASE_URL, 'app', database);
   const migration = localUrl(process.env.MIGRATION_DATABASE_URL, 'migration', database);
   const bootstrap = localUrl(process.env.PHASE1A_BOOTSTRAP_URL, 'bootstrap', database);
-  if (app.port !== migration.port || app.port !== bootstrap.port) {
+  const platform = localUrl(process.env.PLATFORM_DATABASE_URL, 'platform', database);
+  const usage = localUrl(process.env.PHASE1A_USAGE_URL, 'usage', database);
+  if ([migration, bootstrap, platform, usage].some((connection) => connection.port !== app.port)) {
     throw new Error('Disposable connections must use the same local PostgreSQL port');
   }
-  return { database, databaseUrl: app.href, migrationUrl: migration.href, bootstrapUrl: bootstrap.href, runId, seedPassword, ca };
+  return {
+    database, databaseUrl: app.href, migrationUrl: migration.href, bootstrapUrl: bootstrap.href,
+    platformUrl: platform.href, usageUrl: usage.href, runId, seedPassword, ca,
+  };
 }
 
 function marker(runId: string): string {
@@ -90,7 +95,7 @@ export async function prepareFixtureDatabase(admin: Client, database: string, ru
   const identifier = admin.escapeIdentifier(database);
   await admin.query(`CREATE DATABASE ${identifier} OWNER phase1a_migrator TEMPLATE template0`);
   await admin.query(`REVOKE CONNECT ON DATABASE ${identifier} FROM PUBLIC`);
-  await admin.query(`GRANT CONNECT ON DATABASE ${identifier} TO app_rw`);
+  await admin.query(`GRANT CONNECT ON DATABASE ${identifier} TO app_rw, platform_rw, usage_rw`);
   await admin.query(`COMMENT ON DATABASE ${identifier} IS ${admin.escapeLiteral(marker(runId))}`);
   // Supabase places these extensions in a shared schema used by the historical migrations.
   await admin.query(`ALTER DATABASE ${identifier} SET search_path TO public, extensions`);
@@ -98,18 +103,22 @@ export async function prepareFixtureDatabase(admin: Client, database: string, ru
 
 async function connectChecked(role: Fixture_Role, database: string): Promise<Client> {
   const config = disposableFixture();
-  const source = { app: config.databaseUrl, migration: config.migrationUrl, bootstrap: config.bootstrapUrl }[role];
+  const source = {
+    app: config.databaseUrl, migration: config.migrationUrl, bootstrap: config.bootstrapUrl,
+    platform: config.platformUrl, usage: config.usageUrl,
+  }[role];
   const url = new URL(source);
   url.pathname = `/${database}`;
   localUrl(url.href, role, database);
   const client = fixtureClient(url.href, config.ca);
   try {
     await client.connect();
-    const { rows: [identity] } = await client.query<{ login: string; db: string; marker: string | null }>(`
-      SELECT session_user AS login, current_database() AS db,
+    const { rows: [identity] } = await client.query<{ login: string; effective_role: string; db: string; marker: string | null }>(`
+      SELECT session_user AS login, current_user AS effective_role, current_database() AS db,
              shobj_description(oid, 'pg_database') AS marker
       FROM pg_database WHERE datname = current_database()`);
-    if (identity?.login !== LOGIN[role] || identity.db !== database || identity.marker !== marker(config.runId)) {
+    if (identity?.login !== LOGIN[role] || identity.effective_role !== LOGIN[role] ||
+        identity.db !== database || identity.marker !== marker(config.runId)) {
       throw new Error('Disposable database marker or login did not match');
     }
     return client;
@@ -121,6 +130,11 @@ async function connectChecked(role: Fixture_Role, database: string): Promise<Cli
 
 export function connectDisposable(role: Fixture_Role): Promise<Client> {
   return connectChecked(role, disposableFixture().database);
+}
+
+export function connectDisposableScenario(role: Fixture_Role, suffix: string): Promise<Client> {
+  if (!/^[a-z][a-z0-9_]{0,24}$/.test(suffix)) throw new Error('Invalid disposable database scenario');
+  return connectChecked(role, `${disposableFixture().database}_${suffix}`);
 }
 
 async function prepareExtensions(admin: Client): Promise<void> {
@@ -152,11 +166,11 @@ export async function createDisposableScenario(suffix: string) {
   } finally {
     await admin.end();
   }
-  const scenarioAdmin = await connectChecked('bootstrap', name);
+  const scenarioAdmin = await connectDisposableScenario('bootstrap', suffix);
   try {
     await prepareExtensions(scenarioAdmin);
   } finally {
     await scenarioAdmin.end();
   }
-  return (role: Fixture_Role) => connectChecked(role, name);
+  return (role: Fixture_Role) => connectDisposableScenario(role, suffix);
 }

@@ -30,8 +30,8 @@ export class Problem_Json_Filter implements ExceptionFilter {
       code = HttpStatus[status] ?? 'HTTP_ERROR';
       detail = exception.message;
     } else {
-      // Logs must never contain personal data (spec section 3.7) - message only.
-      this.logger.error((exception as Error)?.message ?? String(exception));
+      // Driver and vendor messages may contain user input, SQL or credentials.
+      this.logger.error({ event: 'unhandled_http_error' });
     }
 
     response
