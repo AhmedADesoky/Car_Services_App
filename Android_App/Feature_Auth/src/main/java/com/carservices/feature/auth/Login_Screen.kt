@@ -42,10 +42,16 @@ import com.carservices.core.designsystem.tr
 
 /** 01 - Sign in, following the "01 Sign in" artboard: navy top, white sheet, EN / عربي toggle. */
 @Composable
-fun LoginScreen(viewModel: LoginViewModel, stationName: String, onSignedIn: () -> Unit, onStationChanged: () -> Unit) {
+fun LoginScreen(viewModel: LoginViewModel, stationName: String, onSignedIn: () -> Unit, onStationChanged: () -> Unit, onNeedsSetup: () -> Unit) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val language = LocalAppLanguage.current
     LaunchedEffect(state.signedIn) { if (state.signedIn) onSignedIn() }
+    LaunchedEffect(state.needsSetup) {
+        if (state.needsSetup) {
+            viewModel.setupHandled()
+            onNeedsSetup()
+        }
+    }
 
     Column(Modifier.fillMaxSize().background(CarColors.Navy).statusBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -66,6 +72,17 @@ fun LoginScreen(viewModel: LoginViewModel, stationName: String, onSignedIn: () -
                 .padding(horizontal = 24.dp, vertical = 28.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            if (state.mfaToken != null) {
+                val arabic = language == AppLanguage.Arabic
+                CarTextField(state.code, viewModel::onCodeChange,
+                    if (arabic) "رمز المصادقة أو الاسترداد" else "Authenticator or recovery code", Icons.Outlined.Lock, isPassword = true)
+                errorText(state.errorCode, arabic)?.let { Text(it, color = CarColors.OrangeDark) }
+                CarPrimaryButton(if (arabic) "تحقق" else "Verify", viewModel::verifyCode, loading = state.loading)
+                TextButton(onClick = viewModel::cancelCode, enabled = !state.loading) {
+                    Text(if (arabic) "العودة إلى تسجيل الدخول" else "Back to sign-in")
+                }
+                return@Column
+            }
             CarTextField(state.username, viewModel::onUsernameChange, tr("username"), Icons.Outlined.Person)
             CarTextField(state.password, viewModel::onPasswordChange, tr("password"), Icons.Outlined.Lock, isPassword = true)
             errorText(state.errorCode, language == AppLanguage.Arabic)?.let {
@@ -89,7 +106,7 @@ fun LoginScreen(viewModel: LoginViewModel, stationName: String, onSignedIn: () -
                 Text("  " + tr("unlock_face"))
             }
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                TextButton(onClick = { viewModel.changeStation(); onStationChanged() }) {
+                TextButton(onClick = { viewModel.changeStation(onStationChanged) }, enabled = !state.loading) {
                     Text("${tr("not_your_station")} ${tr("change_station")}", color = CarColors.Navy)
                 }
             }

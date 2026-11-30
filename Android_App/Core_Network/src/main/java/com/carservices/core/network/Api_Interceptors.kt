@@ -1,29 +1,36 @@
 package com.carservices.core.network
 
+import kotlinx.serialization.SerializationException
 import okhttp3.Authenticator
 import okhttp3.Interceptor
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.Response
 import okhttp3.Route
+import okio.BufferedSink
+import java.io.IOException
 import java.util.UUID
-
-/** Where the network layer reads and writes tokens (implemented by Core_Security's SessionStore in App). */
-interface TokenProvider {
-    fun accessToken(): String?
-    fun refreshToken(): String?
-    fun language(): String
-    fun onTokensRefreshed(accessToken: String, refreshToken: String)
-    fun onSessionExpired()
-}
 
 /** Adds Authorization: Bearer <access token>. */
 class AuthInterceptor(private val tokens: TokenProvider) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
-        val token = tokens.accessToken()
-        val request = if (token != null && chain.request().header("Authorization") == null) {
-            chain.request().newBuilder().header("Authorization", "Bearer $token").build()
-        } else chain.request()
-        return chain.proceed(request)
+        val request = chain.request()
+        val required = request.tag(AuthRequestSession::class.java)
+        val suppliedBearer = request.header("Authorization")
+        if (required == null) {
+            if (suppliedBearer != null) throw IOException("The authorization is missing a session")
+            return chain.proceed(request)
+        }
+        val session = tokens.credentials()
+        if (required.generation != session.generation) {
+            throw IOException("The authorizing session changed before the request could be sent")
+        }
+        if (suppliedBearer != null) return chain.proceed(request)
+        val access = session.accessToken ?: throw IOException("The authorizing session has no access token")
+        return chain.proceed(request.newBuilder()
+            .tag(RefreshableSession::class.java, RefreshableSession(session.generation))
+            .header("Authorization", "Bearer $access")
+            .build())
     }
 }
 
@@ -49,28 +56,70 @@ class IdempotencyInterceptor : Interceptor {
     }
 }
 
-/** On 401, rotates the refresh token once and retries; otherwise signs the user out. */
+/** Prevents HTTP follow-ups such as 503 Retry-After: 0 from resending a used rotation token. */
+internal object OneShotRefreshInterceptor : Interceptor {
+    override fun intercept(chain: Interceptor.Chain): Response {
+        val request = chain.request()
+        val body = requireNotNull(request.body)
+        val oneShot = object : RequestBody() {
+            override fun contentType() = body.contentType()
+            override fun contentLength() = body.contentLength()
+            override fun writeTo(sink: BufferedSink) = body.writeTo(sink)
+            override fun isOneShot() = true
+        }
+        return chain.proceed(request.newBuilder().method(request.method, oneShot).build())
+    }
+}
+
+/** On 401, refreshes a request that used the current stored access token. */
 class TokenAuthenticator(private val tokens: TokenProvider, private val refreshApi: () -> Refresh_Api) : Authenticator {
-    @Synchronized
+    private val coordinator = RefreshCoordinator(tokens)
+
     override fun authenticate(route: Route?, response: Response): Request? {
-        if (response.request.url.encodedPath.endsWith("/auth/login")) return null
         if (responseCount(response) >= 2) return null
 
-        val sentToken = response.request.header("Authorization")?.removePrefix("Bearer ")
-        val current = tokens.accessToken()
-        if (current != null && current != sentToken) {
-            // Another request already refreshed while we waited
-            return response.request.newBuilder().header("Authorization", "Bearer $current").build()
+        val session = response.request.tag(RefreshableSession::class.java) ?: return null
+        val sentToken = response.request.header("Authorization")?.removePrefix("Bearer ") ?: return null
+        val access = coordinator.accessForRetry(session.generation, sentToken, ::refresh) ?: return null
+        return response.request.newBuilder().header("Authorization", "Bearer $access").build()
+    }
+
+    private fun refresh(token: String): RefreshResult {
+        val result = try {
+            refreshApi().refresh(RefreshRequest(token)).execute()
+        } catch (_: IOException) {
+            return RefreshResult.SignInRequired
+        } catch (_: SerializationException) {
+            return RefreshResult.SignInRequired
         }
-        val refresh = tokens.refreshToken() ?: run { tokens.onSessionExpired(); return null }
-        val result = runCatching { refreshApi().refresh(RefreshRequest(refresh)).execute() }.getOrNull()
-        val pair = result?.takeIf { it.isSuccessful }?.body()
-        if (pair == null) {
-            tokens.onSessionExpired()
-            return null
+
+        if (!result.isSuccessful) {
+            // These Station problems occur in the rate-limit guard or before a database transaction starts.
+            val expectedCode = when (result.code()) {
+                429 -> "TOO_MANY_REQUESTS"
+                503 -> "DATABASE_UNAVAILABLE"
+                else -> null
+            }
+            val problem = result.errorBody()?.use { body ->
+                val mediaType = body.contentType()
+                if (expectedCode != null && mediaType?.type == "application" && mediaType.subtype == "problem+json") {
+                    body.readProblem()
+                } else null
+            }
+            return if (problem != null && problem.code == expectedCode && problem.status == result.code() &&
+                problem.type == "https://errors.carservices.app/$expectedCode") {
+                RefreshResult.RejectedBeforeRotation
+            } else {
+                RefreshResult.SignInRequired
+            }
         }
-        tokens.onTokensRefreshed(pair.accessToken, pair.refreshToken)
-        return response.request.newBuilder().header("Authorization", "Bearer ${pair.accessToken}").build()
+        val pair = result.body()
+        return if (pair != null && pair.accessToken.isNotBlank() && pair.refreshToken.isNotBlank() &&
+            pair.refreshToken != token && pair.expiresIn > 0) {
+            RefreshResult.Rotated(pair)
+        } else {
+            RefreshResult.SignInRequired
+        }
     }
 
     private fun responseCount(response: Response): Int {

@@ -60,9 +60,20 @@ describe('Android logout source contract', () => {
     const callback = /\b(\w+)\s*:\s*\(\s*\)\s*->\s*Unit\b/.exec(parameters)?.[1];
     if (!sessionStore || !callback) throw new Error('Home signOut needs a local session store and completion callback');
 
-    const signOutPosition = body.search(new RegExp('\\b' + sessionStore + '\\s*\\.\\s*signOut\\s*\\(\\s*\\)'));
+    const generation = new RegExp(
+      `\\bval\\s+(\\w+)\\s*=\\s*${sessionStore}\\s*\\.\\s*current\\s*\\(\\s*\\)\\s*\\.\\s*generation`,
+    ).exec(body)?.[1];
+    if (!generation) throw new Error('Home signOut needs to capture the session generation');
+
+    const remotePosition = body.search(
+      new RegExp(`\\.\\s*logout\\s*\\(\\s*AuthRequestSession\\s*\\(\\s*${generation}\\s*\\)`),
+    );
+    const signOutPosition = body.search(
+      new RegExp(`\\b${sessionStore}\\s*\\.\\s*signOut\\s*\\(\\s*${generation}\\s*\\)`),
+    );
     const callbackPosition = body.search(new RegExp('\\b' + callback + '\\s*(?:\\.\\s*invoke\\s*)?\\(\\s*\\)'));
-    expect(signOutPosition).toBeGreaterThanOrEqual(0);
+    expect(remotePosition).toBeGreaterThanOrEqual(0);
+    expect(signOutPosition).toBeGreaterThan(remotePosition);
     expect(callbackPosition).toBeGreaterThan(signOutPosition);
   });
 });

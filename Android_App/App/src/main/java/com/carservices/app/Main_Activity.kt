@@ -20,7 +20,7 @@ class Main_Activity : ComponentActivity() {
             val session by container.sessions.session.collectAsStateWithLifecycle(initialValue = null as Session?)
             val current = session ?: return@setContent   // first DataStore read, a few ms
             CarTheme(language = AppLanguage.fromCode(current.language)) {
-                AppNavHost(container = container, session = current)
+                AppNavHost(container = container, session = current, window = window)
             }
         }
     }

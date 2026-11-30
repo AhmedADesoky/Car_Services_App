@@ -19,6 +19,10 @@ object NetworkFactory {
 
     fun create(baseUrl: String, tokens: TokenProvider, appVersion: String, debug: Boolean): Car_Services_Api {
         val refreshClient = baseClient(debug)
+            // Rotation is a one-use write. A retry after an ambiguous response can revoke the live family.
+            .retryOnConnectionFailure(false)
+            .followRedirects(false)
+            .addInterceptor(OneShotRefreshInterceptor)
             .addInterceptor(LocaleInterceptor(tokens, appVersion))
             .build()
         val refreshApi by lazy { retrofit(baseUrl, refreshClient).create(Refresh_Api::class.java) }

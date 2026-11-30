@@ -1,15 +1,13 @@
 package com.carservices.app
 
 import android.content.Context
+import com.carservices.core.network.AuthCredentials
 import com.carservices.core.network.Car_Services_Api
 import com.carservices.core.network.NetworkFactory
 import com.carservices.core.network.TokenProvider
+import com.carservices.core.network.TokenPair
 import com.carservices.core.security.SessionStore
 import com.carservices.feature.auth.AuthRepository
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
 /**
@@ -17,17 +15,26 @@ import kotlinx.coroutines.runBlocking
  * AGP 9's built-in Kotlin - the constructors are already DI-friendly.
  */
 class AppContainer(context: Context) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
     val sessions = SessionStore(context.applicationContext)
 
     private val tokenProvider = object : TokenProvider {
-        override fun accessToken() = sessions.currentBlocking().accessToken
-        override fun refreshToken() = sessions.currentBlocking().refreshToken
+        override fun credentials() = sessions.currentBlocking().let {
+            AuthCredentials(it.generation, it.accessToken, it.refreshToken)
+        }
         override fun language() = sessions.currentBlocking().language
-        override fun onTokensRefreshed(accessToken: String, refreshToken: String) =
-            runBlocking { sessions.saveTokens(accessToken, refreshToken) }
-        override fun onSessionExpired() { scope.launch { sessions.signOut() } }
+        override fun claimRefresh(expected: AuthCredentials) = runBlocking {
+            sessions.claimRefresh(expected.generation, expected.accessToken to expected.refreshToken)
+        }
+        override fun releaseRefresh(expected: AuthCredentials) {
+            runBlocking { sessions.releaseRefresh(expected.generation, expected.accessToken to expected.refreshToken) }
+        }
+        override fun replaceCredentials(expected: AuthCredentials, replacement: TokenPair) = runBlocking {
+            sessions.rotateTokens(expected.generation, expected.accessToken to expected.refreshToken,
+                replacement.accessToken, replacement.refreshToken)
+        }
+        override fun expireCredentials(expected: AuthCredentials) {
+            runBlocking { sessions.signOut(expected.generation, expected.accessToken to expected.refreshToken) }
+        }
     }
 
     val api: Car_Services_Api = NetworkFactory.create(

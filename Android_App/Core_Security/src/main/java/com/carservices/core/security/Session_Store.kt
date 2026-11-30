@@ -2,6 +2,7 @@ package com.carservices.core.security
 
 import android.content.Context
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -9,6 +10,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
+import java.util.UUID
 
 private val Context.sessionDataStore by preferencesDataStore(name = "car_services_session")
 
@@ -21,6 +23,7 @@ data class Session(
     val refreshToken: String? = null,
     val language: String = "en",
     val displayName: String? = null,
+    val generation: String = "legacy",
 ) {
     val isBound: Boolean get() = stationCode != null && deviceId != null
     val isSignedIn: Boolean get() = isBound && accessToken != null
@@ -39,20 +42,65 @@ class SessionStore(private val context: Context, private val cipher: KeystoreCip
     /** Synchronous read for OkHttp interceptors (they run on a background thread). */
     fun currentBlocking(): Session = runBlocking { current() }
 
-    suspend fun saveBinding(stationCode: String, stationName: String, deviceId: String) {
-        context.sessionDataStore.edit {
+    suspend fun saveBinding(expectedGeneration: String, stationCode: String, stationName: String, deviceId: String): Boolean {
+        val generation = UUID.randomUUID().toString()
+        val stored = context.sessionDataStore.edit {
+            if (it.authGeneration() != expectedGeneration) return@edit
             it[STATION_CODE] = stationCode
             it[STATION_NAME] = stationName
             it[DEVICE_ID] = deviceId
+            it.remove(ACCESS)
+            it.remove(REFRESH)
+            it.remove(REFRESH_CLAIMED)
+            it.remove(DISPLAY_NAME)
+            it[AUTH_GENERATION] = generation
+        }
+        return stored.authGeneration() == generation
+    }
+
+    /** Starts a full login only while its original station and login attempt are current. */
+    suspend fun saveTokens(expectedGeneration: String, accessToken: String, refreshToken: String, displayName: String?): Boolean {
+        val generation = UUID.randomUUID().toString()
+        val stored = context.sessionDataStore.edit {
+            if (it.authGeneration() != expectedGeneration) return@edit
+            it[ACCESS] = cipher.encrypt(accessToken)
+            it[REFRESH] = cipher.encrypt(refreshToken)
+            it.remove(REFRESH_CLAIMED)
+            if (displayName != null) it[DISPLAY_NAME] = displayName
+            it[AUTH_GENERATION] = generation
+        }
+        return stored.authGeneration() == generation
+    }
+
+    /** Persist the attempt before sending a single-use refresh credential. */
+    suspend fun claimRefresh(expectedGeneration: String, expectedTokens: Pair<String?, String?>): Boolean {
+        var claimed = false
+        context.sessionDataStore.edit {
+            if (!it.matchesAuth(expectedGeneration, expectedTokens) || it[REFRESH_CLAIMED] == true) return@edit
+            it[REFRESH_CLAIMED] = true
+            claimed = true
+        }
+        return claimed
+    }
+
+    suspend fun releaseRefresh(expectedGeneration: String, expectedTokens: Pair<String?, String?>) {
+        context.sessionDataStore.edit {
+            if (it.matchesAuth(expectedGeneration, expectedTokens)) it.remove(REFRESH_CLAIMED)
         }
     }
 
-    suspend fun saveTokens(accessToken: String, refreshToken: String, displayName: String? = null) {
+    suspend fun rotateTokens(
+        expectedGeneration: String, expectedTokens: Pair<String?, String?>, accessToken: String, refreshToken: String,
+    ): Boolean {
+        var replaced = false
         context.sessionDataStore.edit {
+            if (!it.matchesAuth(expectedGeneration, expectedTokens) || it[REFRESH_CLAIMED] != true) return@edit
             it[ACCESS] = cipher.encrypt(accessToken)
             it[REFRESH] = cipher.encrypt(refreshToken)
-            if (displayName != null) it[DISPLAY_NAME] = displayName
+            it.remove(REFRESH_CLAIMED)
+            replaced = true
         }
+        return replaced
     }
 
     suspend fun setLanguage(code: String) {
@@ -60,12 +108,18 @@ class SessionStore(private val context: Context, private val cipher: KeystoreCip
     }
 
     /** Logout: tokens go, the station binding stays. */
-    suspend fun signOut() {
-        context.sessionDataStore.edit {
+    suspend fun signOut(expectedGeneration: String? = null, expectedTokens: Pair<String?, String?>? = null): Session? {
+        val generation = UUID.randomUUID().toString()
+        val stored = context.sessionDataStore.edit {
+            if (expectedGeneration != null && it.authGeneration() != expectedGeneration) return@edit
+            if (expectedTokens != null && it.authTokens() != expectedTokens) return@edit
             it.remove(ACCESS)
             it.remove(REFRESH)
+            it.remove(REFRESH_CLAIMED)
             it.remove(DISPLAY_NAME)
+            it[AUTH_GENERATION] = generation
         }
+        return stored.takeIf { it.authGeneration() == generation }?.toSession()
     }
 
     /** "Change station": wipe this tenant's data from the phone completely. */
@@ -74,9 +128,17 @@ class SessionStore(private val context: Context, private val cipher: KeystoreCip
             val language = prefs[LANGUAGE]
             prefs.clear()
             if (language != null) prefs[LANGUAGE] = language
+            prefs[AUTH_GENERATION] = UUID.randomUUID().toString()
+            cipher.destroyKey()
         }
-        cipher.destroyKey()
     }
+
+    private fun Preferences.authGeneration() = this[AUTH_GENERATION] ?: "legacy"
+
+    private fun Preferences.authTokens() = this[ACCESS]?.let(cipher::decrypt) to this[REFRESH]?.let(cipher::decrypt)
+
+    private fun Preferences.matchesAuth(generation: String, tokens: Pair<String?, String?>) =
+        authGeneration() == generation && authTokens() == tokens
 
     private fun Preferences.toSession() = Session(
         stationCode = this[STATION_CODE],
@@ -86,6 +148,7 @@ class SessionStore(private val context: Context, private val cipher: KeystoreCip
         refreshToken = this[REFRESH]?.let(cipher::decrypt),
         language = this[LANGUAGE] ?: "en",
         displayName = this[DISPLAY_NAME],
+        generation = authGeneration(),
     )
 
     private companion object {
@@ -94,7 +157,9 @@ class SessionStore(private val context: Context, private val cipher: KeystoreCip
         val DEVICE_ID = stringPreferencesKey("device_id")
         val ACCESS = stringPreferencesKey("access_token_enc")
         val REFRESH = stringPreferencesKey("refresh_token_enc")
+        val REFRESH_CLAIMED = booleanPreferencesKey("refresh_claimed")
         val LANGUAGE = stringPreferencesKey("language")
         val DISPLAY_NAME = stringPreferencesKey("display_name")
+        val AUTH_GENERATION = stringPreferencesKey("auth_generation")
     }
 }

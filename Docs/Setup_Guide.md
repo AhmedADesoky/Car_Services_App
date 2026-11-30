@@ -111,6 +111,8 @@ Keep the historical `0001`–`0003` files under their original names. `npm run D
 Use the station code and sign-in credentials assigned for your development database. On **Home**, check
 *API: Connected* and *Supabase DB: Connected*. Tap **EN / عربي** to switch language and mirror the layout to RTL.
 
+Station owners activate their accounts using the one-time invitation link before signing in on Android. The app handles a required password change, authenticator enrollment, recovery codes, and later MFA challenges. Use a disposable database and synthetic accounts for emulator smoke tests. The Android debug app connects to the Station API at `10.0.2.2:3000`, which maps to the host loopback listener.
+
 ### How the app reaches the backend
 | Where the app runs | BASE_URL | Set in |
 |---|---|---|

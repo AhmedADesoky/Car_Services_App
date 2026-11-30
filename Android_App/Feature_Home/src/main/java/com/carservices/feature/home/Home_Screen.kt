@@ -18,9 +18,11 @@ import androidx.compose.material.icons.outlined.Logout
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -59,7 +61,7 @@ fun HomeScreen(viewModel: HomeViewModel, onSignedOut: () -> Unit) {
                     Text(state.me?.stationName ?: "", color = CarColors.TextSecondary, style = MaterialTheme.typography.labelMedium)
                     Text("${tr("good_morning")}, $name", style = MaterialTheme.typography.headlineSmall)
                 }
-                IconButton(onClick = { viewModel.signOut(onSignedOut) }) {
+                IconButton(onClick = { viewModel.signOut(onSignedOut) }, enabled = !state.signingOut) {
                     Icon(Icons.Outlined.Logout, contentDescription = tr("sign_out"), tint = CarColors.Navy)
                 }
             }
@@ -74,6 +76,23 @@ fun HomeScreen(viewModel: HomeViewModel, onSignedOut: () -> Unit) {
                 StatusChip("Supabase DB: " + if (state.databaseOk) tr("server_ok") else tr("server_down"), ok = state.databaseOk)
                 state.me?.let {
                     Text("${tr("roles")}: ${it.roles.joinToString()}", color = Color.White, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+
+            if (state.loading && !state.signingOut) {
+                LinearProgressIndicator(Modifier.padding(horizontal = 16.dp).fillMaxWidth())
+            }
+            if (!state.signingOut) state.profileError?.let { error ->
+                Row(
+                    Modifier.padding(horizontal = 16.dp).fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val message = when (error) {
+                        HomeProfileError.Offline -> "home_profile_offline"
+                        HomeProfileError.Unavailable -> "home_profile_unavailable"
+                    }
+                    Text(tr(message), Modifier.weight(1f), color = MaterialTheme.colorScheme.error)
+                    TextButton(onClick = viewModel::refresh) { Text(tr("retry")) }
                 }
             }
 
