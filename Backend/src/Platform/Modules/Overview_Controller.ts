@@ -1,26 +1,31 @@
 import { Body, Controller, Get, HttpStatus, Param, Patch, Query } from '@nestjs/common';
 import { z } from 'zod';
 import { Api_Error } from '../../Common/Errors/Problem_Json_Filter';
-import { Plate_Scan_Quota } from '../../Common/Plans/Plate_Scan_Quota';
+import { Plan_Quantity, Plate_Scan_Quota } from '../../Common/Plans/Plate_Scan_Quota';
 import { parseBody } from '../../Common/Validation/Zod_Body';
 import { Platform_Audit } from '../Common/Platform_Audit';
 import { currentActor } from '../Common/Platform_Context';
 import { Platform_Requires } from '../Common/Platform_Decorators';
 import { Platform_Db } from '../Common/Platform_Db';
 
-const Plan_Schema = z.object({
-  name: z.string().trim().min(2).max(60).optional(),
-  priceMonthly: z.number().min(0).max(1_000_000).optional(),
-  limits: z.object({
-    branches: z.number().int().positive().nullable().optional(),
-    workers: z.number().int().positive().nullable().optional(),
-    plate_scans_month: Plate_Scan_Quota.optional(),
-    fine_tune: z.union([z.boolean(), z.enum(['quarterly', 'monthly'])]).optional(),
-    custom_roles: z.boolean().optional(),
-    import: z.boolean().optional(),
-  }).strict().optional(),
-  isActive: z.boolean().optional(),
-}).strict();
+const Plan_Schema = z
+  .object({
+    name: z.string().trim().min(2).max(60).optional(),
+    priceMonthly: z.number().min(0).max(1_000_000).optional(),
+    limits: z
+      .object({
+        branches: Plan_Quantity.optional(),
+        workers: Plan_Quantity.optional(),
+        plate_scans_month: Plate_Scan_Quota.optional(),
+        fine_tune: z.union([z.boolean(), z.enum(['quarterly', 'monthly'])]).optional(),
+        custom_roles: z.boolean().optional(),
+        import: z.boolean().optional(),
+      })
+      .strict()
+      .optional(),
+    isActive: z.boolean().optional(),
+  })
+  .strict();
 
 /** Dashboard (totals only), plans, audit log. No station business data is ever returned here. */
 @Controller()

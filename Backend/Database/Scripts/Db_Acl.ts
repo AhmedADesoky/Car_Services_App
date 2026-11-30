@@ -233,11 +233,25 @@ const APP_ROUTINES = ['current_tenant_id()', 'uuidv7()'];
 
 function permittedAppGrant(grant: Omit<Object_Grant, 'source'>): boolean {
   if (grant.grantOption || grant.privilege === 'OWNERSHIP') return false;
-  if (grant.kind === 'schema') return grant.privilege === 'USAGE';
-  if (grant.kind === 'routine') return APP_ROUTINES.includes(grant.name) && grant.privilege === 'EXECUTE';
+
+  if (grant.kind === 'schema') {
+    return grant.privilege === 'USAGE';
+  }
+
+  if (grant.kind === 'routine') {
+    return APP_ROUTINES.includes(grant.name) && grant.privilege === 'EXECUTE';
+  }
+
   if (grant.kind !== 'relation') return false;
-  if (PUBLIC_LOOKUP_TABLES.includes(grant.name)) return grant.privilege === 'SELECT';
-  if (grant.name === 'login_attempts') return ['SELECT', 'INSERT'].includes(grant.privilege);
+
+  if (PUBLIC_LOOKUP_TABLES.includes(grant.name)) {
+    return grant.privilege === 'SELECT';
+  }
+
+  if (grant.name === 'login_attempts') {
+    return ['SELECT', 'INSERT'].includes(grant.privilege);
+  }
+
   return TENANT_TABLES.includes(grant.name) && ['SELECT', 'INSERT', 'UPDATE', 'DELETE'].includes(grant.privilege);
 }
 

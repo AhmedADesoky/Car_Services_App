@@ -1,12 +1,11 @@
 import type { Client } from 'pg';
 import { z } from 'zod';
-import { Plate_Scan_Quota } from '../../src/Common/Plans/Plate_Scan_Quota';
+import { Plan_Quantity, Plate_Scan_Quota } from '../../src/Common/Plans/Plate_Scan_Quota';
 import {
   assertProvisioningDatabase, assertProvisioningEndpoint, provisioningClient, provisioningInput, Provisioning_Error,
   Provisioning_Target, reportProvisioningFailure,
 } from './Platform_Provisioning_Input';
 
-const Plan_Quantity = z.number().int().positive().max(2_147_483_647).nullable();
 const Plan_Schema = z.object({
   code: z.enum(['basic', 'pro', 'enterprise']),
   name: z.string().trim().min(1).max(60),

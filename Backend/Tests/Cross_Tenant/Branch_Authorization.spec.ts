@@ -7,6 +7,7 @@ import type { Client } from 'pg';
 import request from 'supertest';
 import { connectDisposable } from '../../Database/Testing/Disposable_Db';
 import { totpCode, currentStep } from '../../src/Common/Security/Totp';
+import { assertApiResponse } from '../Contract/Open_Api_Contract';
 
 describe('Station branch authorization', () => {
   let admin: Client;
@@ -43,6 +44,20 @@ describe('Station branch authorization', () => {
   const api = () => request(app.getHttpServer());
   const signOut = (token: string, userId: string) =>
     api().post(`/v1/users/${userId}/sign-out`).set('Authorization', bearer(token));
+  const createRole = (token: string, name: string) =>
+    api()
+      .post('/v1/roles')
+      .set('Authorization', bearer(token))
+      .send({ name, permissions: ['orders.view'] });
+
+  async function auditEntries(actorId: string) {
+    const { rows } = await admin.query<{ action: string; target_type: string; target_id: string }>(
+      `SELECT action, target_type, target_id FROM app.tenant_audit_logs
+        WHERE tenant_id = $1 AND actor_user_id = $2 ORDER BY seq`,
+      [tenant, actorId],
+    );
+    return rows;
+  }
 
   async function login(username: string): Promise<string> {
     const binding = await api().post('/v1/devices/bind').send({ stationCode: 'ALNOUR', platform: 'android' }).expect(200);
@@ -98,6 +113,9 @@ describe('Station branch authorization', () => {
     await api().get('/v1/auth/me').set('Authorization', bearer(otherAccess)).expect(200);
     await signOut(token, same.id).expect(200);
     await api().get('/v1/auth/me').set('Authorization', bearer(sameAccess)).expect(401);
+    expect(await auditEntries(manager.id)).toEqual([
+      { action: 'access.user.sign_out', target_type: 'user', target_id: same.id },
+    ]);
   });
 
   it('rejects a foreign branch without side effects and ends sessions after a real assignment change', async () => {
@@ -112,6 +130,9 @@ describe('Station branch authorization', () => {
     await api().get('/v1/auth/me').set('Authorization', bearer(workerAccess)).expect(200);
     await assign(branchB).expect(200);
     await api().get('/v1/auth/me').set('Authorization', bearer(workerAccess)).expect(401);
+    expect(await auditEntries(owner.id)).toEqual([
+      { action: 'access.user.branches_replace', target_type: 'user', target_id: worker.id },
+    ]);
   });
 
   it('rejects delegation of a branch-only permission from a tenant-wide role administrator', async () => {
@@ -125,6 +146,7 @@ describe('Station branch authorization', () => {
     const result = await api().post('/v1/roles').set('Authorization', bearer(token))
       .send({ name: 'Unapproved grant', permissions: ['workers.update'] }).expect(403);
     expect(result.body.code).toBe('CANNOT_GRANT');
+    expect(await auditEntries(limited.id)).toEqual([]);
   });
 
   it('preserves a deliberately scoped role grant and revokes sessions when roles change', async () => {
@@ -136,11 +158,106 @@ describe('Station branch authorization', () => {
       name: `Scoped Role ${runId}`,
       permissions: [{ code: 'orders.view', scope: 'branch' }],
     }).expect(201);
+    assertApiResponse('post', '/roles', role);
     expect(role.body.permissionGrants).toEqual([{ code: 'orders.view', scope: 'branch' }]);
     await api().put(`/v1/users/${worker.id}/roles`).set('Authorization', bearer(ownerAccess))
       .send({ roleIds: [role.body.id] }).expect(200);
     await api().get('/v1/auth/me').set('Authorization', bearer(workerAccess)).expect(401);
     const replacement = await login(worker.username);
     await api().get('/v1/roles').set('Authorization', bearer(replacement)).expect(403);
+    await api()
+      .put(`/v1/roles/${role.body.id}/permissions`)
+      .set('Authorization', bearer(ownerAccess))
+      .send({ permissions: [{ code: 'orders.view', scope: 'own' }] })
+      .expect(200);
+    await api().get('/v1/auth/me').set('Authorization', bearer(replacement)).expect(401);
+    expect(await auditEntries(owner.id)).toEqual([
+      { action: 'access.role.create', target_type: 'role', target_id: role.body.id },
+      { action: 'access.user.roles_replace', target_type: 'user', target_id: worker.id },
+      { action: 'access.role.permissions_replace', target_type: 'role', target_id: role.body.id },
+    ]);
+  });
+
+  it('rejects custom roles for an excluded or invalid plan without writing roles or audit events', async () => {
+    const owner = await createUser('entitlement', 'owner');
+    const token = await login(owner.username);
+    const name = `Excluded role ${runId}`;
+    const {
+      rows: [plan],
+    } = await admin.query<{ id: string; limits: Record<string, unknown> }>(
+      'SELECT p.id, p.limits FROM app.tenants t JOIN app.plans p ON p.id = t.plan_id WHERE t.id = $1',
+      [tenant],
+    );
+    const { custom_roles: _originalEntitlement, ...otherLimits } = plan.limits;
+    try {
+      for (const [limits, status, code] of [
+        [{ ...otherLimits, custom_roles: false }, 402, 'PLAN_LIMIT_REACHED'],
+        [otherLimits, 503, 'PLAN_LIMIT_UNAVAILABLE'],
+        [{ ...otherLimits, custom_roles: 'true' }, 503, 'PLAN_LIMIT_UNAVAILABLE'],
+      ] as const) {
+        await admin.query('UPDATE app.plans SET limits = $1 WHERE id = $2', [JSON.stringify(limits), plan.id]);
+        const response = await createRole(token, name).expect(status);
+        assertApiResponse('post', '/roles', response);
+        expect(response.body.code).toBe(code);
+      }
+      expect(
+        (await admin.query('SELECT id FROM app.roles WHERE tenant_id = $1 AND name = $2', [tenant, name])).rowCount,
+      ).toBe(0);
+      expect(await auditEntries(owner.id)).toEqual([]);
+    } finally {
+      await admin.query('UPDATE app.plans SET limits = $1 WHERE id = $2', [JSON.stringify(plan.limits), plan.id]);
+    }
+  });
+
+  it('rolls back both the custom role and its audit event on a transaction failure', async () => {
+    const owner = await createUser('audit-rollback', 'owner');
+    const token = await login(owner.username);
+    const name = `Audit transaction ${runId}`;
+    const { Audit_Service } = await import('../../src/Common/Audit/Audit_Service');
+    const audit = app.get(Audit_Service);
+    const record = audit.record.bind(audit);
+    const injectedFailure = jest.spyOn(audit, 'record').mockImplementationOnce(async (db, entry) => {
+      await record(db, entry);
+      throw new Error('Synthetic failure after the audit append');
+    });
+    try {
+      await createRole(token, name).expect(500);
+      expect(injectedFailure).toHaveBeenCalledTimes(1);
+      expect(
+        (await admin.query('SELECT id FROM app.roles WHERE tenant_id = $1 AND name = $2', [tenant, name])).rowCount,
+      ).toBe(0);
+      expect(await auditEntries(owner.id)).toEqual([]);
+    } finally {
+      injectedFailure.mockRestore();
+    }
+    const role = await createRole(token, name).expect(201);
+    await api().delete(`/v1/roles/${role.body.id}`).set('Authorization', bearer(token)).expect(204);
+    expect(await auditEntries(owner.id)).toEqual([
+      { action: 'access.role.create', target_type: 'role', target_id: role.body.id },
+      { action: 'access.role.delete', target_type: 'role', target_id: role.body.id },
+    ]);
+  });
+
+  it('returns 503 for a busy Station access lock without leaving writes behind', async () => {
+    const owner = await createUser('access-lock', 'owner');
+    const token = await login(owner.username);
+    const name = `Contended role ${runId}`;
+    await admin.query('BEGIN');
+    try {
+      await admin.query(
+        "SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('station-access:' || $1, 0))",
+        [tenant],
+      );
+      const response = await createRole(token, name).timeout({ deadline: 5000 }).expect(503);
+      assertApiResponse('post', '/roles', response);
+      expect(response.body.code).toBe('DATABASE_UNAVAILABLE');
+      expect(
+        (await admin.query('SELECT id FROM app.roles WHERE tenant_id = $1 AND name = $2', [tenant, name])).rowCount,
+      ).toBe(0);
+      expect(await auditEntries(owner.id)).toEqual([]);
+    } finally {
+      await admin.query('ROLLBACK');
+    }
+    await createRole(token, name).expect(201);
   });
 });

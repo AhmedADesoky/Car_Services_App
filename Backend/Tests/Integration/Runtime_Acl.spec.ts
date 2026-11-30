@@ -59,6 +59,67 @@ describe('the current runtime ACL and Data API boundary', () => {
     }
   });
 
+  it('permits only the Station append function without exposing the tenant audit table', async () => {
+    const { rows } = await migration.query(`
+      SELECT actor,
+             has_any_column_privilege(actor, 'app.tenant_audit_logs', 'SELECT,INSERT,UPDATE') AS columns,
+             has_table_privilege(actor, 'app.tenant_audit_logs', 'DELETE,TRUNCATE,REFERENCES,TRIGGER') AS table,
+             has_function_privilege(actor, 'app.append_tenant_access_audit(uuid,text,uuid)', 'EXECUTE') AS append
+      FROM unnest(ARRAY['app_rw', 'platform_rw', 'usage_rw', 'app_metrics_reader', 'anon', 'authenticated']) AS roles(actor)
+    `);
+
+    expect(rows).toEqual(
+      ['app_rw', 'platform_rw', 'usage_rw', 'app_metrics_reader', 'anon', 'authenticated'].map((actor) => ({
+        actor,
+        columns: false,
+        table: false,
+        append: actor === 'app_rw',
+      })),
+    );
+  });
+
+  it('detects widened tenant audit table access and a missing append grant', async () => {
+    await admin.query('BEGIN');
+    try {
+      await admin.query('GRANT SELECT, INSERT ON app.tenant_audit_logs TO app_rw');
+      const problems = await findings(admin);
+      expect(problems).toEqual(
+        expect.arrayContaining([
+          'Unexpected direct privilege: app_rw SELECT on relation app.tenant_audit_logs',
+          'Unexpected direct privilege: app_rw INSERT on relation app.tenant_audit_logs',
+          'Unexpected effective privilege: app_rw SELECT on relation app.tenant_audit_logs',
+          'Unexpected effective privilege: app_rw INSERT on relation app.tenant_audit_logs',
+        ]),
+      );
+    } finally {
+      await admin.query('ROLLBACK');
+    }
+    await withDrift(
+      'REVOKE EXECUTE ON FUNCTION app.append_tenant_access_audit(uuid, text, uuid) FROM app_rw',
+      'Required direct privilege missing: app_rw EXECUTE on routine app.append_tenant_access_audit(actor uuid, event_action text, target uuid)',
+    );
+  });
+
+  it('detects weakening tenant audit RLS, the append routine, and mutation guards', async () => {
+    await withDrift(
+      'ALTER TABLE app.tenant_audit_logs NO FORCE ROW LEVEL SECURITY',
+      'Invalid tenant RLS: app.tenant_audit_logs',
+    );
+    await withDrift(
+      'ALTER FUNCTION app.append_tenant_access_audit(uuid,text,uuid) RESET row_security',
+      'Routine definition or owner changed: app.append_tenant_access_audit(actor uuid, event_action text, target uuid)',
+    );
+    await withDrift(
+      'ALTER TABLE app.tenant_audit_logs DISABLE TRIGGER tenant_audit_reject_truncate',
+      'Audit integrity trigger missing or changed: app.tenant_audit_logs.tenant_audit_reject_truncate',
+    );
+    await withDrift(
+      `CREATE OR REPLACE TRIGGER tenant_audit_reject_update BEFORE UPDATE OR DELETE ON app.tenant_audit_logs
+       FOR EACH ROW WHEN (false) EXECUTE FUNCTION app.reject_tenant_audit_mutation()`,
+      'Audit integrity trigger missing or changed: app.tenant_audit_logs.tenant_audit_reject_update',
+    );
+  });
+
   it('refuses a real connection authenticated with the wrong runtime login before any application query', async () => {
     const fixture = disposableFixture();
     const tls = fixtureTlsOptions(fixture.ca);

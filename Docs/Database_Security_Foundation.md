@@ -89,6 +89,14 @@ The Station login contract supports a full session, an MFA challenge and a restr
 - Invitations are created and consumed transactionally. An unavailable provider returns an explicit delivery state and the API can resend through the authorized review flow. Choose and validate an actual provider before launch. Keep activation URLs out of ingress, telemetry and error logs, and set an HTTPS public origin in production.
 - The audit chain protects historical rows against updates or deletes by the runtime role. Verification checks both the chain and its head and authenticates additional event fields in new rows. The audit design does not establish an independently trusted record of which authenticated actor produced each event if the Admin service itself is compromised.
 
+## Station access audit and plan limits
+
+Access changes and their audit records commit in the same tenant transaction. `app.tenant_audit_logs` has a separate SHA-256 chain per tenant and forced RLS. The Station login receives only `EXECUTE` on `app.append_tenant_access_audit(uuid, text, uuid)`, without table privileges. PostgreSQL validates the active actor, approved Access event, and tenant-scoped target, then assigns the sequence and timestamp and hashes the complete record. The strict verifier pins the audit routines and trigger definitions and checks that the migration ledger owner owns the audit objects. The Station API supplies the authenticated actor and tenant context. Chain verification relies on the integrity of the migration owner and database administration.
+
+Custom role creation checks the plan entitlement inside its write transaction. `Plan_Limits.assert` verifies the authenticated tenant against the database tenant in an active `READ COMMITTED` transaction. It checks `custom_roles` and `import` as explicit booleans. It counts active and invited user seats and active branches. Numerical limits are positive 32-bit integers or `null` for unlimited. A disabled feature or exhausted quota returns `402 PLAN_LIMIT_REACHED`. Missing or invalid settings and a quota-lock timeout return `503 PLAN_LIMIT_UNAVAILABLE`.
+
+Worker, branch, and import creation routes are still pending. Their handlers must check capacity and perform the corresponding write in the same transaction, including when a state change consumes a seat. Quota checks serialize per tenant and read the previous writer's committed changes. The concurrency guarantee applies to cooperating writers. Plan edits apply to newly evaluated checks. Plate scanning uses a separate metering transaction and retains its durable operation receipt.
+
 ## Container verification
 
 The production image uses the Node.js 22.23.5 Alpine image, builds Nest separately, installs locked production dependencies, and runs under the image's `node` user. Backend CI is configured to build it and check the entrypoints and native Argon2 module without network access inside the running container.

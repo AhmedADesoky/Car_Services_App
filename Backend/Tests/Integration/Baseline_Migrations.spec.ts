@@ -15,6 +15,7 @@ const upstreamFiles = [
   '202611250900_Station_Identity.sql',
 ];
 const catalogueFile = '202611261000_Core_Permission_Catalogue.sql';
+const tenantAuditFile = '202611291000_Tenant_Audit_Chain.sql';
 const forwardFiles = [
   catalogueFile,
   '202611261100_Security_Runtime_Acl.sql',
@@ -22,6 +23,7 @@ const forwardFiles = [
   '202611261300_Security_Audit_Chain.sql',
   '202611281000_Plans_Usage_Consumption.sql',
   '202611281100_Auth_Station_Mfa_Challenges.sql',
+  tenantAuditFile,
 ];
 const allFiles = [...ORIGINAL_MIGRATION_FILES, ...upstreamFiles, ...forwardFiles];
 
@@ -156,6 +158,25 @@ describe('reviewed upstream migration baseline on disposable PostgreSQL', () => 
           .rejects.toThrow(/Upstream migration checksum mismatch for 0004_Security_Hardening\.sql/);
         const { rows: [state] } = await migration.query("SELECT to_regnamespace('app') AS schema");
         expect(state.schema).toBeNull();
+      });
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects changes to the already applied tenant audit file without changing the ledger', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'phase1a-tenant-audit-drift-'));
+    try {
+      for (const file of allFiles) copyFileSync(join(migrationsDir, file), join(directory, file));
+      await withMigrationClient('tenant_audit_source_drift', async (migration) => {
+        await runMigrations(migration, { connectionMode: 'direct' });
+        const original = await history(migration);
+        const modified = join(directory, tenantAuditFile);
+        writeFileSync(modified, `${readFileSync(modified, 'utf8')}\n-- Source drift after application\n`);
+        await expect(runMigrations(migration, { connectionMode: 'direct', migrationsDir: directory })).rejects.toThrow(
+          `Applied migration checksum mismatch for ${tenantAuditFile}`,
+        );
+        expect(await history(migration)).toEqual(original);
       });
     } finally {
       rmSync(directory, { recursive: true, force: true });

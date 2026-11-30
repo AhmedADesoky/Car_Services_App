@@ -37,6 +37,9 @@ describe('Platform aggregate usage API', () => {
     const config = { ...loadPlatformConfig(), PLATFORM_DATABASE_URL: platformUrl.href };
     const admin = await connect('bootstrap');
     try {
+      await admin.query(
+        `INSERT INTO app.plans (code, name, limits) VALUES ('pro', 'Pro', '{"plate_scans_month":100}')`,
+      );
       const { rows: [writer, reader] } = await admin.query<{ id: string }>(`
         INSERT INTO app.platform_users (email, full_name, password_hash, status, mfa_enabled, must_change_password)
         VALUES ('with-access@example.test', 'Usage reader', 'fixture', 'active', true, false),
@@ -120,12 +123,19 @@ describe('Platform aggregate usage API', () => {
   it('rejects an unsupported plate quota and saves a supported plan quota', async () => {
     const admin = await connect('bootstrap');
     try {
-      await admin.query(`INSERT INTO app.plans (code, name, limits) VALUES ('pro', 'Pro', '{"plate_scans_month":100}')`);
-      const patch = (plateScanLimit: number) => request(app!.getHttpServer()).patch('/platform/v1/plans/pro')
-        .auth(allowed, { type: 'bearer' }).send({ limits: { plate_scans_month: plateScanLimit } });
-      const rejected = await patch(MAX_PLATE_SCAN_COUNT + 1).expect(400).expect('Content-Type', /application\/problem\+json/);
+      const patch = (plateScanLimit: number) =>
+        request(app!.getHttpServer())
+          .patch('/platform/v1/plans/pro')
+          .auth(allowed, { type: 'bearer' })
+          .send({ limits: { plate_scans_month: plateScanLimit } });
+      const rejected = await patch(MAX_PLATE_SCAN_COUNT + 1)
+        .expect(400)
+        .expect('Content-Type', /application\/problem\+json/);
       expect(rejected.body.code).toBe('VALIDATION_FAILED');
-      const limitValue = () => admin.query<{ limit: number }>(`SELECT (limits->>'plate_scans_month')::int AS limit FROM app.plans WHERE code = 'pro'`);
+      const limitValue = () =>
+        admin.query<{ limit: number }>(
+          `SELECT (limits->>'plate_scans_month')::int AS limit FROM app.plans WHERE code = 'pro'`,
+        );
       await expect(limitValue()).resolves.toMatchObject({ rows: [{ limit: 100 }] });
 
       await patch(150).expect(200);
@@ -134,4 +144,21 @@ describe('Platform aggregate usage API', () => {
       await admin.end();
     }
   });
+
+  it.each(['workers', 'branches'] as const)(
+    'keeps the %s plan quota within the same bounds used by enforcement',
+    async (quota) => {
+      const patch = (value: number | null) =>
+        request(app!.getHttpServer())
+          .patch('/platform/v1/plans/pro')
+          .auth(allowed, { type: 'bearer' })
+          .send({ limits: { [quota]: value } });
+      const rejected = await patch(MAX_PLATE_SCAN_COUNT + 1)
+        .expect(400)
+        .expect('Content-Type', /application\/problem\+json/);
+      expect(rejected.body.code).toBe('VALIDATION_FAILED');
+      await patch(MAX_PLATE_SCAN_COUNT).expect(200);
+      await patch(null).expect(200);
+    },
+  );
 });

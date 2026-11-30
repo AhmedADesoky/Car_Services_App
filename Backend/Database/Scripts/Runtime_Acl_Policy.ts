@@ -39,6 +39,7 @@ export const RUNTIME_GRANTS = {
     ['relation', 'worker_branches', 'DELETE'],
     ['relation', 'worker_branches', 'INSERT'],
     ['relation', 'worker_branches', 'SELECT'],
+    ['routine', 'append_tenant_access_audit(actor uuid, event_action text, target uuid)', 'EXECUTE'],
     ['routine', 'current_tenant_id()', 'EXECUTE'],
     ['routine', 'uuidv7()', 'EXECUTE'],
     ['schema', 'app', 'USAGE'],

@@ -264,6 +264,63 @@ paths:
         "404": { $ref: "#/components/responses/Problem" }
         "429": { $ref: "#/components/responses/Problem" }
         "503": { $ref: "#/components/responses/Problem" }
+  /roles:
+    post:
+      summary: Create a Station custom role
+      description: Requires tenant-wide roles.manage and a plan that includes custom roles. Each permission also requires tenant-wide authority to delegate it.
+      security: [{ Bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name, permissions]
+              properties:
+                name: { type: string, minLength: 2, maxLength: 40 }
+                description: { type: string, maxLength: 200 }
+                permissions:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  description: Each permission code may appear once. A plain code uses tenant-wide scope.
+                  items:
+                    oneOf:
+                      - { $ref: '#/components/schemas/Station_Permission_Code' }
+                      - { $ref: '#/components/schemas/Station_Permission_Grant' }
+      responses:
+        "201":
+          description: Custom role created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, name, description, permissions, permissionGrants, users, isSystem]
+                properties:
+                  id: { type: string, format: uuid }
+                  name: { type: string }
+                  description: { type: [string, 'null'] }
+                  permissions: { type: array, items: { $ref: '#/components/schemas/Station_Permission_Code' } }
+                  permissionGrants: { type: array, items: { $ref: '#/components/schemas/Station_Permission_Grant' } }
+                  users: { type: integer, minimum: 0 }
+                  isSystem: { const: false }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "402":
+          description: PLAN_LIMIT_REACHED when the plan excludes custom roles
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503":
+          description: PLAN_LIMIT_UNAVAILABLE for missing or invalid plan settings, or DATABASE_UNAVAILABLE when the database is unavailable or Station access changes are busy
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
   /users/{userId}/branches:
     put:
       summary: Replace a Station user's active branch assignments
@@ -361,6 +418,17 @@ components:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
   schemas:
+    Station_Permission_Code:
+      type: string
+      pattern: '^[a-z_]+(\.[a-z_]+)+$'
+      maxLength: 60
+    Station_Permission_Grant:
+      type: object
+      additionalProperties: false
+      required: [code, scope]
+      properties:
+        code: { $ref: '#/components/schemas/Station_Permission_Code' }
+        scope: { type: string, enum: [all, branch, own] }
     Health:
       type: object
       required: [status, db, time]

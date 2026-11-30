@@ -27,22 +27,33 @@ export function disposableSeedContext() {
 }
 
 export async function seedDisposableDatabase(expected?: ReturnType<typeof disposableSeedContext>): Promise<void> {
-  if (['DOTENV_OVERRIDE', 'DOTENV_CONFIG_OVERRIDE', 'DOTENV_PATH', 'DOTENV_CONFIG_PATH']
-    .some((name) => process.env[name])) {
+  if (
+    ['DOTENV_OVERRIDE', 'DOTENV_CONFIG_OVERRIDE', 'DOTENV_PATH', 'DOTENV_CONFIG_PATH'].some((name) => process.env[name])
+  ) {
     throw new Error('Disposable seed refuses dotenv overrides or file paths');
   }
+
   const config = disposableSeedContext();
-  if (expected && Object.keys(config).some((key) => {
-    const field = key as keyof typeof config;
-    return config[field] !== expected[field];
-  })) {
+
+  if (
+    expected &&
+    Object.keys(config).some((key) => {
+      const field = key as keyof typeof config;
+      return config[field] !== expected[field];
+    })
+  ) {
     throw new Error('Disposable seed connection settings changed');
   }
+
   const hash = await argon2.hash(config.seedPassword, { type: argon2.argon2id });
 
   const client = fixtureClient(config.bootstrapUrl, config.ca);
+
   try {
-    await client.connect().catch(() => { throw new Error('Disposable seed could not open its fixture connection'); });
+    await client.connect().catch(() => {
+      throw new Error('Disposable seed could not open its fixture connection');
+    });
+
     await verifyDisposableSeedConnection(client, config);
     await writeSeedRows(client, hash);
   } finally {
@@ -53,65 +64,156 @@ export async function seedDisposableDatabase(expected?: ReturnType<typeof dispos
 async function writeSeedRows(client: ReturnType<typeof fixtureClient>, hash: string): Promise<void> {
   try {
     await client.query('BEGIN');
-    for (const [code, name, limits] of [
-      ['basic', 'Basic', { branches: 1, workers: 10, plate_scans_month: 3000, fine_tune: false }],
-      ['pro', 'Pro', { branches: 5, workers: 50, plate_scans_month: 15000, fine_tune: 'quarterly' }],
-      ['enterprise', 'Enterprise', { branches: null, workers: null, plate_scans_month: null, fine_tune: 'monthly' }],
-    ] as const) {
+
+    const plans = [
+      {
+        code: 'basic',
+        name: 'Basic',
+        limits: {
+          branches: 1,
+          workers: 10,
+          plate_scans_month: 3000,
+          fine_tune: false,
+          custom_roles: false,
+          import: false,
+        },
+      },
+      {
+        code: 'pro',
+        name: 'Pro',
+        limits: {
+          branches: 5,
+          workers: 50,
+          plate_scans_month: 15000,
+          fine_tune: 'quarterly',
+          custom_roles: true,
+          import: true,
+        },
+      },
+      {
+        code: 'enterprise',
+        name: 'Enterprise',
+        limits: {
+          branches: null,
+          workers: null,
+          plate_scans_month: null,
+          fine_tune: 'monthly',
+          custom_roles: true,
+          import: true,
+        },
+      },
+    ] as const;
+
+    for (const plan of plans) {
       await client.query(
-        `INSERT INTO app.plans(code, name, limits) VALUES ($1,$2,$3)
-         ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name, limits = EXCLUDED.limits`,
-        [code, name, JSON.stringify(limits)],
+        `INSERT INTO app.plans(code, name, limits)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (code)
+         DO UPDATE SET
+           name = EXCLUDED.name,
+           limits = EXCLUDED.limits`,
+        [plan.code, plan.name, JSON.stringify(plan.limits)],
       );
     }
+
     await client.query('COMMIT');
 
     for (const t of TENANTS) {
       await client.query('BEGIN');
+
       const tenant = await client.query<{ id: string }>(
-        `INSERT INTO app.tenants(station_code, legal_name, display_name, plan_id, status, storage_prefix)
-         VALUES ($1,$2,$3,(SELECT id FROM app.plans WHERE code=$4),'active','')
-         ON CONFLICT (station_code) DO UPDATE SET display_name = EXCLUDED.display_name
+        `INSERT INTO app.tenants(
+           station_code,
+           legal_name,
+           display_name,
+           plan_id,
+           status,
+           storage_prefix
+         )
+         VALUES (
+           $1,
+           $2,
+           $3,
+           (SELECT id FROM app.plans WHERE code = $4),
+           'active',
+           ''
+         )
+         ON CONFLICT (station_code)
+         DO UPDATE SET
+           display_name = EXCLUDED.display_name
          RETURNING id`,
         [t.code, t.legal, t.display, t.plan],
       );
+
       const tenantId = tenant.rows[0].id;
-      await client.query(`UPDATE app.tenants SET storage_prefix = $2 WHERE id = $1`, [tenantId, `tenants/${tenantId}/`]);
-      // Work inside the tenant context exactly like the API does
+
+      await client.query(
+        `UPDATE app.tenants
+         SET storage_prefix = $2
+         WHERE id = $1`,
+        [tenantId, `tenants/${tenantId}/`],
+      );
+
+      // Work inside the tenant context exactly like the API does.
       await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [tenantId]);
 
       const roleIds: Record<string, string> = {};
+
       for (const [roleName, perms] of Object.entries(ROLE_PERMS)) {
         const role = await client.query<{ id: string }>(
-          `INSERT INTO app.roles(tenant_id, name, is_system) VALUES ($1,$2,true)
-           ON CONFLICT (tenant_id, name) DO UPDATE SET is_system = true RETURNING id`,
+          `INSERT INTO app.roles(tenant_id, name, is_system)
+           VALUES ($1, $2, true)
+           ON CONFLICT (tenant_id, name)
+           DO UPDATE SET is_system = true
+           RETURNING id`,
           [tenantId, roleName],
         );
+
         roleIds[roleName] = role.rows[0].id;
+
         for (const perm of perms) {
           await client.query(
-            `INSERT INTO app.role_permissions(tenant_id, role_id, permission_code, scope) VALUES ($1,$2,$3,$4)
+            `INSERT INTO app.role_permissions(
+               tenant_id,
+               role_id,
+               permission_code,
+               scope
+             )
+             VALUES ($1, $2, $3, $4)
              ON CONFLICT DO NOTHING`,
             [tenantId, roleIds[roleName], perm, roleName === 'branch_manager' ? 'branch' : 'all'],
           );
         }
       }
+
       for (const u of USERS) {
         const user = await client.query<{ id: string }>(
-          `INSERT INTO app.users(tenant_id, username, display_name, password_hash, locale)
-           VALUES ($1,$2,$3,$4,$5)
-           ON CONFLICT (tenant_id, username) DO UPDATE SET password_hash = EXCLUDED.password_hash
+          `INSERT INTO app.users(
+             tenant_id,
+             username,
+             display_name,
+             password_hash,
+             locale
+           )
+           VALUES ($1, $2, $3, $4, $5)
+           ON CONFLICT (tenant_id, username)
+           DO UPDATE SET password_hash = EXCLUDED.password_hash
            RETURNING id`,
           [tenantId, u.username, u.display, hash, u.locale],
         );
+
         await client.query(
-          `INSERT INTO app.user_roles(tenant_id, user_id, role_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`,
+          `INSERT INTO app.user_roles(tenant_id, user_id, role_id)
+           VALUES ($1, $2, $3)
+           ON CONFLICT DO NOTHING`,
           [tenantId, user.rows[0].id, roleIds[u.role]],
         );
       }
+
       await client.query('COMMIT');
       console.log(`seeded ${t.code} (${tenantId})`);
     }
+
     console.log('Seed done.');
   } catch (error) {
     await client.query('ROLLBACK').catch(() => undefined);
@@ -123,11 +225,21 @@ if (require.main === module) {
   seedDisposableDatabase().catch((error: unknown) => {
     const state = (error as { code?: string })?.code;
     const message = error instanceof Error ? error.message : '';
-    if (/^(Disposable seed |Unexpected .* for disposable seed$|Invalid disposable |Disposable connections |Run the disposable fixture )/.test(message)) {
+
+    if (
+      /^(Disposable seed |Unexpected .* for disposable seed$|Invalid disposable |Disposable connections |Run the disposable fixture )/.test(
+        message,
+      )
+    ) {
       console.error(message);
     } else {
-      console.error(typeof state === 'string' && /^[A-Z0-9_]+$/.test(state) ? `Disposable seed failed (${state})` : 'Disposable seed failed');
+      console.error(
+        typeof state === 'string' && /^[A-Z0-9_]+$/.test(state)
+          ? `Disposable seed failed (${state})`
+          : 'Disposable seed failed',
+      );
     }
+
     process.exitCode = 1;
   });
 }
