@@ -2,6 +2,7 @@ import { INestApplication } from '@nestjs/common';
 import helmet from 'helmet';
 import { Problem_Json_Filter } from '../Common/Errors/Problem_Json_Filter';
 import { trustedProxy } from '../Common/Config/Trusted_Proxy';
+import { requestTelemetry } from '../Common/Observability/Request_Telemetry';
 import { ipAllowlist, parseAllowedIps } from './Common/Ip_Allowlist';
 import { platformContextMiddleware } from './Common/Platform_Context';
 
@@ -11,6 +12,7 @@ export function configurePlatformApp(app: INestApplication): void {
   http.set('trust proxy', trustedProxy());
   http.disable('x-powered-by');
   app.use(helmet());
+  app.use(requestTelemetry('admin'));
   app.use('/platform/v1/auth', (_request: unknown, response: { setHeader(name: string, value: string): void }, next: () => void) => {
     response.setHeader('Cache-Control', 'no-store');
     next();

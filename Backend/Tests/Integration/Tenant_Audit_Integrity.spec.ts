@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { Client } from 'pg';
 import { runMigrations } from '../../Database/Scripts/Run_Migrations';
+import { verifyTenantAudit } from '../../Database/Scripts/Verify_Tenant_Audit';
 import { createDisposableScenario } from '../../Database/Testing/Disposable_Db';
 
 const tenants = ['AUDITA', 'AUDITB'].map((code) => ({
@@ -195,5 +196,62 @@ describe('private tenant audit chain on disposable PostgreSQL', () => {
       await expect(admin.query(sql)).rejects.toHaveProperty('code', '23514');
     }
     expect(await history(primary.id)).toEqual(original);
+  });
+
+  it('verifies complete tenant chains and trusted checkpoints without exposing audit payloads', async () => {
+    const first = await verifyTenantAudit(admin, primary.id);
+    expect(first).toEqual({
+      checked: '3',
+      brokenAt: null,
+      head: { sequence: '3', hash: expect.stringMatching(/^[0-9a-f]{64}$/) },
+      checkpointMatches: null,
+    });
+    await expect(verifyTenantAudit(admin, primary.id, first.head!)).resolves.toMatchObject({
+      checkpointMatches: true,
+    });
+    await expect(verifyTenantAudit(admin, secondary.id, first.head!)).resolves.toMatchObject({
+      checked: '1',
+      checkpointMatches: false,
+    });
+    await expect(verifyTenantAudit(admin, primary.id, { sequence: '4', hash: '0'.repeat(64) })).resolves.toMatchObject({
+      checkpointMatches: false,
+    });
+  });
+
+  it('refuses unauthorized credentials, unknown tenants and invalid checkpoint input', async () => {
+    await expect(verifyTenantAudit(runtime, primary.id)).rejects.toHaveProperty('code', '42501');
+    await expect(verifyTenantAudit(admin, randomUUID())).rejects.toThrow('Audit tenant was not found');
+    await expect(verifyTenantAudit(admin, 'bad-tenant')).rejects.toThrow('Invalid audit tenant');
+    await expect(
+      verifyTenantAudit(admin, primary.id, { sequence: '9223372036854775808', hash: '0'.repeat(64) }),
+    ).rejects.toThrow('Invalid audit checkpoint');
+    await expect(verifyTenantAudit(admin, primary.id, { sequence: '1', hash: 'garbage' })).rejects.toThrow(
+      'Invalid audit checkpoint',
+    );
+    await inTenant(admin, primary.id, async () => {
+      await expect(verifyTenantAudit(admin, primary.id)).rejects.toThrow('requires an idle connection');
+    });
+  });
+
+  it('detects a modified audit payload and a sequence gap in a deliberately corrupted disposable fixture', async () => {
+    const checkpoint = (await verifyTenantAudit(admin, secondary.id)).head!;
+    await admin.query('ALTER TABLE app.tenant_audit_logs DISABLE TRIGGER tenant_audit_reject_update');
+    try {
+      await admin.query('UPDATE app.tenant_audit_logs SET details = $2::jsonb WHERE tenant_id = $1', [
+        secondary.id,
+        JSON.stringify({ modified: true }),
+      ]);
+      await expect(verifyTenantAudit(admin, secondary.id)).resolves.toMatchObject({ brokenAt: '1' });
+
+      await admin.query('UPDATE app.tenant_audit_logs SET seq = 3 WHERE tenant_id = $1', [secondary.id]);
+      await expect(verifyTenantAudit(admin, secondary.id, checkpoint)).resolves.toMatchObject({
+        checked: '1',
+        brokenAt: '1',
+        checkpointMatches: false,
+      });
+      await expect(verifyTenantAudit(admin, primary.id)).resolves.toMatchObject({ checked: '3', brokenAt: null });
+    } finally {
+      await admin.query('ALTER TABLE app.tenant_audit_logs ENABLE TRIGGER tenant_audit_reject_update');
+    }
   });
 });
