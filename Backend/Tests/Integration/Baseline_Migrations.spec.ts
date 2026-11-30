@@ -24,6 +24,8 @@ const forwardFiles = [
   '202611281000_Plans_Usage_Consumption.sql',
   '202611281100_Auth_Station_Mfa_Challenges.sql',
   tenantAuditFile,
+  '202611301000_Catalog_Pricing.sql',
+  '202611301100_Branches_Geofences.sql',
 ];
 const allFiles = [...ORIGINAL_MIGRATION_FILES, ...upstreamFiles, ...forwardFiles];
 

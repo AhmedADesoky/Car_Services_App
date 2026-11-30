@@ -144,6 +144,7 @@ async function prepareExtensions(admin: Client): Promise<void> {
     CREATE EXTENSION citext WITH SCHEMA extensions;
     CREATE EXTENSION pg_trgm WITH SCHEMA extensions;
     CREATE EXTENSION vector WITH SCHEMA extensions;
+    CREATE EXTENSION btree_gist WITH SCHEMA extensions;
     GRANT USAGE ON SCHEMA extensions TO phase1a_migrator WITH GRANT OPTION;
   `);
 }

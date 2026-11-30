@@ -384,6 +384,96 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
+  /branches:
+    get:
+      summary: List Station branches
+      description: Requires tenant-wide branches.manage. Includes active and inactive branches in ascending ID order. The cursor must identify a branch of the authenticated Station.
+      security: [{ Bearer: [] }]
+      parameters:
+        - name: cursor
+          in: query
+          schema: { type: string, format: uuid }
+          description: Use the previous page's nextCursor.
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        "200":
+          description: Current page. A null nextCursor means the end of the list.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items, nextCursor]
+                properties:
+                  items:
+                    type: array
+                    maxItems: 100
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [id, name, isActive, version, geofence]
+                      properties:
+                        id: { type: string, format: uuid }
+                        name: { type: string, minLength: 1, maxLength: 120 }
+                        isActive: { type: boolean }
+                        version: { type: integer, minimum: 1 }
+                        geofence:
+                          oneOf:
+                            - { $ref: '#/components/schemas/Branch_Geofence' }
+                            - { type: "null" }
+                  nextCursor:
+                    oneOf:
+                      - { type: string, format: uuid }
+                      - { type: "null" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+  /branches/{id}/geofence:
+    put:
+      summary: Replace a Station branch geofence
+      description: Requires tenant-wide branches.manage. Use the selected branch version from GET /branches as a quoted If-Match value. Coordinates are stored to six decimal places.
+      security: [{ Bearer: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - name: If-Match
+          in: header
+          required: true
+          schema: { type: string, pattern: '^"[1-9][0-9]{0,9}"$' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Branch_Geofence' }
+      responses:
+        "200":
+          description: Geofence replaced and audited
+          headers:
+            ETag:
+              description: Updated branch version, quoted
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [id, version, geofence]
+                properties:
+                  id: { type: string, format: uuid }
+                  version: { type: integer, minimum: 1 }
+                  geofence: { $ref: '#/components/schemas/Branch_Geofence' }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "412": { $ref: "#/components/responses/Problem" }
+        "428": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
   /users/{userId}/branches:
     put:
       summary: Replace a Station user's active branch assignments
@@ -481,6 +571,31 @@ components:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
   schemas:
+    Branch_Geofence_Point:
+      type: object
+      additionalProperties: false
+      required: [latitude, longitude]
+      properties:
+        latitude: { type: number, minimum: -90, maximum: 90 }
+        longitude: { type: number, minimum: -180, maximum: 180 }
+    Branch_Geofence:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [center]
+          properties:
+            center: { $ref: '#/components/schemas/Branch_Geofence_Point' }
+            radiusMeters: { type: integer, minimum: 30, maximum: 1000, default: 100 }
+        - type: object
+          additionalProperties: false
+          required: [polygon]
+          properties:
+            polygon:
+              type: array
+              minItems: 3
+              maxItems: 50
+              description: Distinct boundary points in order without repeating the first point. Edges must not cross or touch nonadjacent edges, and the area must be below one square kilometre.
+              items: { $ref: '#/components/schemas/Branch_Geofence_Point' }
     Station_Permission_Code:
       type: string
       pattern: '^[a-z_]+(\.[a-z_]+)+$'

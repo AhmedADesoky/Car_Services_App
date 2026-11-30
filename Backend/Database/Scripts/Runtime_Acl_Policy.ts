@@ -4,6 +4,7 @@ type Grant_Rule = readonly [kind: 'relation' | 'routine' | 'schema', name: strin
 export const RUNTIME_GRANTS = {
   app_rw: [
     ['relation', 'branches', 'SELECT'],
+    ['relation', 'branches', 'UPDATE', 'geo_center_lat geo_center_lng geofence_polygon geofence_radius_m version'],
     ['relation', 'devices', 'INSERT', 'app_version model os_version platform tenant_id'],
     ['relation', 'devices', 'SELECT', 'app_version bound_at id model platform revoked_at tenant_id user_id'],
     ['relation', 'devices', 'UPDATE', 'user_id'],
@@ -22,10 +23,18 @@ export const RUNTIME_GRANTS = {
     ['relation', 'roles', 'DELETE'],
     ['relation', 'roles', 'INSERT', 'description is_system name tenant_id'],
     ['relation', 'roles', 'SELECT'],
+    [
+      'relation',
+      'service_prices',
+      'SELECT',
+      'branch_id currency effective_from effective_to price service_id tenant_id',
+    ],
+    ['relation', 'services', 'SELECT', 'id is_active retired_at tax_category tenant_id'],
     ['relation', 'station_mfa_challenges', 'INSERT', 'device_id expires_at tenant_id token_hash user_id'],
     ['relation', 'station_mfa_challenges', 'SELECT', 'consumed_at device_id expires_at tenant_id token_hash user_id'],
     ['relation', 'station_mfa_challenges', 'UPDATE', 'consumed_at expires_at token_hash'],
     ['relation', 'station_requests', 'INSERT', 'branches_count business_name business_name_ar city contact_email contact_name contact_phone id locale message plan_code source_ip_hash workers_count'],
+    ['relation', 'tax_rates', 'SELECT', 'effective_from effective_to rate tax_category tenant_id'],
     ['relation', 'tenants', 'SELECT', 'default_locale display_name id plan_id station_code status'],
     ['relation', 'user_recovery_codes', 'DELETE'],
     ['relation', 'user_recovery_codes', 'INSERT', 'code_hash tenant_id user_id'],
