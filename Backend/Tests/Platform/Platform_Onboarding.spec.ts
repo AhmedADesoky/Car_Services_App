@@ -10,6 +10,7 @@ import { createFirstSuperAdmin } from '../../Database/Scripts/Create_Super_Admin
 import { sendMessage } from '../../src/Common/Messaging/Messaging';
 import { currentStep, totpCode } from '../../src/Common/Security/Totp';
 import { sha256Hex } from '../../src/Platform/Common/Platform_Crypto';
+import { assertApiResponse } from '../Contract/Open_Api_Contract';
 
 jest.mock('../../src/Common/Messaging/Messaging', () => ({
   sendMessage: jest.fn(async () => undefined),
@@ -192,10 +193,16 @@ describe('Platform onboarding in the disposable database', () => {
     const token = candidates[winner];
     const info = checks[winner];
     expect(info.body).toMatchObject({ stationCode, username: 'owner' });
-    await S().post('/v1/public/invitations/activate').send({ token, password: 'password123' }).expect(422);
+    for (const check of checks) assertApiResponse('get', '/public/invitations/{token}', check);
+    const weakPassword = await S()
+      .post('/v1/public/invitations/activate')
+      .send({ token, password: 'password123' })
+      .expect(422);
+    assertApiResponse('post', '/public/invitations/activate', weakPassword);
     const activate = () => S().post('/v1/public/invitations/activate').send({ token, password: ownerPassword });
     const concurrent = await Promise.all([activate(), activate()]);
     expect(concurrent.map(({ status }) => status).sort()).toEqual([200, 410]);
+    for (const response of concurrent) assertApiResponse('post', '/public/invitations/activate', response);
     await S().post('/v1/public/invitations/activate').send({ token, password: ownerPassword }).expect(410);
 
     const bind = await S().post('/v1/devices/bind').send({ stationCode, platform: 'ios' }).expect(200);

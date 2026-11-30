@@ -4,13 +4,15 @@
  */
 import 'reflect-metadata';
 import { randomUUID } from 'crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import type { PoolConfig } from 'pg';
+import type { Client, PoolConfig } from 'pg';
 import request from 'supertest';
 import { connectDisposable, disposableFixture, fixtureTlsOptions } from '../../Database/Testing/Disposable_Db';
 import { totpCode, currentStep } from '../../src/Common/Security/Totp';
 import type { Db_Client } from '../../src/Common/Database/Db_Client';
+import { lockDeviceBinding } from '../../src/Modules/Devices/Devices_Controller';
 import { assertApiResponse } from '../Contract/Open_Api_Contract';
 
 describe('Tenant isolation', () => {
@@ -81,6 +83,42 @@ describe('Tenant isolation', () => {
   function bindDevice(stationCode: string) {
     return request(app.getHttpServer()).post('/v1/devices/bind')
       .send({ stationCode, platform: 'android', model: 'jest' });
+  }
+
+  async function createBindQuotaStation(admin: Client, pendingDevices = 0) {
+    const stationCode = `B${randomUUID().slice(0, 8).toUpperCase()}`;
+    const {
+      rows: [station],
+    } = await admin.query<{ id: string }>(
+      `
+      INSERT INTO app.tenants (station_code, legal_name, display_name, plan_id, status)
+      SELECT $1, 'Binding fixture station', 'Binding fixture station', p.id, 'active'::app.tenant_status
+        FROM app.plans p WHERE p.code = 'basic'
+      RETURNING id`,
+      [stationCode],
+    );
+    await admin.query(
+      `INSERT INTO app.devices (tenant_id, platform)
+      SELECT $1::uuid, 'android' FROM generate_series(1, $2::int)`,
+      [station.id, pendingDevices],
+    );
+    return { stationCode, id: station.id };
+  }
+
+  async function waitForBindRequests(observer: Client, count: number): Promise<void> {
+    const deadline = Date.now() + 1500;
+    while (Date.now() < deadline) {
+      const {
+        rows: [activity],
+      } = await observer.query<{ waiting: number }>(`
+        SELECT count(*)::int AS waiting FROM pg_catalog.pg_stat_activity
+         WHERE datname = current_database() AND usename = 'app_rw'
+           AND wait_event_type = 'Lock' AND wait_event = 'advisory'
+           AND query LIKE '%station-device-bind:%'`);
+      if (activity.waiting === count) return;
+      await delay(20);
+    }
+    throw new Error('Concurrent device binds did not reach the tenant quota lock');
   }
 
   function loginDevice(stationCode: string, deviceId: string, username: string, password = fixture.seedPassword) {
@@ -158,6 +196,71 @@ describe('Tenant isolation', () => {
     const response = await bindDevice('UNKNOWN1').expect(429).expect('Content-Type', /application\/problem\+json/);
     assertApiResponse('post', '/devices/bind', response);
     expect(response.body.code === 'TOO_MANY_REQUESTS').toBe(true);
+  });
+
+  it('admits only one concurrent bind when the station has one pending-device slot left', async () => {
+    const blocker = await connectDisposable('bootstrap');
+    let observer: Client | undefined;
+    try {
+      observer = await connectDisposable('app');
+      const station = await createBindQuotaStation(blocker, 29);
+      await blocker.query('BEGIN');
+      await lockDeviceBinding(blocker, station.id);
+      const requests = Promise.all(
+        [bindDevice(station.stationCode), bindDevice(station.stationCode)].map((bind) =>
+          bind.timeout({ deadline: 5000 }),
+        ),
+      );
+      void requests.catch(() => undefined);
+      try {
+        await waitForBindRequests(observer, 2);
+      } finally {
+        await blocker.query('ROLLBACK');
+        await requests.catch(() => undefined);
+      }
+      const responses = await requests;
+      expect(responses.map(({ status }) => status).sort()).toEqual([200, 429]);
+      const denied = responses.find(({ status }) => status === 429)!;
+      expect(denied.body.code).toBe('TOO_MANY_DEVICES');
+      assertApiResponse('post', '/devices/bind', denied);
+      const {
+        rows: [stored],
+      } = await blocker.query<{ pending: number }>(
+        'SELECT count(*)::int AS pending FROM app.devices WHERE tenant_id = $1 AND user_id IS NULL',
+        [station.id],
+      );
+      expect(stored.pending).toBe(30);
+    } finally {
+      await Promise.all([blocker.end(), observer?.end()]);
+    }
+  });
+
+  it('bounds quota lock waits without blocking binds for another station', async () => {
+    const blocker = await connectDisposable('bootstrap');
+    try {
+      const locked = await createBindQuotaStation(blocker);
+      const other = await createBindQuotaStation(blocker);
+      await blocker.query('BEGIN');
+      try {
+        await lockDeviceBinding(blocker, locked.id);
+        await bindDevice(other.stationCode).timeout({ deadline: 5000 }).expect(200);
+        const denied = await bindDevice(locked.stationCode).timeout({ deadline: 5000 }).expect(503);
+        expect(denied.body.code).toBe('DEVICE_BIND_UNAVAILABLE');
+        assertApiResponse('post', '/devices/bind', denied);
+      } finally {
+        await blocker.query('ROLLBACK');
+      }
+      await bindDevice(locked.stationCode).expect(200);
+      const {
+        rows: [stored],
+      } = await blocker.query<{ pending: number }>(
+        'SELECT count(*)::int AS pending FROM app.devices WHERE tenant_id = $1 AND user_id IS NULL',
+        [locked.id],
+      );
+      expect(stored.pending).toBe(1);
+    } finally {
+      await blocker.end();
+    }
   });
 
   it('returns STATION_SUSPENDED for a suspended station', async () => {

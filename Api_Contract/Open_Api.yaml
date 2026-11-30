@@ -32,6 +32,65 @@ paths:
               schema: { $ref: "#/components/schemas/Health" }
         "429": { $ref: "#/components/responses/Problem" }
         "503": { $ref: "#/components/responses/Problem" }
+  /public/invitations/{token}:
+    get:
+      summary: Inspect a Station owner invitation before activation
+      description: The token is a secret. Suppress this request path in ingress and telemetry logs.
+      parameters:
+        - in: path
+          name: token
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Invitation details with Cache-Control no-store
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [stationName, stationCode, username, displayName, expiresAt, passwordMinLength]
+                properties:
+                  stationName: { type: string }
+                  stationCode: { type: string }
+                  username: { type: string }
+                  displayName: { type: string }
+                  expiresAt: { type: string, format: date-time }
+                  passwordMinLength: { type: integer, minimum: 1 }
+        "410": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+  /public/invitations/activate:
+    post:
+      summary: Activate a Station owner account using a one-time invitation
+      description: The owner chooses their password here, then signs in and enrolls in MFA in the app.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [token, password]
+              properties:
+                token: { type: string, maxLength: 200, writeOnly: true }
+                password: { type: string, format: password, minLength: 1, maxLength: 200, writeOnly: true }
+      responses:
+        "200":
+          description: Owner activated with Cache-Control no-store
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [activated, stationCode, username]
+                properties:
+                  activated: { const: true }
+                  stationCode: { type: string }
+                  username: { type: string }
+        "400": { $ref: "#/components/responses/Problem" }
+        "410": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
   /devices/bind:
     post:
       summary: Bind this device to a station (S1)
@@ -50,7 +109,11 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "429": { $ref: "#/components/responses/Problem" }
-        "503": { $ref: "#/components/responses/Problem" }
+        "503":
+          description: DATABASE_UNAVAILABLE or DEVICE_BIND_UNAVAILABLE when the station is busy
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
   /auth/login:
     post:
       summary: Login with station (from device) + username + password (01)
