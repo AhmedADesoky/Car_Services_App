@@ -26,6 +26,7 @@ const forwardFiles = [
   tenantAuditFile,
   '202611301000_Catalog_Pricing.sql',
   '202611301100_Branches_Geofences.sql',
+  '202611301200_Accounting_Ledger_Accounts.sql',
 ];
 const allFiles = [...ORIGINAL_MIGRATION_FILES, ...upstreamFiles, ...forwardFiles];
 

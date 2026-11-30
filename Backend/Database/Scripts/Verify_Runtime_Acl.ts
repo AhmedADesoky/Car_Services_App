@@ -11,6 +11,7 @@ const COMPANY_RECORDS = new Set(['platform_audit_logs', 'station_requests']);
 const TENANT_TABLES = [
   'branches',
   'devices',
+  'ledger_accounts',
   'login_attempts',
   'owner_invitations',
   'plate_scan_consumptions',
@@ -215,6 +216,9 @@ async function inspectGrants(client: Pick<Client, 'query'>, report: Db_Access_Re
 
   if (owners.get('relation|tenant_audit_logs') !== owners.get('relation|schema_migrations')) {
     findings.add('Tenant audit table must be owned by the migration owner');
+  }
+  if (owners.get('relation|ledger_accounts') !== owners.get('relation|schema_migrations')) {
+    findings.add('Ledger accounts must be owned by the migration owner');
   }
 
   for (const grant of report.objectGrants) {
