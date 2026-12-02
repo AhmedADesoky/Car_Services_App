@@ -21,4 +21,8 @@ Use `VEHICLE_LOAD_PROFILE=fixture` with the same command to verify readiness and
 
 The profiles require every authenticated `GET /v1/auth/me` request to return HTTP 200 from the fixture, the scheduled iterations to finish without drops, and the p95 of successful responses to stay below 300 ms. The `noisy` profile additionally requires the second station's p95 to increase by at most 20% when the first station sends ten times as much traffic. The output counts HTTP 429 responses separately.
 
-The current 120-requests-per-minute IP throttle still applies. The sustained, burst, and noisy profiles hit that limit from one loopback IP. Shared tenant-aware limits and representative traffic, data, and infrastructure are needed for SCL-02 and SCL-04 acceptance. A local result describes a single endpoint on this workstation.
+Public, invalidly authenticated, and explicitly IP-limited routes retain the existing IP throttles. Requests with a verified Station access token use a separate rolling tenant quota before the session database check. The default tenant budget is 1,200 requests per rolling second, configured with `STATION_RATE_LIMIT_PER_SECOND`.
+
+Use `VEHICLE_LOAD_REDIS=1` with the fixture command to exercise the shared Redis policy. The fixture starts a password-protected Redis container on a new loopback port and removes it after the run. Run `npm run test:redis-limits` for a focused check across two independent client connections. The Backend CI workflow runs both that check and the full disposable PostgreSQL suite.
+
+Production needs a dedicated TLS Redis endpoint and a stable namespace shared by replicas of the same environment. Local results describe a single endpoint on this workstation. Capacity acceptance requires representative pool sizing, production topology and policy limits.

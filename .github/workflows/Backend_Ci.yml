@@ -47,6 +47,8 @@ jobs:
           openssl version
       - name: Disposable PostgreSQL and auth compatibility
         run: npm run test:phase1a -- --coverage
+      - name: Shared Redis request budgets
+        run: npm run test:redis-limits
       - name: Build and smoke-test the production image
         run: |
           docker build --tag vehicle-service-backend:ci .

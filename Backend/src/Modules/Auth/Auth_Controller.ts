@@ -2,6 +2,7 @@ import { Body, Controller, Get, HttpCode, Ip, Post } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { z } from 'zod';
 import { Allow_Setup, Any_User, Public } from '../../Common/Auth/Access_Decorators';
+import { Station_Ip_Throttle } from '../../Common/Rate_Limits/Station_Rate_Limit';
 import { parseBody } from '../../Common/Validation/Zod_Body';
 import { Auth_Service } from './Auth_Service';
 
@@ -46,20 +47,32 @@ export class Auth_Controller {
   }
 
   /** POST /v1/auth/password - change password (screen S2 / first sign-in). Other devices are signed out. */
-  @Post('password') @Any_User() @Allow_Setup() @HttpCode(200) @Throttle({ default: { ttl: 60_000, limit: 5 } })
+  @Post('password')
+  @Any_User()
+  @Allow_Setup()
+  @HttpCode(200)
+  @Station_Ip_Throttle(5)
   changePassword(@Body() body: unknown) {
     const input = parseBody(Password_Schema, body);
     return this.auth.changePassword(input.currentPassword, input.newPassword);
   }
 
   /** POST /v1/auth/mfa/setup - new authenticator secret + otpauth:// link for the QR code. */
-  @Post('mfa/setup') @Any_User() @Allow_Setup() @HttpCode(200) @Throttle({ default: { ttl: 60_000, limit: 5 } })
+  @Post('mfa/setup')
+  @Any_User()
+  @Allow_Setup()
+  @HttpCode(200)
+  @Station_Ip_Throttle(5)
   startMfaSetup() {
     return this.auth.startMfaSetup();
   }
 
   /** POST /v1/auth/mfa/enable - confirm with the first code; returns recovery codes (shown once) and a full session. */
-  @Post('mfa/enable') @Any_User() @Allow_Setup() @HttpCode(200) @Throttle({ default: { ttl: 60_000, limit: 10 } })
+  @Post('mfa/enable')
+  @Any_User()
+  @Allow_Setup()
+  @HttpCode(200)
+  @Station_Ip_Throttle(10)
   enableMfa(@Body() body: unknown) {
     return this.auth.enableMfa(parseBody(Mfa_Enable_Schema, body).code);
   }

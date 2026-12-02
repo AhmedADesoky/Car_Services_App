@@ -211,24 +211,21 @@ export class Auth_Service {
     return result;
   }
 
-  async me() {
+  me() {
     const ctx = currentTenant();
-    return this.db.inCurrentTenant(async (db) => {
-      const { rows } = await db.query<{ id: string; username: string; display_name: string; locale: string; station_name: string; mfa_type: string; must_change_password: boolean }>(
-        `SELECT u.id, u.username, u.display_name, u.locale, u.mfa_type, u.must_change_password, t.display_name AS station_name
-           FROM app.users u JOIN app.tenants t ON t.id = u.tenant_id
-          WHERE u.id = $1`,
-        [ctx.userId],
-      );
-      const user = rows[0];
-      // Another tenant's user id is simply invisible under RLS -> 404, never 403 (spec section 3.2)
-      if (!user) throw new Api_Error(HttpStatus.NOT_FOUND, 'NOT_FOUND', 'User not found');
-      return {
-        id: user.id, username: user.username, displayName: user.display_name, roles: ctx.roles, permissions: [...ctx.permissions].sort(),
-        stationName: user.station_name, locale: user.locale, mfaEnabled: user.mfa_type === 'totp',
-        setup: this.setupNeeds(user.must_change_password, user.mfa_type, ctx.roles),
-      };
-    });
+    const profile = ctx.profile;
+    if (!profile) throw new Error('Verified Station profile is missing');
+    return {
+      id: ctx.userId,
+      username: profile.username,
+      displayName: profile.displayName,
+      roles: ctx.roles,
+      permissions: ctx.permissions,
+      stationName: profile.stationName,
+      locale: profile.locale,
+      mfaEnabled: profile.mfaType === 'totp',
+      setup: this.setupNeeds(profile.mustChangePassword, profile.mfaType, ctx.roles),
+    };
   }
 
   /* ========================================================================= account set-up (S2) */

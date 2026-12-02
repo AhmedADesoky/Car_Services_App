@@ -7,6 +7,22 @@ import { join } from 'node:path';
 import { NestFactory } from '@nestjs/core';
 import type { NextFunction, Request, Response } from 'express';
 import { connectDisposable, disposableFixture } from '../../Database/Testing/Disposable_Db';
+import { startDisposableRedis } from './Disposable_Redis';
+
+let redis: Awaited<ReturnType<typeof startDisposableRedis>> | undefined;
+beforeAll(async () => {
+  if (process.env.VEHICLE_LOAD_REDIS !== '1') return;
+  // The API always connects to a generated Redis fixture, never a caller-supplied endpoint.
+  redis = await startDisposableRedis();
+  process.env.STATION_RATE_LIMIT_REDIS_URL = redis.url;
+  process.env.STATION_RATE_LIMIT_NAMESPACE = redis.namespace;
+}, 190_000);
+
+afterAll(async () => {
+  delete process.env.STATION_RATE_LIMIT_REDIS_URL;
+  delete process.env.STATION_RATE_LIMIT_NAMESPACE;
+  await redis?.close();
+});
 
 const profiles = ['fixture', 'smoke', 'sustained', 'burst', 'noisy'];
 const workerUsername = 'karim.adel';

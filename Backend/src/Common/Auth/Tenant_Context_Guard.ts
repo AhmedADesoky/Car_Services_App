@@ -1,28 +1,23 @@
-import { CanActivate, ExecutionContext, HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
+import { CanActivate, ExecutionContext, HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { JwtService } from '@nestjs/jwt';
-import { Request } from 'express';
-import { APP_CONFIG, App_Config } from '../Config/App_Config';
-import { DB_UUID, Db_Client } from '../Database/Db_Client';
+import { Request, Response } from 'express';
+import { Db_Client } from '../Database/Db_Client';
 import { Api_Error } from '../Errors/Problem_Json_Filter';
+import { Station_Rate_Limit } from '../Rate_Limits/Station_Rate_Limit';
 import { Permission_Grant, setCurrentTenant } from '../Tenant_Context/Tenant_Store';
 import { ACCESS_ALLOW_SETUP, ACCESS_ANY_USER, ACCESS_PUBLIC, ACCESS_REQUIRES, ACCESS_RESOURCE_SCOPE } from './Access_Decorators';
-import { verifyStationJwt } from './Verify_Station_Jwt';
-
-export interface Access_Claims {
-  sub: string;      // user id
-  tid: string;      // tenant id - the ONLY source of the tenant
-  dev: string;      // device id
-  sid?: string;     // server-side refresh family for access tokens
-  roles: string[];
-  perm_v: number;
-  typ?: 'access';   // MFA challenge tokens carry typ 'mfa' and are never accepted here
-  rst?: 'setup';    // restricted: the account must change its password / set up 2FA first
-}
+import { Station_Signed_Requests } from './Station_Signed_Requests';
+export type { Access_Claims } from './Station_Signed_Requests';
 
 interface Session_Row {
   tenant_status: string;
   user_status: string;
+  username: string;
+  display_name: string;
+  locale: string;
+  station_name: string;
+  mfa_type: string;
+  must_change_password: boolean;
   perm_version: number;
   device_ok: boolean;
   session_ok: boolean;
@@ -40,17 +35,17 @@ interface Session_Row {
  * 4. Loads the user's CURRENT roles and permission codes from the database (never trusted from the token)
  *    and checks @Requires.
  * 5. Restricted set-up tokens are only accepted on @Allow_Setup routes.
- * TODO(P1): cache the session row in Redis for 30 s (key t:{tid}:sess:{sub}) to save a round trip.
+ * Profile data is read with the verified session for this request.
  */
 @Injectable()
 export class Station_Access_Guard implements CanActivate {
   private readonly logger = new Logger('Access');
 
   constructor(
-    private readonly jwt: JwtService,
+    private readonly signedRequests: Station_Signed_Requests,
     private readonly db: Db_Client,
     private readonly reflector: Reflector,
-    @Inject(APP_CONFIG) private readonly config: App_Config,
+    private readonly rateLimit: Station_Rate_Limit,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -64,29 +59,16 @@ export class Station_Access_Guard implements CanActivate {
     }
 
     const request = context.switchToHttp().getRequest<Request>();
-    const header = request.headers.authorization ?? '';
-    const token = header.startsWith('Bearer ') ? header.slice(7) : '';
-    if (!token) throw new Api_Error(HttpStatus.UNAUTHORIZED, 'TOKEN_MISSING', 'Bearer token required');
-
-    let claims: Access_Claims;
-    try {
-      claims = await verifyStationJwt<Access_Claims>(this.jwt, token, this.config.JWT_ACCESS_SECRET_PREVIOUS);
-    } catch {
-      throw new Api_Error(HttpStatus.UNAUTHORIZED, 'TOKEN_INVALID', 'Token is invalid or expired');
-    }
-    if (![claims.sub, claims.tid, claims.dev].every((id) => typeof id === 'string' && DB_UUID.test(id)) ||
-        (claims.typ !== undefined && claims.typ !== 'access')) {
-      throw new Api_Error(HttpStatus.UNAUTHORIZED, 'TOKEN_INVALID', 'Token is invalid or expired');
-    }
-    if (typeof claims.sid !== 'string' || !DB_UUID.test(claims.sid)) {
-      throw new Api_Error(HttpStatus.UNAUTHORIZED, 'TOKEN_STALE', 'Refresh the session or sign in again');
-    }
+    const claims = await this.signedRequests.claims(request);
+    await this.rateLimit.checkVerifiedTenant(claims.tid, context.switchToHttp().getResponse<Response>());
 
     let row: Session_Row | undefined;
     try {
       row = await this.db.withTenant(claims.tid, async (db) => {
         const { rows } = await db.query<Session_Row>(
           `SELECT t.status::text AS tenant_status, u.status::text AS user_status, u.perm_version,
+                  u.username, u.display_name, u.locale, t.display_name AS station_name,
+                  u.mfa_type, u.must_change_password,
                   EXISTS (SELECT 1 FROM app.devices d WHERE d.id = $2 AND d.revoked_at IS NULL AND d.user_id = u.id) AS device_ok,
                   EXISTS (SELECT 1 FROM app.refresh_tokens rt
                            WHERE rt.tenant_id = u.tenant_id AND rt.user_id = u.id AND rt.device_id = $2 AND rt.family_id = $3
@@ -139,6 +121,14 @@ export class Station_Access_Guard implements CanActivate {
       permissionGrants: row.permission_grants,
       permVersion: claims.perm_v,
       sessionFamilyId: claims.sid,
+      profile: Object.freeze({
+        username: row.username,
+        displayName: row.display_name,
+        stationName: row.station_name,
+        locale: row.locale,
+        mfaType: row.mfa_type,
+        mustChangePassword: row.must_change_password,
+      }),
       restricted,
     });
     return true;

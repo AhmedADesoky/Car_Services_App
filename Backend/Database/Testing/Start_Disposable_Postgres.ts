@@ -196,6 +196,10 @@ async function main(): Promise<void> {
   const migrationUrl = url('phase1a_migrator', migrationPassword, port, database);
   const bootstrapUrl = url('phase1a_bootstrap', bootstrapPassword, port, database);
   const usageUrl = url('usage_rw', usagePassword, port, database);
+  // Never point a disposable API or test suite at an inherited Redis service.
+  delete process.env.STATION_RATE_LIMIT_REDIS_URL;
+  delete process.env.STATION_RATE_LIMIT_NAMESPACE;
+  delete process.env.STATION_RATE_LIMIT_PER_SECOND;
   Object.assign(process.env, {
     PHASE1A_RUN_ID: runId,
     PHASE1A_BOOTSTRAP_URL: bootstrapUrl,

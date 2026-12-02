@@ -14,6 +14,14 @@ export interface Tenant_Context {
   permissionGrants: Permission_Grant[];
   permVersion: number;
   sessionFamilyId: string;
+  profile?: Readonly<{
+    username: string;
+    displayName: string;
+    stationName: string;
+    locale: string;
+    mfaType: string;
+    mustChangePassword: boolean;
+  }>;
   restricted: boolean;     // true while the account must still change its password / set up 2FA
 }
 
