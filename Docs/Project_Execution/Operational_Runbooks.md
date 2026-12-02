@@ -90,4 +90,12 @@ The registry and operational rollback interface remain with the AI owner. The [A
 - Record the exact workflow runs for mandatory tests, the production container smoke test, Gitleaks and Trivy. Confirm two replicas, TLS 1.2+, HSTS, the trusted proxy configuration, rolling health behavior and actual session/transaction pooler paths. Capture restore RPO and drill time.
 - Release requires the owner's approvals for target environment, shadow data, provider connections, current migration ledger, evidence and rollback. The workflow definitions alone demonstrate intended configuration.
 
-The [loopback k6 tooling](../../Backend/Tooling/Load_Testing/README.md) verifies the local API and synthetic Station identities. The smoke profile passed. The noisy-neighbor profile failed under current process-local IP throttling. Two-replica capacity and hosted operational checks remain pending.
+The loopback k6 tooling uses synthetic Station identities. The smoke profile passed. The noisy-neighbor, sustained and burst profiles passed with the shared Redis limiter. Managed multi-replica capacity and hosted operational checks remain pending. [Loopback k6 tooling](../../Backend/Tooling/Load_Testing/README.md)
+
+## Station rate limiter
+
+Production Station replicas require `STATION_RATE_LIMIT_REDIS_URL` with `rediss://`, server certificate validation, and Redis authentication. Use a dedicated scoped ACL user and the same `STATION_RATE_LIMIT_NAMESPACE` across Station replicas of one environment. Approved endpoint access, credentials, CA trust, quotas and monitoring belong in the environment configuration and secret manager. Development and test can use the existing process-local store.
+
+The authenticated quota uses a rolling one-second Redis window. Verified requests that exceed it return 429 with `Retry-After`. Public, invalidly authenticated and explicitly IP-limited routes retain their IP budgets. An unavailable shared store returns 503 and the service must remain out of traffic until the store is restored. Confirm that production Redis allows the narrowly scoped key prefix and the script's `TIME`, `PTTL`, `SET`, `DEL`, `ZREMRANGEBYSCORE`, `ZCARD`, `ZRANGE`, `ZADD` and `PEXPIRE` calls. Rehearse replica behavior through the approved network.
+
+Local commands, final metrics and previous failed runs are recorded together. [Implementation evidence](IMPLEMENTATION_EVIDENCE.md)
