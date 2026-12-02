@@ -11,6 +11,8 @@ const COMPANY_RECORDS = new Set(['platform_audit_logs', 'station_requests']);
 const TENANT_TABLES = [
   'branches',
   'devices',
+  'journal_entries',
+  'journal_lines',
   'ledger_accounts',
   'login_attempts',
   'owner_invitations',
@@ -29,6 +31,8 @@ const TENANT_TABLES = [
   'user_roles',
   'users',
   'worker_branches',
+  'worker_profiles',
+  'worker_schedules',
 ];
 
 type Routine_Rule = [
@@ -126,15 +130,53 @@ const ROUTINES: Record<string, Routine_Rule> = {
     '6d7269426f9234855af7a8f01a819be26b2d43ea8257d6645edbe2c0cfcd1c54',
     true,
   ],
+  'guard_journal_entry()': [
+    false,
+    'plpgsql',
+    'v',
+    'trigger',
+    'ef22c557e60740fb1cdfe40f757bcf35e3540e5df54d219ce67e6fa1c4ea7ccf',
+    true,
+  ],
+  'guard_journal_line()': [
+    false,
+    'plpgsql',
+    'v',
+    'trigger',
+    '2632ef975bff603b78e05ce157a7c3e3f4cb655b4300b93d5b7955f27c45086d',
+    true,
+  ],
+  'require_journal_balance()': [
+    false,
+    'plpgsql',
+    'v',
+    'trigger',
+    '05e9ccfda532d1debc7e1154edb8e68a6378d26e2333bc333b3f5ca7836a77bd',
+    true,
+  ],
+  'reject_journal_truncate()': [
+    false,
+    'plpgsql',
+    'v',
+    'trigger',
+    '2ff52e000ff2c9ab09fc377ae266ee57708c7d2d5e48ca8b403e2f05e8154ae0',
+    true,
+  ],
 };
 
-const AUDIT_TRIGGERS = [
+const INTEGRITY_TRIGGERS = [
   ['platform_audit_logs', 'platform_audit_validate_append', 'validate_platform_audit_append', 7, false],
   ['platform_audit_head', 'platform_audit_validate_head', 'validate_platform_audit_head', 19, false],
   ['platform_audit_logs', 'platform_audit_require_head', 'require_platform_audit_head_advance', 5, true],
   ['tenant_audit_logs', 'tenant_audit_validate_append', 'validate_tenant_audit_append', 7, false],
   ['tenant_audit_logs', 'tenant_audit_reject_update', 'reject_tenant_audit_mutation', 27, false],
   ['tenant_audit_logs', 'tenant_audit_reject_truncate', 'reject_tenant_audit_mutation', 34, false],
+  ['journal_entries', 'journal_entry_guard', 'guard_journal_entry', 19, false],
+  ['journal_lines', 'journal_line_guard', 'guard_journal_line', 31, false],
+  ['journal_entries', 'journal_entry_require_balance', 'require_journal_balance', 5, true],
+  ['journal_lines', 'journal_line_require_balance', 'require_journal_balance', 29, true],
+  ['journal_entries', 'journal_entries_reject_truncate', 'reject_journal_truncate', 34, false],
+  ['journal_lines', 'journal_lines_reject_truncate', 'reject_journal_truncate', 34, false],
 ] as const;
 
 const REQUIRED_GRANTS = new Set(
@@ -219,6 +261,11 @@ async function inspectGrants(client: Pick<Client, 'query'>, report: Db_Access_Re
   }
   if (owners.get('relation|ledger_accounts') !== owners.get('relation|schema_migrations')) {
     findings.add('Ledger accounts must be owned by the migration owner');
+  }
+  for (const table of ['journal_entries', 'journal_lines', 'worker_profiles', 'worker_schedules']) {
+    if (owners.get(`relation|${table}`) !== owners.get('relation|schema_migrations')) {
+      findings.add(`app.${table} must be owned by the migration owner`);
+    }
   }
 
   for (const grant of report.objectGrants) {
@@ -473,10 +520,8 @@ async function inspectRoutines(client: Pick<Client, 'query'>): Promise<string[]>
 
     const [definer, language, volatility, result, expectedBody, migrationOwned] = expected;
     const actualBody = createHash('sha256').update(routine.body).digest('hex');
-    const settings =
-      routine.signature === AUDIT_APPEND
-        ? ['search_path=pg_catalog, pg_temp', 'row_security=on']
-        : ['search_path=pg_catalog, pg_temp'];
+    const settings = ['search_path=pg_catalog, pg_temp'];
+    if (routine.signature === AUDIT_APPEND) settings.push('row_security=on');
 
     if (
       routine.definer !== definer ||
@@ -502,7 +547,7 @@ async function inspectRoutines(client: Pick<Client, 'query'>): Promise<string[]>
   return findings;
 }
 
-async function inspectAuditTriggers(client: Pick<Client, 'query'>): Promise<string[]> {
+async function inspectIntegrityTriggers(client: Pick<Client, 'query'>): Promise<string[]> {
   const { rows } = await client.query<{
     relation: string;
     name: string;
@@ -513,7 +558,8 @@ async function inspectAuditTriggers(client: Pick<Client, 'query'>): Promise<stri
     deferrable: boolean;
     deferred: boolean;
     unqualified: boolean;
-  }>(`
+  }>(
+    `
     SELECT c.relname AS relation,
            t.tgname AS name,
            p.proname AS routine,
@@ -530,11 +576,13 @@ async function inspectAuditTriggers(client: Pick<Client, 'query'>): Promise<stri
     JOIN pg_catalog.pg_proc p ON p.oid = t.tgfoid
     JOIN pg_catalog.pg_namespace f ON f.oid = p.pronamespace
     WHERE ns.nspname = 'app'
-      AND c.relname IN ('platform_audit_head', 'platform_audit_logs', 'tenant_audit_logs')
+      AND c.relname = ANY($1::text[])
       AND NOT t.tgisinternal
-  `);
+  `,
+    [[...new Set(INTEGRITY_TRIGGERS.map(([relation]) => relation))]],
+  );
 
-  const findings = AUDIT_TRIGGERS.flatMap(([relation, name, routine, type, deferred]) =>
+  const findings = INTEGRITY_TRIGGERS.flatMap(([relation, name, routine, type, deferred]) =>
     rows.some(
       (row) =>
         row.relation === relation &&
@@ -548,11 +596,13 @@ async function inspectAuditTriggers(client: Pick<Client, 'query'>): Promise<stri
         row.deferred === deferred,
     )
       ? []
-      : [`Audit integrity trigger missing or changed: app.${relation}.${name}`],
+      : [
+          `${relation.startsWith('journal_') ? 'Journal' : 'Audit'} integrity trigger missing or changed: app.${relation}.${name}`,
+        ],
   );
 
-  if (rows.length !== AUDIT_TRIGGERS.length) {
-    findings.push('Unexpected audit integrity trigger inventory');
+  if (rows.length !== INTEGRITY_TRIGGERS.length) {
+    findings.push('Unexpected protected integrity trigger inventory');
   }
 
   return findings;
@@ -565,6 +615,6 @@ export async function verifyRuntimeAcl(client: Pick<Client, 'query'>, report: Db
     ...(await inspectActors(client, report)),
     ...(await inspectPolicies(client, report)),
     ...(await inspectRoutines(client)),
-    ...(await inspectAuditTriggers(client)),
+    ...(await inspectIntegrityTriggers(client)),
   ].sort();
 }
