@@ -9,6 +9,7 @@ import { Health_Module } from './Modules/Health/Health_Module';
 import { Plans_Module } from './Modules/Plans/Plans_Module';
 import { Assistant_Controller } from './Modules/Public/Assistant_Controller';
 import { Public_Controller } from './Modules/Public/Public_Controller';
+import { Workers_Module } from './Modules/Workers/Workers_Module';
 
 /**
  * Modular monolith (spec section 4.2). New modules (Workers, Branches, Attendance, Orders...)
@@ -24,6 +25,7 @@ import { Public_Controller } from './Modules/Public/Public_Controller';
     Plans_Module,
     Branches_Module,
     Catalog_Module,
+    Workers_Module,
   ],
   controllers: [Public_Controller, Assistant_Controller],
 })

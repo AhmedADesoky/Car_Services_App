@@ -15,3 +15,16 @@ The [delivery tracker](MOSTAFA_MASTER_DELIVERY_TRACKER.md) holds the requirement
 | Storage, privacy and Finance owners | Approve tenant data retention, holds, deletion authority, receipts and audit export views, and complete jurisdiction/provider rules. | Full export, tenant erasure, deletion certificate, accounting export and lawful retention. |
 
 Local development uses disposable synthetic fixtures. Production infrastructure actions and third-party disclosure require explicit approval.
+
+## Worker operations still gated
+
+| Operation | Exact contract needed |
+|---|---|
+| Create, invite, activate and reset password | Ahmed's transactional `@Idempotent()` implementation and `Outbox.add` invitation contract, including the one-time token purpose, expiry, resend, credential transition, forced setup and delivery semantics. Existing `owner_invitations` only implements Platform Owner onboarding. Reuse `Plan_Limits.assert` in the create transaction once seat accounting for person-only and linked Workers is settled. |
+| Edit protected profile fields and disclose national ID/pay | Ahmed's tenant-key and `Crypto_Service` interfaces, stable account-to-person linkage, and approved visibility for national ID, photo, pay and contacts. Assignment §3 and Technical Spec §7.2 disagree on national ID visibility. Agree audit field rules before logging any protected before/after values. |
+| Schedule and assign branches or transfer history | Attendance owner and Ahmed confirm weekday numbering, overnight shifts, effective day and tenant time zone, primary and extra branches, and how next check-in applies a transfer. Existing Access assignment changes current account scope immediately. The Worker schedule table already prevents overlapping same-day periods. |
+| Worker document upload and download | Approve the storage adapter's tenant namespace, encryption and keys, content/hash verification, expiry and signed-link authority. The metadata migration adds format and ownership constraints while runtime roles retain no access. |
+| Suspend and reactivate | Define which statuses and events are shared between the Worker profile and Station account, branch-manager authority, last-Owner protection, and how reactivation claims a plan seat under the existing quota lock. Core login already rejects inactive accounts. |
+| Deactivate and release seats | Orders owner supplies a transactional query and reassignment operation for all open items, with a stable item ID, reassignment eligibility and concurrency guarantees. Ahmed supplies linked account, role and seat transition rules. Omar supplies the versioned delayed face-deletion contract. |
+| Anonymize and hard delete | Approve privacy holds, retention and legal-request authority, object erasure and atomic existence checks for attendance, orders, finance and audit history. No erasure or deletion action runs without these guarantees. |
+| Permanently disable a device binding | Approve whether device re-enrollment is allowed and the durable identity and database authority for device disablement. The existing Worker endpoint implements the Owner story's remote sign-out semantics, including access, refresh and pending MFA invalidation. |

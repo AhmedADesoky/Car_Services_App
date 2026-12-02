@@ -31,6 +31,7 @@ const TENANT_TABLES = [
   'user_roles',
   'users',
   'worker_branches',
+  'worker_documents',
   'worker_profiles',
   'worker_schedules',
 ];
@@ -45,8 +46,17 @@ type Routine_Rule = [
 ];
 
 const AUDIT_APPEND = 'append_tenant_access_audit(actor uuid, event_action text, target uuid)';
+const WORKER_TITLE_UPDATE = 'update_worker_job_title(target uuid, expected_version integer, new_title text)';
 
 const ROUTINES: Record<string, Routine_Rule> = {
+  [WORKER_TITLE_UPDATE]: [
+    true,
+    'sql',
+    'v',
+    'integer',
+    'c406a4a9752f21e25adee303fb8da4292c7c9fefaf58571c0fb21eb174ae6e87',
+    true,
+  ],
   'platform_tenant_counts()': [
     true,
     'sql',
@@ -109,7 +119,7 @@ const ROUTINES: Record<string, Routine_Rule> = {
     'plpgsql',
     'v',
     'void',
-    'bd11ea402a5008df6c4a3a948dd36d931fd561d0397ab28cf767eb27362bf55f',
+    'ce5b6a5a87229a0080f2cdc094d727c5fb03fa6951b8243ece131433374e951b',
     true,
   ],
   'tenant_audit_hash(tenant uuid, event_seq bigint, actor uuid, event_action text, entity_type text, entity_id text, event_details jsonb, event_at timestamp with time zone, previous_hash text)':
@@ -272,7 +282,7 @@ async function inspectGrants(client: Pick<Client, 'query'>, report: Db_Access_Re
   if (owners.get('relation|ledger_accounts') !== owners.get('relation|schema_migrations')) {
     findings.add('Ledger accounts must be owned by the migration owner');
   }
-  for (const table of ['journal_entries', 'journal_lines', 'worker_profiles', 'worker_schedules']) {
+  for (const table of ['journal_entries', 'journal_lines', 'worker_documents', 'worker_profiles', 'worker_schedules']) {
     if (owners.get(`relation|${table}`) !== owners.get('relation|schema_migrations')) {
       findings.add(`app.${table} must be owned by the migration owner`);
     }
@@ -531,7 +541,7 @@ async function inspectRoutines(client: Pick<Client, 'query'>): Promise<string[]>
     const [definer, language, volatility, result, expectedBody, migrationOwned] = expected;
     const actualBody = createHash('sha256').update(routine.body).digest('hex');
     const settings = ['search_path=pg_catalog, pg_temp'];
-    if (routine.signature === AUDIT_APPEND || routine.signature === 'provision_default_ledger_accounts()') {
+    if ([AUDIT_APPEND, 'provision_default_ledger_accounts()', WORKER_TITLE_UPDATE].includes(routine.signature)) {
       settings.push('row_security=on');
     }
 
@@ -620,6 +630,47 @@ async function inspectIntegrityTriggers(client: Pick<Client, 'query'>): Promise<
   return findings;
 }
 
+async function inspectWorkerDirectory(client: Pick<Client, 'query'>): Promise<string[]> {
+  const {
+    rows: [view],
+  } = await client.query<{ safeOwner: boolean; options: string[]; definition: string; dependencies: number }>(`
+    SELECT NOT (owner.rolsuper OR owner.rolbypassrls)
+             AND owner.oid = ledger.relowner AS "safeOwner",
+           v.reloptions AS options,
+           pg_catalog.pg_get_viewdef(v.oid) AS definition,
+           (SELECT count(DISTINCT d.refclassid)::int
+            FROM pg_catalog.pg_rewrite r
+            JOIN pg_catalog.pg_depend d ON d.classid = 'pg_catalog.pg_rewrite'::regclass AND d.objid = r.oid
+            WHERE r.ev_class = v.oid AND r.rulename = '_RETURN'
+              AND ((d.refclassid = 'pg_catalog.pg_class'::regclass AND d.refobjid = pg_catalog.to_regclass('app.worker_profiles'))
+                OR (d.refclassid = 'pg_catalog.pg_proc'::regclass AND d.refobjid = pg_catalog.to_regprocedure('app.current_tenant_id()')))
+           ) AS dependencies
+    FROM pg_catalog.pg_class v
+    JOIN pg_catalog.pg_roles owner ON owner.oid = v.relowner
+    JOIN pg_catalog.pg_class ledger ON ledger.oid = pg_catalog.to_regclass('app.schema_migrations')
+    WHERE v.oid = pg_catalog.to_regclass('app.worker_directory') AND v.relkind = 'v'
+  `);
+  const expected = `SELECT id, tenant_id, user_id, employee_code, full_name_ar, full_name_en,
+       job_title, employment_type, status, primary_branch_id, version
+       FROM worker_profiles p WHERE (tenant_id = current_tenant_id());`;
+  // The deparser includes schema qualification when the referenced object is not on its search path.
+  const canonical = (sql: string) =>
+    sql
+      .replace(/\bapp\.(?=worker_profiles\b|current_tenant_id\b)/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  if (
+    !view?.safeOwner ||
+    view.dependencies !== 2 ||
+    view.options?.length !== 1 ||
+    view.options[0] !== 'security_barrier=true' ||
+    canonical(view.definition) !== canonical(expected)
+  ) {
+    return ['Worker directory view definition, options or owner changed: app.worker_directory'];
+  }
+  return [];
+}
+
 /** The caller uses one repeatable-read transaction for this policy and the inspector's catalog evidence. */
 export async function verifyRuntimeAcl(client: Pick<Client, 'query'>, report: Db_Access_Report): Promise<string[]> {
   return [
@@ -628,5 +679,6 @@ export async function verifyRuntimeAcl(client: Pick<Client, 'query'>, report: Db
     ...(await inspectPolicies(client, report)),
     ...(await inspectRoutines(client)),
     ...(await inspectIntegrityTriggers(client)),
+    ...(await inspectWorkerDirectory(client)),
   ].sort();
 }

@@ -18,7 +18,7 @@ const validator = new Ajv2020({ strict: false, validateFormats: false });
 const compiled = new Map<string, ValidateFunction>();
 
 export function assertApiResponse(
-  method: 'get' | 'patch' | 'post' | 'put',
+  method: 'delete' | 'get' | 'patch' | 'post' | 'put',
   path: string,
   response: { status: number; body: unknown; headers: Record<string, string | undefined> },
 ) {

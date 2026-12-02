@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { Client } from 'pg';
+import { inspectDatabaseAccess } from '../../Database/Scripts/Db_Acl';
 import { runMigrations } from '../../Database/Scripts/Run_Migrations';
+import { verifyRuntimeAcl } from '../../Database/Scripts/Verify_Runtime_Acl';
 import { createDisposableScenario } from '../../Database/Testing/Disposable_Db';
 
 const makeStation = () => ({ tenant: randomUUID(), user: randomUUID(), branch: randomUUID(), worker: randomUUID() });
@@ -240,5 +242,103 @@ describe('Worker profiles and schedules on disposable PostgreSQL', () => {
       'code',
       '42501',
     );
+  });
+
+  it('exposes only the tenant directory projection, with no direct table or write privilege', async () => {
+    const [app, ...others] = runtimeLogins;
+    await expect(app.query('SELECT id FROM app.worker_directory')).resolves.toHaveProperty('rowCount', 0);
+    const { rows } = await inTenant(app, station.tenant, () =>
+      app.query('SELECT id FROM app.worker_directory WHERE id IN ($1, $2)', [station.worker, foreign.worker]),
+    );
+    expect(rows).toEqual([{ id: station.worker }]);
+    await expect(
+      inTenant(app, station.tenant, () => app.query('SELECT id FROM app.worker_profiles')),
+    ).rejects.toHaveProperty('code', '42501');
+    await expect(
+      inTenant(app, station.tenant, () => app.query('SELECT pay_base FROM app.worker_directory')),
+    ).rejects.toHaveProperty('code', '42703');
+    await expect(
+      inTenant(app, station.tenant, () => app.query('DELETE FROM app.worker_directory')),
+    ).rejects.toHaveProperty('code', '42501');
+    for (const client of others) {
+      await expect(
+        inTenant(client, station.tenant, () => client.query('SELECT id FROM app.worker_directory')),
+      ).rejects.toHaveProperty('code', '42501');
+    }
+  });
+
+  it('fails strict ACL inspection when the projection or view security options drift', async () => {
+    await migration.query('BEGIN');
+    try {
+      await migration.query('ALTER VIEW app.worker_directory RESET (security_barrier)');
+      const report = await inspectDatabaseAccess(migration);
+      await expect(verifyRuntimeAcl(migration, report)).resolves.toContain(
+        'Worker directory view definition, options or owner changed: app.worker_directory',
+      );
+    } finally {
+      await migration.query('ROLLBACK');
+    }
+  });
+
+  it('allows only the Station login to update a local Worker title through the narrow routine', async () => {
+    const [app, ...others] = runtimeLogins;
+    const update = (client: Client, worker = station.worker, title = 'Synthetic title') =>
+      client.query('SELECT app.update_worker_job_title($1, 1, $2) AS version', [worker, title]);
+    await expect(update(app)).resolves.toMatchObject({ rows: [{ version: null }] });
+    await expect(inTenant(app, station.tenant, () => update(app, foreign.worker))).resolves.toMatchObject({
+      rows: [{ version: null }],
+    });
+    await expect(inTenant(app, station.tenant, () => update(app, station.worker, ' '))).resolves.toMatchObject({
+      rows: [{ version: null }],
+    });
+    await expect(inTenant(app, station.tenant, () => update(app))).resolves.toMatchObject({ rows: [{ version: 2 }] });
+    await expect(
+      inTenant(app, station.tenant, () => app.query('UPDATE app.worker_profiles SET job_title = NULL')),
+    ).rejects.toHaveProperty('code', '42501');
+    for (const client of others) {
+      await expect(inTenant(client, station.tenant, () => update(client))).rejects.toHaveProperty('code', '42501');
+    }
+  });
+
+  it('bounds document metadata to the tenant and Worker and withholds all runtime access', async () => {
+    const key = `tenants/${station.tenant}/workers/${station.worker}/docs`;
+    const digest = Buffer.alloc(32, 13);
+    async function insertDocument(
+      client: Client,
+      path: string,
+      sha = digest,
+      worker = station.worker,
+      expiry = '2031-04-01',
+    ) {
+      return client.query(
+        `INSERT INTO app.worker_documents (tenant_id, worker_id, kind, file_uri, file_sha256, expires_on)
+         VALUES ($1,$2,'certificate',$3,$4,$5)`,
+        [station.tenant, worker, path, sha, expiry],
+      );
+    }
+    await expect(insertDocument(admin, `${key}/synthetic-file.pdf`)).resolves.toHaveProperty('rowCount', 1);
+    await expect(insertDocument(admin, `${key}/synthetic-file.pdf`)).rejects.toHaveProperty('code', '23505');
+    for (const invalid of ['../another.pdf', 'a/b.pdf', '%2e%2e', '', 'https://untrusted.example/a.pdf']) {
+      await expect(insertDocument(admin, `${key}/${invalid}`)).rejects.toHaveProperty('code', '23514');
+    }
+    await expect(insertDocument(admin, `${key}/bad-digest`, Buffer.alloc(31))).rejects.toHaveProperty('code', '23514');
+    await expect(insertDocument(admin, `${key}/bad-date`, digest, station.worker, 'infinity')).rejects.toHaveProperty(
+      'code',
+      '23514',
+    );
+    await expect(
+      insertDocument(admin, `tenants/${station.tenant}/workers/${foreign.worker}/docs/object`, digest, foreign.worker),
+    ).rejects.toHaveProperty('code', '23503');
+    await expect(
+      inTenant(migration, foreign.tenant, () => migration.query('SELECT id FROM app.worker_documents')),
+    ).resolves.toHaveProperty('rowCount', 0);
+    for (const client of runtimeLogins) {
+      await expect(
+        inTenant(client, station.tenant, () => client.query('SELECT id FROM app.worker_documents')),
+      ).rejects.toHaveProperty('code', '42501');
+      await expect(
+        inTenant(client, station.tenant, () => insertDocument(client, `${key}/another-file`)),
+      ).rejects.toHaveProperty('code', '42501');
+    }
   });
 });

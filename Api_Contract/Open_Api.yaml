@@ -384,6 +384,238 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
+  /workers:
+    get:
+      summary: List workers in the Station directory
+      description: Requires workers.view. Branch grants require coverage of all memberships and the primary branch. Accountless profiles require Station-wide scope.
+      security: [{ Bearer: [] }]
+      parameters:
+        - { name: branch, in: query, schema: { type: string, format: uuid } }
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/Worker_Status' } }
+        - { name: role, in: query, schema: { type: string, format: uuid } }
+        - { name: q, in: query, schema: { type: string, minLength: 1, maxLength: 80 } }
+        - name: cursor
+          in: query
+          description: The previous page's nextCursor. The anchor must remain visible and match the filters.
+          schema: { type: string, format: uuid }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+      responses:
+        "200":
+          description: Current page in Worker profile ID order.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items, nextCursor]
+                properties:
+                  items:
+                    type: array
+                    maxItems: 100
+                    items: { $ref: '#/components/schemas/Worker_Profile_Summary' }
+                  nextCursor: { type: [string, 'null'], format: uuid }
+        "400": { $ref: '#/components/responses/Problem' }
+        "401": { $ref: '#/components/responses/Problem' }
+        "403": { $ref: '#/components/responses/Problem' }
+        "429": { $ref: '#/components/responses/Problem' }
+        "503": { $ref: '#/components/responses/Problem' }
+  /workers/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      summary: Get one Worker directory profile
+      description: Requires workers.view in scope. Use a Worker profile ID.
+      security: [{ Bearer: [] }]
+      responses:
+        "200":
+          description: Directory fields for the Worker.
+          headers:
+            ETag:
+              schema: { type: string, pattern: '^"[1-9][0-9]*"$' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Worker_Profile_Summary' }
+        "400": { $ref: '#/components/responses/Problem' }
+        "401": { $ref: '#/components/responses/Problem' }
+        "403": { $ref: '#/components/responses/Problem' }
+        "404": { $ref: '#/components/responses/Problem' }
+        "429": { $ref: '#/components/responses/Problem' }
+        "503": { $ref: '#/components/responses/Problem' }
+    patch:
+      summary: Edit the Worker's job title
+      description: Requires workers.update with Station-wide or complete branch scope. Only an Owner can edit a linked Owner's profile. Null clears the title.
+      security: [{ Bearer: [] }]
+      parameters:
+        - name: If-Match
+          in: header
+          required: true
+          schema: { type: string, pattern: '^"[1-9][0-9]*"$' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [jobTitle]
+              properties:
+                jobTitle: { type: [string, 'null'], minLength: 1, maxLength: 120 }
+      responses:
+        "200":
+          description: Saved title and new version.
+          headers:
+            ETag:
+              schema: { type: string, pattern: '^"[1-9][0-9]*"$' }
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [id, jobTitle, version]
+                properties:
+                  id: { type: string, format: uuid }
+                  jobTitle: { type: [string, 'null'] }
+                  version: { type: integer, minimum: 1 }
+        "400": { $ref: '#/components/responses/Problem' }
+        "401": { $ref: '#/components/responses/Problem' }
+        "403": { $ref: '#/components/responses/Problem' }
+        "404": { $ref: '#/components/responses/Problem' }
+        "409": { $ref: '#/components/responses/Problem' }
+        "412": { $ref: '#/components/responses/Problem' }
+        "428": { $ref: '#/components/responses/Problem' }
+        "429": { $ref: '#/components/responses/Problem' }
+        "503": { $ref: '#/components/responses/Problem' }
+  /workers/{id}/role:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      summary: Replace the linked account's roles with one Station role
+      description: Requires a Station Owner with roles.manage. Existing sessions of the linked account end on a successful change.
+      security: [{ Bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [roleId]
+              properties:
+                roleId: { type: string, format: uuid }
+      responses:
+        "200":
+          description: The Worker profile ID and assigned role name.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [id, roles]
+                properties:
+                  id: { type: string, format: uuid }
+                  roles: { type: array, items: { type: string }, minItems: 1, maxItems: 1 }
+        "400": { $ref: '#/components/responses/Problem' }
+        "401": { $ref: '#/components/responses/Problem' }
+        "403": { $ref: '#/components/responses/Problem' }
+        "404": { $ref: '#/components/responses/Problem' }
+        "409": { $ref: '#/components/responses/Problem' }
+        "422": { $ref: '#/components/responses/Problem' }
+        "429": { $ref: '#/components/responses/Problem' }
+        "503": { $ref: '#/components/responses/Problem' }
+  /workers/{id}/devices:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      summary: List a Worker's signed-in devices
+      description: Requires a Station Owner with workers.update.
+      security: [{ Bearer: [] }]
+      responses:
+        "200":
+          description: Devices with current sessions for the linked account.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [deviceId, platform, model, appVersion, lastSeen]
+                      properties:
+                        deviceId: { type: string, format: uuid }
+                        platform: { type: string, enum: [android, ios] }
+                        model: { type: [string, 'null'] }
+                        appVersion: { type: [string, 'null'] }
+                        lastSeen: { type: string, format: date-time }
+        "400": { $ref: '#/components/responses/Problem' }
+        "401": { $ref: '#/components/responses/Problem' }
+        "403": { $ref: '#/components/responses/Problem' }
+        "404": { $ref: '#/components/responses/Problem' }
+        "409": { $ref: '#/components/responses/Problem' }
+        "429": { $ref: '#/components/responses/Problem' }
+        "503": { $ref: '#/components/responses/Problem' }
+  /workers/{id}/devices/{deviceId}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: deviceId, in: path, required: true, schema: { type: string, format: uuid } }
+    delete:
+      summary: End a Worker's sessions on the selected device
+      description: Requires a Station Owner with workers.update. Ends sessions and pending MFA for the device. The device remains bound to the Station and can sign in again.
+      security: [{ Bearer: [] }]
+      responses:
+        "204": { description: Signed out on the selected device. }
+        "400": { $ref: '#/components/responses/Problem' }
+        "401": { $ref: '#/components/responses/Problem' }
+        "403": { $ref: '#/components/responses/Problem' }
+        "404": { $ref: '#/components/responses/Problem' }
+        "409": { $ref: '#/components/responses/Problem' }
+        "429": { $ref: '#/components/responses/Problem' }
+        "503": { $ref: '#/components/responses/Problem' }
+  /me:
+    get:
+      summary: Get my own Worker directory profile
+      description: Uses the profile linked to the authenticated account. Requires an active session with completed setup.
+      security: [{ Bearer: [] }]
+      responses:
+        "200":
+          description: My directory fields and account language.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Worker_Self_Profile' }
+        "401": { $ref: '#/components/responses/Problem' }
+        "403": { $ref: '#/components/responses/Problem' }
+        "404": { $ref: '#/components/responses/Problem' }
+        "429": { $ref: '#/components/responses/Problem' }
+        "503": { $ref: '#/components/responses/Problem' }
+    patch:
+      summary: Set my own Worker account language
+      security: [{ Bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [language]
+              properties:
+                language: { type: string, enum: [ar, en] }
+      responses:
+        "200":
+          description: My Worker directory fields and saved account language.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Worker_Self_Profile' }
+        "400": { $ref: '#/components/responses/Problem' }
+        "401": { $ref: '#/components/responses/Problem' }
+        "403": { $ref: '#/components/responses/Problem' }
+        "404": { $ref: '#/components/responses/Problem' }
+        "429": { $ref: '#/components/responses/Problem' }
+        "503": { $ref: '#/components/responses/Problem' }
   /branches:
     get:
       summary: List Station branches
@@ -634,6 +866,29 @@ components:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
   schemas:
+    Worker_Status:
+      type: string
+      enum: [invited, active, suspended, deactivated, anonymized]
+    Worker_Profile_Summary:
+      type: object
+      required: [id, employeeCode, fullNameAr, fullNameEn, jobTitle, employmentType, status, primaryBranchId]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        employeeCode: { type: string }
+        fullNameAr: { type: string }
+        fullNameEn: { type: string }
+        jobTitle: { type: [string, 'null'] }
+        employmentType: { type: string, enum: [full_time, part_time, contract] }
+        status: { $ref: '#/components/schemas/Worker_Status' }
+        primaryBranchId: { type: [string, 'null'], format: uuid }
+    Worker_Self_Profile:
+      type: object
+      additionalProperties: false
+      required: [worker, language]
+      properties:
+        worker: { $ref: '#/components/schemas/Worker_Profile_Summary' }
+        language: { type: string, enum: [ar, en] }
     Branch_Geofence_Point:
       type: object
       additionalProperties: false

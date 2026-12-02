@@ -31,6 +31,10 @@ const forwardFiles = [
   '202611301400_Workers_Profile_Schedules.sql',
   '202612021000_Accounting_Provision_Default_Accounts.sql',
   '202612021100_Branches_Editable_Details.sql',
+  '202612021200_Workers_Directory.sql',
+  '202612021300_Workers_Account_Controls.sql',
+  '202612021400_Workers_Document_Metadata.sql',
+  '202612021500_Workers_Job_Title.sql',
 ];
 const allFiles = [...ORIGINAL_MIGRATION_FILES, ...upstreamFiles, ...forwardFiles];
 

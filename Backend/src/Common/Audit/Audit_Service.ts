@@ -9,8 +9,11 @@ type Tenant_Audit_Action =
   | 'access.user.roles_replace'
   | 'access.user.branches_replace'
   | 'access.user.sign_out'
+  | 'access.user.language_update'
+  | 'access.device.sign_out'
   | 'branch.geofence_replace'
-  | 'branch.details_update';
+  | 'branch.details_update'
+  | 'worker.job_title_update';
 
 @Injectable()
 export class Audit_Service {

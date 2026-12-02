@@ -300,9 +300,7 @@ export class Auth_Service {
     const ctx = currentTenant();
     await this.db.inCurrentTenant(async (db) => {
       await this.currentUserForUpdate(db, ctx);
-      await this.invalidateMfaChallenges(db, ctx.userId, ctx.deviceId);
-      await db.query(`UPDATE app.refresh_tokens SET revoked_at = now() WHERE user_id = $1 AND device_id = $2 AND revoked_at IS NULL`, [ctx.userId, ctx.deviceId]);
-      await db.query(`UPDATE app.devices SET user_id = NULL WHERE id = $1 AND user_id = $2`, [ctx.deviceId, ctx.userId]);
+      await this.endDeviceSession(db, ctx.userId, ctx.deviceId);
     });
     return { signedOut: true };
   }
@@ -326,21 +324,50 @@ export class Auth_Service {
     await db.query(`UPDATE app.users SET perm_version = perm_version + 1 WHERE id = $1`, [userId]);
   }
 
+  /** The caller holds the account lock. End only the chosen device's sessions and pending MFA. */
+  async endDeviceSession(db: PoolClient, userId: string, deviceId: string) {
+    await this.invalidateMfaChallenges(db, userId, deviceId);
+    await db.query(
+      `UPDATE app.refresh_tokens SET revoked_at = now() WHERE user_id = $1 AND device_id = $2 AND revoked_at IS NULL`,
+      [userId, deviceId],
+    );
+    await db.query(`UPDATE app.devices SET user_id = NULL WHERE id = $1 AND user_id = $2`, [deviceId, userId]);
+  }
+
   /** Phones where this account is signed in. */
   async sessions() {
     const ctx = currentTenant();
     return this.db.inCurrentTenant(async (db) => {
-      const { rows } = await db.query<{ id: string; platform: string; model: string | null; app_version: string | null; last_seen: Date }>(
-        `SELECT d.id, d.platform, d.model, d.app_version, active.last_seen
+      const devices = await this.activeSessionDevices(db, ctx.userId);
+      return devices.map((device) => ({ ...device, current: device.deviceId === ctx.deviceId }));
+    });
+  }
+
+  async activeSessionDevices(db: PoolClient, userId: string) {
+    const { rows } = await db.query<{
+      id: string;
+      platform: string;
+      model: string | null;
+      app_version: string | null;
+      last_seen: Date;
+    }>(
+      `SELECT d.id, d.platform, d.model, d.app_version, active.last_seen
            FROM app.devices d
            JOIN LATERAL (
              SELECT max(r.created_at) AS last_seen FROM app.refresh_tokens r
               WHERE r.tenant_id = d.tenant_id AND r.user_id = d.user_id AND r.device_id = d.id
                 AND r.rotated_at IS NULL AND r.revoked_at IS NULL AND r.expires_at > now()
            ) active ON active.last_seen IS NOT NULL
-          WHERE d.user_id = $1 AND d.revoked_at IS NULL ORDER BY active.last_seen DESC`, [ctx.userId]);
-      return rows.map((r) => ({ deviceId: r.id, platform: r.platform, model: r.model, appVersion: r.app_version, lastSeen: r.last_seen, current: r.id === ctx.deviceId }));
-    });
+          WHERE d.user_id = $1 AND d.revoked_at IS NULL ORDER BY active.last_seen DESC`,
+      [userId],
+    );
+    return rows.map((r) => ({
+      deviceId: r.id,
+      platform: r.platform,
+      model: r.model,
+      appVersion: r.app_version,
+      lastSeen: r.last_seen,
+    }));
   }
 
   /* ================================================================================ internals */

@@ -45,3 +45,20 @@ All completed responses passed. Peer p95 changed by −48.8% during the noisy ph
 - `bbc6e30` isolates Station request budgets with Redis.
 - `b5627ec` provisions tenant ledgers and supports branch edits.
 - The tracked repository changes stay on `mostafa/backend-platform-devops`. GitHub runs, publish, merge and deployment require their own authorized process.
+
+## Worker delivery
+
+- `GET /v1/workers` filters by branch, status, role and literal search. It uses a bounded cursor based on the Worker profile ID. A branch-scoped actor must cover every linked membership and the primary branch. An accountless profile requires Station-wide scope.
+- `GET /v1/workers/{id}` returns a versioned directory profile. `PATCH /v1/workers/{id}` uses `If-Match` and edits only job title. The write rechecks the actor's session and scope after locking. A narrowly granted routine updates the title through forced RLS. The transaction appends a typed audit event and excludes title text from its details. Raw `app_rw` credentials remain trusted and must stay within the Station service boundary.
+- `POST /v1/workers/{id}/role` uses the same transaction-aware implementation as the existing Access route. A Station Owner replaces the linked account's role set with one role. Role changes protect the last active Owner and invalidate previous sessions and permission versions.
+- `GET /v1/workers/{id}/devices` and `DELETE /v1/workers/{id}/devices/{deviceId}` give a Station Owner Worker session controls. Sign-out ends only the selected device's access, refresh and pending MFA, with an atomic audit record. It leaves the Station binding available for a later sign-in.
+- `GET /v1/me` returns the authenticated account's linked Worker profile and language. `PATCH /v1/me` accepts only `ar` or `en` for that account. Repeating the saved language creates no duplicate audit event. `/v1/auth/me` retains its existing response shape.
+- The document metadata migration validates tenant and Worker object keys, SHA-256 length and finite expiry. Worker profile, schedule and document base tables retain their runtime denials. National ID, pay, encrypted contacts and document links are absent from these API DTOs.
+
+| Local verification | Result |
+|---|---|
+| Node 22.23.5 and native PostgreSQL 16.16, `npm run test:phase1a -- --coverage` | 235/235 tests passed across 27 suites, zero skipped. Strict ACL/RLS passed. Selected module line coverage 90.71%. Workers 99.33%. Exit 0. |
+| `npm run test:redis-limits` | The pinned local Redis container ran 1/1 integration test, exit 0. |
+| `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm run build`, `git diff --check` | Exit 0. |
+
+The first full snapshot omitted two tracked Kotlin files needed by the Backend Android source checks. Both passed in the final run after copying the files from Git. Android source was unchanged. No hosted services or production databases were used. The verification used native PostgreSQL and a local Redis container. GitHub and managed runtime acceptance remain open.

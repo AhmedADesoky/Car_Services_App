@@ -5,7 +5,6 @@ import { Audit_Service } from '../../Common/Audit/Audit_Service';
 import { Requires, Resource_Scope } from '../../Common/Auth/Access_Decorators';
 import {
   inStationAccessTransaction,
-  loadStationActorPermissions,
   lockStationAccessChanges,
   requireCurrentStationPermission,
 } from '../../Common/Auth/Station_Access_Write';
@@ -15,6 +14,7 @@ import { currentTenant, Permission_Grant, Tenant_Context } from '../../Common/Te
 import { parseBody } from '../../Common/Validation/Zod_Body';
 import { Auth_Service } from '../Auth/Auth_Service';
 import { Plan_Limits } from '../Plans/Plan_Limits';
+import { assertGrantable, Station_Role_Assignments } from './Station_Role_Assignments';
 
 const Code = z
   .string()
@@ -92,6 +92,7 @@ export class Access_Controller {
     private readonly auth: Auth_Service,
     private readonly planLimits: Plan_Limits,
     private readonly audit: Audit_Service,
+    private readonly roleAssignments: Station_Role_Assignments,
   ) {}
 
   /** GET /v1/permissions */
@@ -131,7 +132,7 @@ export class Access_Controller {
 
       await this.planLimits.assert(db, ctx.tenantId, 'custom_roles');
 
-      await this.assertGrantable(
+      await assertGrantable(
         db,
         actor,
         input.permissions.map(({ code }) => code),
@@ -183,7 +184,7 @@ export class Access_Controller {
         throw new Api_Error(HttpStatus.FORBIDDEN, 'SYSTEM_ROLE', 'Built-in roles cannot be edited');
       }
 
-      await this.assertGrantable(db, actor, [...role.permissions, ...input.permissions.map(({ code }) => code)]);
+      await assertGrantable(db, actor, [...role.permissions, ...input.permissions.map(({ code }) => code)]);
 
       await db.query(
         `DELETE FROM app.role_permissions
@@ -224,7 +225,7 @@ export class Access_Controller {
         throw new Api_Error(HttpStatus.CONFLICT, 'ROLE_IN_USE', 'Move the people in this role to another role first');
       }
 
-      await this.assertGrantable(db, actor, role.permissions);
+      await assertGrantable(db, actor, role.permissions);
 
       // Record before deleting so the audit append can verify the role belongs to this tenant.
       await this.audit.record(db, { action: 'access.role.delete', targetId: id });
@@ -243,99 +244,9 @@ export class Access_Controller {
     const input = parseBody(User_Roles_Schema, body);
     const ctx = currentTenant();
 
-    return inStationAccessTransaction(this.db, async (db) => {
-      await lockStationAccessChanges(db, ctx, [userId]);
-
-      const actor = await requireCurrentStationPermission(db, ctx, 'roles.manage');
-
-      const user = await db.query(
-        `SELECT 1
-         FROM app.users
-         WHERE id = $1`,
-        [userId],
-      );
-
-      if (!user.rowCount) {
-        throw new Api_Error(HttpStatus.NOT_FOUND, 'NOT_FOUND', 'User not found');
-      }
-
-      const roleIds = [...new Set(input.roleIds)];
-
-      const roles = await db.query<{
-        id: string;
-        name: string;
-        is_system: boolean;
-        permissions: string[];
-      }>(
-        `SELECT
-           r.id,
-           r.name,
-           r.is_system,
-           ARRAY(
-             SELECT permission_code
-             FROM app.role_permissions rp
-             WHERE rp.role_id = r.id
-           ) AS permissions
-         FROM app.roles r
-         WHERE r.id = ANY($1::uuid[])`,
-        [roleIds],
-      );
-
-      if (roles.rowCount !== roleIds.length) {
-        throw new Api_Error(HttpStatus.UNPROCESSABLE_ENTITY, 'ROLE_UNKNOWN', 'One of the roles does not exist');
-      }
-
-      const isOwnerRole = (role: { name: string; is_system: boolean }) => role.is_system && role.name === 'owner';
-
-      const current = await loadStationActorPermissions(db, userId);
-
-      if ((current.isOwner || roles.rows.some(isOwnerRole)) && !actor.isOwner) {
-        throw new Api_Error(HttpStatus.FORBIDDEN, 'OWNER_ONLY', 'Only an owner can change owner assignments');
-      }
-
-      await this.assertGrantable(db, actor, [
-        ...current.grants.map(({ code }) => code),
-        ...roles.rows.flatMap((role) => role.permissions),
-      ]);
-
-      if (!roles.rows.some(isOwnerRole)) {
-        const owners = await db.query<{ n: string }>(
-          `SELECT count(DISTINCT ur.user_id) AS n
-           FROM app.user_roles ur
-           JOIN app.roles r ON r.id = ur.role_id
-           JOIN app.users u ON u.id = ur.user_id
-           WHERE r.is_system
-             AND r.name = 'owner'
-             AND u.status = 'active'
-             AND ur.user_id <> $1`,
-          [userId],
-        );
-
-        if (current.isOwner && Number(owners.rows[0].n) === 0) {
-          throw new Api_Error(HttpStatus.CONFLICT, 'LAST_OWNER', 'The station must keep at least one owner');
-        }
-      }
-
-      await db.query(
-        `DELETE FROM app.user_roles
-         WHERE user_id = $1`,
-        [userId],
-      );
-
-      await db.query(
-        `INSERT INTO app.user_roles (tenant_id, user_id, role_id)
-         SELECT $1, $2, unnest($3::uuid[])`,
-        [ctx.tenantId, userId, roleIds],
-      );
-
-      await this.auth.endAllSessions(db, userId);
-      await this.audit.record(db, { action: 'access.user.roles_replace', targetId: userId });
-
-      return {
-        userId,
-        roles: roles.rows.map((role) => role.name).sort(),
-      };
-    });
+    return inStationAccessTransaction(this.db, (db) =>
+      this.roleAssignments.replace(db, ctx, userId, [...new Set(input.roleIds)]),
+    );
   }
 
   /** PUT /v1/users/{id}/branches */
@@ -537,28 +448,6 @@ export class Access_Controller {
     }
 
     return rows[0];
-  }
-
-  /** Every code must exist, and the actor must hold it with all scope. */
-  private async assertGrantable(db: PoolClient, actor: { grants: Permission_Grant[] }, codes: string[]) {
-    const unique = [...new Set(codes)];
-
-    const known = await db.query<{ code: string }>(
-      `SELECT code
-       FROM app.permissions
-       WHERE code = ANY($1::text[])`,
-      [unique],
-    );
-
-    if (known.rowCount !== unique.length) {
-      throw new Api_Error(HttpStatus.UNPROCESSABLE_ENTITY, 'PERMISSION_UNKNOWN', 'Unknown permission code');
-    }
-
-    const held = new Set(actor.grants.filter(({ scope }) => scope === 'all').map(({ code }) => code));
-
-    if (unique.some((code) => !held.has(code))) {
-      throw new Api_Error(HttpStatus.FORBIDDEN, 'CANNOT_GRANT', 'You can only give permissions that you have yourself');
-    }
   }
 
   private async insertGrants(db: PoolClient, tenantId: string, roleId: string, grants: Permission_Grant[]) {

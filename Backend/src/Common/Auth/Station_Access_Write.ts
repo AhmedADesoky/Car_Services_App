@@ -101,12 +101,7 @@ export async function lockStationAccessChanges(
   return members;
 }
 
-export async function requireCurrentStationPermission(
-  db: PoolClient,
-  ctx: Tenant_Context,
-  code: string,
-  resourceScope = false,
-) {
+export async function requireCurrentStationSession(db: PoolClient, ctx: Tenant_Context) {
   const session = await db.query(
     `SELECT 1
      FROM app.users u
@@ -135,7 +130,15 @@ export async function requireCurrentStationPermission(
   if (!session.rowCount) {
     throw new Api_Error(HttpStatus.UNAUTHORIZED, 'TOKEN_STALE', 'Session changed, sign in again');
   }
+}
 
+export async function requireCurrentStationPermission(
+  db: PoolClient,
+  ctx: Tenant_Context,
+  code: string,
+  resourceScope = false,
+) {
+  await requireCurrentStationSession(db, ctx);
   const authority = await loadStationActorPermissions(db, ctx.userId);
 
   if (!authority.grants.some((grant) => grant.code === code && (resourceScope || grant.scope === 'all'))) {
