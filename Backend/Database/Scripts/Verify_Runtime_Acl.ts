@@ -11,6 +11,7 @@ const COMPANY_RECORDS = new Set(['platform_audit_logs', 'station_requests']);
 const TENANT_TABLES = [
   'branches',
   'devices',
+  'integrations',
   'journal_entries',
   'journal_lines',
   'ledger_accounts',
@@ -26,6 +27,7 @@ const TENANT_TABLES = [
   'station_mfa_challenges',
   'tax_rates',
   'tenant_audit_logs',
+  'tenant_settings',
   'tenant_usage',
   'user_recovery_codes',
   'user_roles',
@@ -119,7 +121,7 @@ const ROUTINES: Record<string, Routine_Rule> = {
     'plpgsql',
     'v',
     'void',
-    'ce5b6a5a87229a0080f2cdc094d727c5fb03fa6951b8243ece131433374e951b',
+    '82e8c3385fd92a1310b089606c87bdd0b0d8e4844868d9498d70b4bf1368334e',
     true,
   ],
   'tenant_audit_hash(tenant uuid, event_seq bigint, actor uuid, event_action text, entity_type text, entity_id text, event_details jsonb, event_at timestamp with time zone, previous_hash text)':
@@ -282,7 +284,15 @@ async function inspectGrants(client: Pick<Client, 'query'>, report: Db_Access_Re
   if (owners.get('relation|ledger_accounts') !== owners.get('relation|schema_migrations')) {
     findings.add('Ledger accounts must be owned by the migration owner');
   }
-  for (const table of ['journal_entries', 'journal_lines', 'worker_documents', 'worker_profiles', 'worker_schedules']) {
+  for (const table of [
+    'integrations',
+    'journal_entries',
+    'journal_lines',
+    'tenant_settings',
+    'worker_documents',
+    'worker_profiles',
+    'worker_schedules',
+  ]) {
     if (owners.get(`relation|${table}`) !== owners.get('relation|schema_migrations')) {
       findings.add(`app.${table} must be owned by the migration owner`);
     }

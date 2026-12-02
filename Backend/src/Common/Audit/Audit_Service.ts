@@ -13,7 +13,8 @@ type Tenant_Audit_Action =
   | 'access.device.sign_out'
   | 'branch.geofence_replace'
   | 'branch.details_update'
-  | 'worker.job_title_update';
+  | 'worker.job_title_update'
+  | 'tenant.settings.arabic_indic_digits_update';
 
 @Injectable()
 export class Audit_Service {

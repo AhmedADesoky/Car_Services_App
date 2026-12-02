@@ -35,7 +35,7 @@
       "^.+[.]ts$": "ts-jest"
     },
     "collectCoverageFrom": [
-      "src/Modules/{Access,Auth,Branches,Catalog,Devices,Plans,Workers}/**/*.ts",
+      "src/Modules/{Access,Auth,Branches,Catalog,Devices,Plans,Settings,Workers}/**/*.ts",
       "src/Modules/Public/Public_Controller.ts",
       "src/Platform/Modules/**/*.ts",
       "!src/**/*_Module.ts"

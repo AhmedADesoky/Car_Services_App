@@ -62,3 +62,9 @@ All completed responses passed. Peer p95 changed by −48.8% during the noisy ph
 | `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm run build`, `git diff --check` | Exit 0. |
 
 The first full snapshot omitted two tracked Kotlin files needed by the Backend Android source checks. Both passed in the final run after copying the files from Git. Android source was unchanged. No hosted services or production databases were used. The verification used native PostgreSQL and a local Redis container. GitHub and managed runtime acceptance remain open.
+
+## Settings and integration storage
+
+- `GET /v1/settings` returns the configured Station digit preference. Unset produces `{}`. `PATCH /v1/settings` accepts only the Boolean `arabic_indic_digits` key. Tenant-wide `settings.manage` is checked again in the write transaction. Changed values append a typed audit event, and repeated values are a no-op.
+- The [Settings migration](../../Backend/Database/Migrations/202612021600_Settings_Digit_Preference.sql) also creates a private `integrations` table with forced tenant RLS. Production providers and writes remain gated on tenant encryption, validated provider contracts, and authorized health checks. Runtime roles cannot read its metadata or ciphertext.
+- In the disposable PostgreSQL 16.16 fixture on Node 22.23.5, the focused suite passed 20/20 across three suites. The full regression passed 238/238 across 28 suites, with no skips and strict ACL/RLS passed. Selected-module line coverage was 90.88%, with 100% Settings line coverage. Typecheck, lint, formatting, build and `git diff --check` exited 0.

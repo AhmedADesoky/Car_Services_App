@@ -9,6 +9,7 @@ import { Health_Module } from './Modules/Health/Health_Module';
 import { Plans_Module } from './Modules/Plans/Plans_Module';
 import { Assistant_Controller } from './Modules/Public/Assistant_Controller';
 import { Public_Controller } from './Modules/Public/Public_Controller';
+import { Settings_Module } from './Modules/Settings/Settings_Module';
 import { Workers_Module } from './Modules/Workers/Workers_Module';
 
 /**
@@ -26,6 +27,7 @@ import { Workers_Module } from './Modules/Workers/Workers_Module';
     Branches_Module,
     Catalog_Module,
     Workers_Module,
+    Settings_Module,
   ],
   controllers: [Public_Controller, Assistant_Controller],
 })
