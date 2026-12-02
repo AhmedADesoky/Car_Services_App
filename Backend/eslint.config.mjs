@@ -25,12 +25,12 @@ const correctnessRules = {
 export default [
   { linterOptions: { reportUnusedDisableDirectives: 'error' } },
   {
-    files: ['{src,Database,Tests}/**/*.ts'],
+    files: ['{src,Database,Tests,Tooling}/**/*.ts'],
     languageOptions: { parser: tsParser },
     rules: correctnessRules,
   },
   {
-    files: ['eslint.config.mjs', 'Tooling/**/*.mjs'],
+    files: ['eslint.config.mjs', 'Tooling/**/*.{js,mjs}'],
     rules: correctnessRules,
   },
   {

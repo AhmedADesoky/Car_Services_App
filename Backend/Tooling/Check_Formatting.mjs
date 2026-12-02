@@ -5,7 +5,7 @@ import prettier from 'prettier';
 
 const patterns = [
   '{src,Database,Tests}/**/*.{ts,json}',
-  'Tooling/**/*.mjs',
+  'Tooling/**/*.{js,mjs,ts}',
   'eslint.config.mjs',
   '.prettierrc.json',
   'package.json',

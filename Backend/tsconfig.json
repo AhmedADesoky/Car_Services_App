@@ -16,5 +16,5 @@
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true
   },
-  "include": ["src/**/*.ts", "Database/**/*.ts", "Tests/**/*.ts"]
+  "include": ["src/**/*.ts", "Database/**/*.ts", "Tests/**/*.ts", "Tooling/**/*.ts"]
 }

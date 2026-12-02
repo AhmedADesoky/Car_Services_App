@@ -9,7 +9,7 @@
     "start:dev": "nest start --watch",
     "start:prod": "node dist/Main.js",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint \"{src,Database,Tests}/**/*.ts\" eslint.config.mjs \"Tooling/**/*.mjs\" --max-warnings 0",
+    "lint": "eslint \"{src,Database,Tests,Tooling}/**/*.ts\" eslint.config.mjs \"Tooling/**/*.{js,mjs}\" --max-warnings 0",
     "format:check": "node Tooling/Check_Formatting.mjs",
     "Db_Migrate": "ts-node Database/Scripts/Run_Migrations.ts",
     "Db_Seed": "ts-node Database/Seeds/Seed_Three_Tenants.ts",
