@@ -14,7 +14,8 @@ type Tenant_Audit_Action =
   | 'branch.geofence_replace'
   | 'branch.details_update'
   | 'worker.job_title_update'
-  | 'tenant.settings.arabic_indic_digits_update';
+  | 'tenant.settings.arabic_indic_digits_update'
+  | 'tenant.settings.worker_discount_allowed_update';
 
 @Injectable()
 export class Audit_Service {

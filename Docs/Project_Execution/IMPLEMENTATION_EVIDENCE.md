@@ -86,3 +86,9 @@ db_suites='Db_Tooling|Baseline_Migrations|Runtime_Acl|Worker_Schedule_Schema|Pla
 npm run test:phase1a -- --coverage --testPathIgnorePatterns "$db_suites"
 npm run test:phase1a -- "$db_suites"
 ```
+
+## Worker discount setting
+
+`GET/PATCH /v1/settings` now supports the explicit `worker_discount_allowed` Boolean from the assignment. PATCH can save it and `arabic_indic_digits` in one transaction, with one audit event for each changed key. An audit failure rolls back all changed settings and events. The stored flag has no default and awaits the Orders consumer and its discount policy.
+
+The Settings, baseline migration, and runtime ACL suites passed 21/21 tests with no skips on Node 22.23.5 and disposable PostgreSQL 16.16. Strict ACL/RLS, lint, formatting, typecheck, build, and `git diff --check` exited 0.

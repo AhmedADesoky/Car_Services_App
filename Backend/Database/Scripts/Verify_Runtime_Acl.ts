@@ -122,7 +122,7 @@ const ROUTINES: Record<string, Routine_Rule> = {
     'plpgsql',
     'v',
     'void',
-    '82e8c3385fd92a1310b089606c87bdd0b0d8e4844868d9498d70b4bf1368334e',
+    'e47505209af3e6bc2b343e1302347dfc23614d871b252dd46fce25fa701eec86',
     true,
   ],
   'tenant_audit_hash(tenant uuid, event_seq bigint, actor uuid, event_action text, entity_type text, entity_id text, event_details jsonb, event_at timestamp with time zone, previous_hash text)':

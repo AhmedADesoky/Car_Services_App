@@ -654,39 +654,37 @@ paths:
         "503": { $ref: '#/components/responses/Problem' }
   /settings:
     get:
-      summary: Read the Station's configured display settings
-      description: Requires tenant-wide settings.manage. An unset preference is omitted.
+      summary: Read the Station's configured settings
+      description: Requires tenant-wide settings.manage. Unset keys are omitted.
       security: [{ Bearer: [] }]
       responses:
         "200":
           description: Explicitly configured preferences.
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Station_Digit_Preference' }
+              schema: { $ref: '#/components/schemas/Station_Settings' }
         "401": { $ref: '#/components/responses/Problem' }
         "403": { $ref: '#/components/responses/Problem' }
         "429": { $ref: '#/components/responses/Problem' }
         "503": { $ref: '#/components/responses/Problem' }
     patch:
-      summary: Save the Station's Arabic-Indic digit display preference
-      description: Requires tenant-wide settings.manage. Repeating an identical value makes no audit change.
+      summary: Save the Station's configured settings
+      description: Requires tenant-wide settings.manage. The requested keys are saved atomically and repeated values do not append audit events. The worker discount setting is configuration for future checkout integration.
       security: [{ Bearer: [] }]
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              type: object
-              additionalProperties: false
-              required: [arabic_indic_digits]
-              properties:
-                arabic_indic_digits: { type: boolean }
+              allOf:
+                - { $ref: '#/components/schemas/Station_Settings' }
+                - { minProperties: 1, type: object }
       responses:
         "200":
-          description: Saved preference.
+          description: Saved values for the requested keys.
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Station_Digit_Preference' }
+              schema: { $ref: '#/components/schemas/Station_Settings' }
         "400": { $ref: '#/components/responses/Problem' }
         "401": { $ref: '#/components/responses/Problem' }
         "403": { $ref: '#/components/responses/Problem' }
@@ -942,11 +940,12 @@ components:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
   schemas:
-    Station_Digit_Preference:
+    Station_Settings:
       type: object
       additionalProperties: false
       properties:
         arabic_indic_digits: { type: boolean }
+        worker_discount_allowed: { type: boolean }
     Worker_Status:
       type: string
       enum: [invited, active, suspended, deactivated, anonymized]

@@ -146,4 +146,40 @@ describe('Station settings using the real app_rw runtime', () => {
       await Promise.all([runtime.end(), platform.end()]);
     }
   });
+
+  it('updates the explicit worker discount flag and digit preference atomically and only within the tenant', async () => {
+    await patch(owner, {}).expect(400);
+    await patch(owner, { worker_discount_allowed: 1 }).expect(400);
+    await patch(worker, { worker_discount_allowed: true }).expect(403);
+    const { Audit_Service } = await import('../../src/Common/Audit/Audit_Service');
+    const audit = app.get(Audit_Service);
+    const existingRecord = audit.record.bind(audit);
+    const failure = jest.spyOn(audit, 'record').mockImplementation((db, event) => {
+      if (event.action === 'tenant.settings.worker_discount_allowed_update') throw new Error('Fixture failed');
+      return existingRecord(db, event);
+    });
+    try {
+      await patch(owner, { arabic_indic_digits: false, worker_discount_allowed: true }).expect(500);
+      await get(owner).expect(200, { arabic_indic_digits: true });
+    } finally {
+      failure.mockRestore();
+    }
+    const both = { arabic_indic_digits: false, worker_discount_allowed: true };
+    const saved = await patch(owner, both).expect(200, both);
+    assertApiResponse('patch', '/settings', saved);
+    await patch(owner, { worker_discount_allowed: true }).expect(200, { worker_discount_allowed: true });
+    assertApiResponse('get', '/settings', await get(owner).expect(200, both));
+    await get(peerOwner).expect(200, { arabic_indic_digits: false });
+    const { rows } = await admin.query(
+      `SELECT action, details FROM app.tenant_audit_logs WHERE tenant_id = $1
+        AND action IN ('tenant.settings.arabic_indic_digits_update', 'tenant.settings.worker_discount_allowed_update')
+        ORDER BY seq`,
+      [station.id],
+    );
+    expect(rows).toEqual([
+      { action: 'tenant.settings.arabic_indic_digits_update', details: {} },
+      { action: 'tenant.settings.arabic_indic_digits_update', details: {} },
+      { action: 'tenant.settings.worker_discount_allowed_update', details: {} },
+    ]);
+  });
 });

@@ -33,7 +33,7 @@ Local development uses disposable synthetic fixtures. Production infrastructure 
 
 | Owner | Decision or missing contract |
 |---|---|
-| Ahmed and product | Approve the remaining setting keys and validation, receipt and number rendering behavior, retention limits and onboarding defaults. The current Settings API persists only the explicit `arabic_indic_digits` choice. |
+| Ahmed and product | Approve setting shapes and defaults for languages, currency, receipts, retention, discount caps and geofence defaults. The Settings API persists the explicit `arabic_indic_digits` and `worker_discount_allowed` flags. Orders still owns discount authorization, caps and snapshots. |
 | Ahmed and integration owners | Approve per-type integration schemas and secret envelopes, provider environments, destination validation for health checks, and safe status and redaction rules. The private schema has no runtime access. |
 | Ahmed and operations | Approve pg-boss schema ownership, queue migration actor, dedicated runner and audit reader logins, tenant routing, retry and idempotency semantics, checkpoint storage and private alerts. Keep mutation and enqueue atomic through the approved outbox. |
 | Ahmed, domain and client owners | Publish notification producer event IDs and safe payloads, FCM/APNs configuration, encrypted device-token registration and lifecycle. The inbox reads only metadata for the current account. No runtime role can read payloads or write notification records. |
