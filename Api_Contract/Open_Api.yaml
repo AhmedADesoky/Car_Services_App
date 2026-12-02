@@ -616,6 +616,42 @@ paths:
         "404": { $ref: '#/components/responses/Problem' }
         "429": { $ref: '#/components/responses/Problem' }
         "503": { $ref: '#/components/responses/Problem' }
+  /notifications:
+    get:
+      summary: List my Station notification metadata
+      description: The recipient comes from the authenticated account. The cursor must refer to one of that account's notifications.
+      security: [{ Bearer: [] }]
+      parameters:
+        - { name: cursor, in: query, schema: { type: string, format: uuid } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+      responses:
+        "200":
+          description: Current page in descending notification ID order. Internal payloads are private.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items, nextCursor]
+                properties:
+                  items:
+                    type: array
+                    maxItems: 100
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [id, type, createdAt, readAt]
+                      properties:
+                        id: { type: string, format: uuid }
+                        type: { type: string, pattern: '^[a-z][a-z0-9_.]{0,59}$' }
+                        createdAt: { type: string, format: date-time }
+                        readAt: { type: [string, 'null'], format: date-time }
+                  nextCursor: { type: [string, 'null'], format: uuid }
+        "400": { $ref: '#/components/responses/Problem' }
+        "401": { $ref: '#/components/responses/Problem' }
+        "403": { $ref: '#/components/responses/Problem' }
+        "429": { $ref: '#/components/responses/Problem' }
+        "503": { $ref: '#/components/responses/Problem' }
   /settings:
     get:
       summary: Read the Station's configured display settings

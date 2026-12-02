@@ -15,6 +15,7 @@ export const RUNTIME_GRANTS = {
     ['relation', 'devices', 'UPDATE', 'user_id'],
     ['relation', 'login_attempts', 'INSERT', 'device_id ip reason success tenant_id username'],
     ['relation', 'login_attempts', 'SELECT', 'at reason success username'],
+    ['relation', 'notifications', 'SELECT', 'created_at id read_at tenant_id type user_id'],
     ['relation', 'owner_invitations', 'SELECT', 'expires_at id revoked_at token_hash used_at user_id'],
     ['relation', 'owner_invitations', 'UPDATE', 'used_at'],
     ['relation', 'permissions', 'SELECT'],

@@ -20,7 +20,7 @@ Local development uses disposable synthetic fixtures. Production infrastructure 
 
 | Operation | Exact contract needed |
 |---|---|
-| Create, invite, activate and reset password | Ahmed's transactional `@Idempotent()` implementation and `Outbox.add` invitation contract, including the one-time token purpose, expiry, resend, credential transition, forced setup and delivery semantics. Existing `owner_invitations` only implements Platform Owner onboarding. Reuse `Plan_Limits.assert` in the create transaction once seat accounting for person-only and linked Workers is settled. |
+| Create, invite, activate and reset password | Ahmed's transactional `@Idempotent()` implementation and `Outbox.add` invitation contract, including the one-time token purpose, expiry, resend, credential transition, forced setup and delivery semantics. Existing `owner_invitations` only implements Platform Owner onboarding. Reuse `Plan_Limits.assert` in the create transaction once seat accounting for person-only and linked Workers is settled. Also approve which existing accounts to link or backfill into profiles. The directory reads profiles only. |
 | Edit protected profile fields and disclose national ID/pay | Ahmed's tenant-key and `Crypto_Service` interfaces, stable account-to-person linkage, and approved visibility for national ID, photo, pay and contacts. Assignment §3 and Technical Spec §7.2 disagree on national ID visibility. Agree audit field rules before logging any protected before/after values. |
 | Schedule and assign branches or transfer history | Attendance owner and Ahmed confirm weekday numbering, overnight shifts, effective day and tenant time zone, primary and extra branches, and how next check-in applies a transfer. Existing Access assignment changes current account scope immediately. The Worker schedule table already prevents overlapping same-day periods. |
 | Worker document upload and download | Approve the storage adapter's tenant namespace, encryption and keys, content/hash verification, expiry and signed-link authority. The metadata migration adds format and ownership constraints while runtime roles retain no access. |
@@ -28,3 +28,12 @@ Local development uses disposable synthetic fixtures. Production infrastructure 
 | Deactivate and release seats | Orders owner supplies a transactional query and reassignment operation for all open items, with a stable item ID, reassignment eligibility and concurrency guarantees. Ahmed supplies linked account, role and seat transition rules. Omar supplies the versioned delayed face-deletion contract. |
 | Anonymize and hard delete | Approve privacy holds, retention and legal-request authority, object erasure and atomic existence checks for attendance, orders, finance and audit history. No erasure or deletion action runs without these guarantees. |
 | Permanently disable a device binding | Approve whether device re-enrollment is allowed and the durable identity and database authority for device disablement. The existing Worker endpoint implements the Owner story's remote sign-out semantics, including access, refresh and pending MFA invalidation. |
+
+## Settings, Jobs and Notifications
+
+| Owner | Decision or missing contract |
+|---|---|
+| Ahmed and product | Approve the remaining setting keys and validation, receipt and number rendering behavior, retention limits and onboarding defaults. The current Settings API persists only the explicit `arabic_indic_digits` choice. |
+| Ahmed and integration owners | Approve per-type integration schemas and secret envelopes, provider environments, destination validation for health checks, and safe status and redaction rules. The private schema has no runtime access. |
+| Ahmed and operations | Approve pg-boss schema ownership, queue migration actor, dedicated runner and audit reader logins, tenant routing, retry and idempotency semantics, checkpoint storage and private alerts. Keep mutation and enqueue atomic through the approved outbox. |
+| Ahmed, domain and client owners | Publish notification producer event IDs and safe payloads, FCM/APNs configuration, encrypted device-token registration and lifecycle. The inbox reads only metadata for the current account. No runtime role can read payloads or write notification records. |

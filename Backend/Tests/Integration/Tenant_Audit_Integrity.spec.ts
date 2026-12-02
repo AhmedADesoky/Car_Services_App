@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { Client } from 'pg';
 import { runMigrations } from '../../Database/Scripts/Run_Migrations';
-import { verifyTenantAudit } from '../../Database/Scripts/Verify_Tenant_Audit';
+import { verifyScheduledTenantAudit, verifyTenantAudit } from '../../Database/Scripts/Verify_Tenant_Audit';
 import { createDisposableScenario } from '../../Database/Testing/Disposable_Db';
 
 const tenants = ['AUDITA', 'AUDITB'].map((code) => ({
@@ -218,6 +218,14 @@ describe('private tenant audit chain on disposable PostgreSQL', () => {
     });
   });
 
+  it('requires a trusted same-Station checkpoint before returning a verified scheduled result', async () => {
+    const { head } = await verifyTenantAudit(admin, primary.id);
+    await expect(verifyScheduledTenantAudit(admin, primary.id, head!)).resolves.toEqual({ checked: '3', head });
+    await expect(verifyScheduledTenantAudit(admin, primary.id)).rejects.toThrow('AUDIT_CHECKPOINT_REQUIRED');
+    await expect(verifyScheduledTenantAudit(admin, secondary.id, head!)).rejects.toThrow('AUDIT_CHECKPOINT_MISMATCH');
+    await expect(verifyScheduledTenantAudit(runtime, primary.id, head!)).rejects.toThrow('AUDIT_CHECK_UNAVAILABLE');
+  });
+
   it('refuses unauthorized credentials, unknown tenants and invalid checkpoint input', async () => {
     await expect(verifyTenantAudit(runtime, primary.id)).rejects.toHaveProperty('code', '42501');
     await expect(verifyTenantAudit(admin, randomUUID())).rejects.toThrow('Audit tenant was not found');
@@ -242,6 +250,7 @@ describe('private tenant audit chain on disposable PostgreSQL', () => {
         JSON.stringify({ modified: true }),
       ]);
       await expect(verifyTenantAudit(admin, secondary.id)).resolves.toMatchObject({ brokenAt: '1' });
+      await expect(verifyScheduledTenantAudit(admin, secondary.id, checkpoint)).rejects.toThrow('AUDIT_CHAIN_INVALID');
 
       await admin.query('UPDATE app.tenant_audit_logs SET seq = 3 WHERE tenant_id = $1', [secondary.id]);
       await expect(verifyTenantAudit(admin, secondary.id, checkpoint)).resolves.toMatchObject({

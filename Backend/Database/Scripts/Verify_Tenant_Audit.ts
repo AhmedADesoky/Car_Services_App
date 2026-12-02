@@ -74,3 +74,18 @@ export async function verifyTenantAudit(
     throw error;
   }
 }
+
+/** One scheduled check. The caller provides an authorized connection and an independently held checkpoint. */
+export async function verifyScheduledTenantAudit(
+  client: Pick<Client, 'query' | 'getTransactionStatus'>,
+  tenantId: string,
+  checkpoint?: Audit_Checkpoint,
+) {
+  if (!checkpoint) throw new Error('AUDIT_CHECKPOINT_REQUIRED');
+  const report = await verifyTenantAudit(client, tenantId, checkpoint).catch(() => {
+    throw new Error('AUDIT_CHECK_UNAVAILABLE');
+  });
+  if (report.brokenAt !== null) throw new Error('AUDIT_CHAIN_INVALID');
+  if (report.checkpointMatches !== true || !report.head) throw new Error('AUDIT_CHECKPOINT_MISMATCH');
+  return { checked: report.checked, head: report.head };
+}

@@ -36,6 +36,7 @@ const forwardFiles = [
   '202612021400_Workers_Document_Metadata.sql',
   '202612021500_Workers_Job_Title.sql',
   '202612021600_Settings_Digit_Preference.sql',
+  '202612021700_Notifications_Inbox.sql',
 ];
 const allFiles = [...ORIGINAL_MIGRATION_FILES, ...upstreamFiles, ...forwardFiles];
 

@@ -68,3 +68,21 @@ The first full snapshot omitted two tracked Kotlin files needed by the Backend A
 - `GET /v1/settings` returns the configured Station digit preference. Unset produces `{}`. `PATCH /v1/settings` accepts only the Boolean `arabic_indic_digits` key. Tenant-wide `settings.manage` is checked again in the write transaction. Changed values append a typed audit event, and repeated values are a no-op.
 - The [Settings migration](../../Backend/Database/Migrations/202612021600_Settings_Digit_Preference.sql) also creates a private `integrations` table with forced tenant RLS. Production providers and writes remain gated on tenant encryption, validated provider contracts, and authorized health checks. Runtime roles cannot read its metadata or ciphertext.
 - In the disposable PostgreSQL 16.16 fixture on Node 22.23.5, the focused suite passed 20/20 across three suites. The full regression passed 238/238 across 28 suites, with no skips and strict ACL/RLS passed. Selected-module line coverage was 90.88%, with 100% Settings line coverage. Typecheck, lint, formatting, build and `git diff --check` exited 0.
+
+## Audit job handler and notification inbox
+
+- `GET /v1/notifications` returns only the authenticated recipient's notification IDs, types and timestamps. The query combines tenant RLS with an explicit account predicate. A cursor must belong to the same account. The Station database role can select only metadata columns within its tenant. Runtime roles cannot select payloads, insert notifications, set read state or delete rows.
+- `verifyScheduledTenantAudit` reuses the single-tenant read-only audit verifier and requires an externally trusted checkpoint. It rejects missing or mismatched checkpoints, a broken chain and unreadable data, returning a new head only after successful verification. Queue scheduling, checkpoint custody and alerts still need approved operating contracts.
+- Outbox writers, provider delivery and push token storage remain pending. The inbox uses synthetic fixture events for tests. No provider credentials or requests were used.
+
+Node 22.23.5 and native PostgreSQL 16.16 verified all 241 tests across 29 suites in two sequential disposable fixtures with zero skipped. The application batch passed 171 tests across 23 suites and reached 90.99% selected-module line coverage. Notifications reached 100% line coverage. The database batch passed 70 tests across six suites. Strict ACL/RLS passed in each fixture. Both commands exited 0. The union of passing suite paths matched the complete test inventory with no overlap. Typecheck, lint, formatting, build and `git diff --check` also exited 0.
+
+Single-fixture attempts exited 1 when the filesystem ran out of space. The first recorded 201 passing tests and 40 failed tests with PostgreSQL SQLSTATE `53100`. The second recorded 228 passing and 13 failed tests and passed strict ACL/RLS. The successful validation used a temporary PostgreSQL startup wrapper limited to disposable data directories with `max_wal_size=128MB`, `min_wal_size=32MB` and `checkpoint_timeout=30s`. The repository fixture and its durability settings were preserved. [PostgreSQL 16 checkpoint configuration](https://www.postgresql.org/docs/16/runtime-config-wal.html#RUNTIME-CONFIG-WAL-CHECKPOINTS)
+
+With the native disposable fixture environment configured, reproduce the case split from `Backend/` as follows.
+
+```sh
+db_suites='Db_Tooling|Baseline_Migrations|Runtime_Acl|Worker_Schedule_Schema|Platform_Provisioning|Disposable_Seed_Guard'
+npm run test:phase1a -- --coverage --testPathIgnorePatterns "$db_suites"
+npm run test:phase1a -- "$db_suites"
+```

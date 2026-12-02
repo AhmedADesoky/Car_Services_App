@@ -6,6 +6,7 @@ import { Branches_Module } from './Modules/Branches/Branches_Module';
 import { Catalog_Module } from './Modules/Catalog/Catalog_Module';
 import { Devices_Module } from './Modules/Devices/Devices_Module';
 import { Health_Module } from './Modules/Health/Health_Module';
+import { Notifications_Module } from './Modules/Notifications/Notifications_Module';
 import { Plans_Module } from './Modules/Plans/Plans_Module';
 import { Assistant_Controller } from './Modules/Public/Assistant_Controller';
 import { Public_Controller } from './Modules/Public/Public_Controller';
@@ -28,6 +29,7 @@ import { Workers_Module } from './Modules/Workers/Workers_Module';
     Catalog_Module,
     Workers_Module,
     Settings_Module,
+    Notifications_Module,
   ],
   controllers: [Public_Controller, Assistant_Controller],
 })
