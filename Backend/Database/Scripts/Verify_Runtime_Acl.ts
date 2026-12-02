@@ -109,7 +109,7 @@ const ROUTINES: Record<string, Routine_Rule> = {
     'plpgsql',
     'v',
     'void',
-    '5143337a6b9207d44f4b2dc22fad684aa109a6658bd46954eb8e9f2581f259e4',
+    'bd11ea402a5008df6c4a3a948dd36d931fd561d0397ab28cf767eb27362bf55f',
     true,
   ],
   'tenant_audit_hash(tenant uuid, event_seq bigint, actor uuid, event_action text, entity_type text, entity_id text, event_details jsonb, event_at timestamp with time zone, previous_hash text)':
@@ -162,6 +162,14 @@ const ROUTINES: Record<string, Routine_Rule> = {
     '2ff52e000ff2c9ab09fc377ae266ee57708c7d2d5e48ca8b403e2f05e8154ae0',
     true,
   ],
+  'provision_default_ledger_accounts()': [
+    true,
+    'plpgsql',
+    'v',
+    'trigger',
+    'aaafb5ceb23428bc007ae0bbcfd0369f05a524eb810c76bb0e31eeae1ddf73dd',
+    true,
+  ],
 };
 
 const INTEGRITY_TRIGGERS = [
@@ -177,6 +185,8 @@ const INTEGRITY_TRIGGERS = [
   ['journal_lines', 'journal_line_require_balance', 'require_journal_balance', 29, true],
   ['journal_entries', 'journal_entries_reject_truncate', 'reject_journal_truncate', 34, false],
   ['journal_lines', 'journal_lines_reject_truncate', 'reject_journal_truncate', 34, false],
+  ['tenants', 'trg_tenants_updated', 'touch_updated_at', 19, false],
+  ['tenants', 'provision_default_ledger_accounts', 'provision_default_ledger_accounts', 5, false],
 ] as const;
 
 const REQUIRED_GRANTS = new Set(
@@ -521,7 +531,9 @@ async function inspectRoutines(client: Pick<Client, 'query'>): Promise<string[]>
     const [definer, language, volatility, result, expectedBody, migrationOwned] = expected;
     const actualBody = createHash('sha256').update(routine.body).digest('hex');
     const settings = ['search_path=pg_catalog, pg_temp'];
-    if (routine.signature === AUDIT_APPEND) settings.push('row_security=on');
+    if (routine.signature === AUDIT_APPEND || routine.signature === 'provision_default_ledger_accounts()') {
+      settings.push('row_security=on');
+    }
 
     if (
       routine.definer !== definer ||
@@ -597,7 +609,7 @@ async function inspectIntegrityTriggers(client: Pick<Client, 'query'>): Promise<
     )
       ? []
       : [
-          `${relation.startsWith('journal_') ? 'Journal' : 'Audit'} integrity trigger missing or changed: app.${relation}.${name}`,
+          `${relation === 'tenants' ? 'Provisioning' : relation.startsWith('journal_') ? 'Journal' : 'Audit'} integrity trigger missing or changed: app.${relation}.${name}`,
         ],
   );
 

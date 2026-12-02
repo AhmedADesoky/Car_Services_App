@@ -328,6 +328,50 @@ describe('Station branch discovery', () => {
     }
   });
 
+  it('updates branch details, audits without personal values, and rejects an outdated version', async () => {
+    const id = ownBranches[0];
+    const api = request(app.getHttpServer());
+    const authorization = `Bearer ${ownerToken}`;
+    const patch = (branch: string, etag: string, body: object) =>
+      api.patch(`/v1/branches/${branch}`).set('Authorization', authorization).set('If-Match', etag).send(body);
+    const details = {
+      name: 'Updated branch',
+      address: 'Fixture garage',
+      phone: '+201000000000',
+      openingHours: { monday: [{ opensAt: '08:00', closesAt: '16:00' }] },
+      receiptPrefix: 'FIX-01',
+    };
+    const saved = await patch(id, '"3"', details).expect(200);
+    assertApiResponse('patch', '/branches/{id}', saved);
+    expect(saved.headers.etag).toBe('"4"');
+    expect(saved.body).toEqual({ id, version: 4, ...details });
+    const listed = await list(ownerToken).expect(200);
+    assertApiResponse('get', '/branches', listed);
+    expect(listed.body.items.find((branch: { id: string }) => branch.id === id)).toMatchObject(details);
+    expect((await branchAudit(id)).at(-1)).toEqual({
+      action: 'branch.details_update',
+      target_type: 'branch',
+      target_id: id,
+      details: {},
+    });
+
+    await patch(id, '"3"', { name: 'Stale edit' }).expect(412);
+    await patch(foreignBranch, '"1"', details).expect(404);
+    await patch(id, '"4"', { tenantId: tenant }).expect(400);
+    await patch(id, '"4"', { isActive: false }).expect(400);
+    await patch(id, '"4"', {
+      openingHours: {
+        monday: [
+          { opensAt: '08:00', closesAt: '16:00' },
+          { opensAt: '15:00', closesAt: '17:00' },
+        ],
+      },
+    }).expect(400);
+    const cleared = await patch(id, '"4"', { address: null, openingHours: null }).expect(200);
+    assertApiResponse('patch', '/branches/{id}', cleared);
+    expect(cleared.body).toMatchObject({ version: 5, address: null, openingHours: null, phone: details.phone });
+  });
+
   it('rechecks authorization after waiting for an in-flight permission change', async () => {
     const id = ownBranches[1];
     await admin.query('BEGIN');

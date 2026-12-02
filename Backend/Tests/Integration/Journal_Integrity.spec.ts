@@ -91,8 +91,6 @@ describe('deferred journal integrity on disposable PostgreSQL', () => {
   async function seedStation(code: string): Promise<TestStation> {
     const user = randomUUID();
     const branch = randomUUID();
-    const cash = randomUUID();
-    const revenue = randomUUID();
     const {
       rows: [row],
     } = await bootstrap.query<{ id: string }>(
@@ -112,13 +110,13 @@ describe('deferred journal integrity on disposable PostgreSQL', () => {
       branch,
       tenant,
     ]);
-    await bootstrap.query(
-      `
-      INSERT INTO app.ledger_accounts (id, tenant_id, code, name, type)
-      VALUES ($1, $3, '1000', 'Cash', 'asset'), ($2, $3, '4000', 'Service revenue', 'revenue')`,
-      [cash, revenue, tenant],
+    const {
+      rows: [cash, revenue],
+    } = await bootstrap.query<{ id: string }>(
+      "SELECT id FROM app.ledger_accounts WHERE tenant_id = $1 AND code IN ('1000', '4000') ORDER BY code",
+      [tenant],
     );
-    return { tenant, user, branch, cash, revenue };
+    return { tenant, user, branch, cash: cash.id, revenue: revenue.id };
   }
 
   function post(owner: TestStation, source?: string, entryNo?: string): Promise<string> {

@@ -153,6 +153,22 @@ describe('Platform onboarding in the disposable database', () => {
     const created = await P().post('/platform/v1/stations').set(auth(adminToken)).send(input).expect(201);
     const stationId = created.body.stationId as string;
     expect(created.body.stationCode).toBe(stationCode);
+    const ledgerInspector = await connectDisposable('migration');
+    await ledgerInspector.query('BEGIN');
+    try {
+      await ledgerInspector.query("SELECT set_config('app.tenant_id', $1, true)", [stationId]);
+      const { rows: accounts } = await ledgerInspector.query<{ code: string }>(
+        'SELECT code FROM app.ledger_accounts WHERE tenant_id = $1 ORDER BY code',
+        [stationId],
+      );
+      expect(accounts.map(({ code }) => code)).toEqual(['1000', '1010', '2100', '4000', '4900']);
+    } finally {
+      await ledgerInspector.query('ROLLBACK').finally(() => ledgerInspector.end());
+    }
+    await expect(platformClient!.query('SELECT 1 FROM app.ledger_accounts WHERE false')).rejects.toHaveProperty(
+      'code',
+      '42501',
+    );
 
     const deliveries = jest.mocked(sendMessage).mock.calls;
     expect(deliveries.length).toBe(1);

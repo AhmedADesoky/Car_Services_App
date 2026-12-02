@@ -4,7 +4,12 @@ type Grant_Rule = readonly [kind: 'relation' | 'routine' | 'schema', name: strin
 export const RUNTIME_GRANTS = {
   app_rw: [
     ['relation', 'branches', 'SELECT'],
-    ['relation', 'branches', 'UPDATE', 'geo_center_lat geo_center_lng geofence_polygon geofence_radius_m version'],
+    [
+      'relation',
+      'branches',
+      'UPDATE',
+      'address geo_center_lat geo_center_lng geofence_polygon geofence_radius_m name opening_hours phone receipt_prefix version',
+    ],
     ['relation', 'devices', 'INSERT', 'app_version model os_version platform tenant_id'],
     ['relation', 'devices', 'SELECT', 'app_version bound_at id model platform revoked_at tenant_id user_id'],
     ['relation', 'devices', 'UPDATE', 'user_id'],
