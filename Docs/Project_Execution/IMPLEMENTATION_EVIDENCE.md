@@ -104,3 +104,9 @@ The audit batch and Access HTTP focused run passed 11/11 tests across two suites
 Strict verification checks the exclusion constraint's active GiST index, exact operator classes and half-open date and time ranges. It also checks the tenant foreign key and the validated composite profile and creator foreign keys. Disposable tests drop the exclusion, Worker link or creator link in a rolled-back transaction and require a drift finding. Schedule writes and Attendance semantics still require the agreed contract.
 
 The focused run covered four suites for Worker schedules, runtime ACL, Access and onboarding. All 40/40 tests passed with zero skipped on Node 22.23.5 and disposable PostgreSQL 16.16. Strict ACL/RLS, lint, formatting, typecheck and build exited 0.
+
+## Live Access and public request contracts
+
+OpenAPI now describes five existing Station Access operations for permissions and roles and the existing `POST /v1/public/station-requests` intake. The tests validate real responses for role and permission reads, scope/tenant denial, conflicts, and role deletion with an empty 204 response. The public endpoint's acknowledgement contains only `received`, including the suppressed form submission. These are contract and test changes. Runtime controllers are unchanged.
+
+The integrated Access, onboarding, Worker schedule and runtime ACL run passed 40/40 tests. Strict ACL/RLS and all four Backend quality checks passed. [Shared OpenAPI](../../Api_Contract/Open_Api.yaml)

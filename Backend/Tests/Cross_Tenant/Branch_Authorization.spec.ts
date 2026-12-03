@@ -15,6 +15,7 @@ describe('Station branch authorization', () => {
   let tenant: string;
   let foreignBranch: string;
   let foreignUser: string;
+  let foreignRole: string;
   let branchA: string;
   let branchB: string;
   const runId = randomBytes(5).toString('hex');
@@ -81,6 +82,14 @@ describe('Station branch authorization', () => {
     branchB = await createBranch(tenant, 'B');
     foreignBranch = await createBranch(otherTenant, 'foreign');
     foreignUser = (await admin.query<{ id: string }>('SELECT id FROM app.users WHERE tenant_id = $1 LIMIT 1', [otherTenant])).rows[0].id;
+
+    const {
+      rows: [foreignOwnerRole],
+    } = await admin.query<{ id: string }>(
+      "SELECT id FROM app.roles WHERE tenant_id = $1 AND is_system AND name = 'owner'",
+      [otherTenant],
+    );
+    foreignRole = foreignOwnerRole.id;
     hash = await argon2.hash(password);
   });
 
@@ -108,10 +117,12 @@ describe('Station branch authorization', () => {
     const otherAccess = await login(other.username);
 
     for (const target of [other.id, multiple.id, unassigned.id, foreignUser]) {
-      await signOut(token, target).expect(404);
+      const missing = await signOut(token, target).expect(404);
+      assertApiResponse('post', '/users/{userId}/sign-out', missing);
     }
     await api().get('/v1/auth/me').set('Authorization', bearer(otherAccess)).expect(200);
-    await signOut(token, same.id).expect(200);
+    const signedOut = await signOut(token, same.id).expect(200);
+    assertApiResponse('post', '/users/{userId}/sign-out', signedOut);
     await api().get('/v1/auth/me').set('Authorization', bearer(sameAccess)).expect(401);
     expect(await auditEntries(manager.id)).toEqual([
       { action: 'access.user.sign_out', target_type: 'user', target_id: same.id },
@@ -125,10 +136,12 @@ describe('Station branch authorization', () => {
     const workerAccess = await login(worker.username);
     const assign = (branchId: string) => api().put(`/v1/users/${worker.id}/branches`)
       .set('Authorization', bearer(ownerAccess)).send({ branchIds: [branchId] });
-    await assign(foreignBranch).expect(404);
+    const missing = await assign(foreignBranch).expect(404);
+    assertApiResponse('put', '/users/{userId}/branches', missing);
     await assign(branchA).expect(200);
     await api().get('/v1/auth/me').set('Authorization', bearer(workerAccess)).expect(200);
-    await assign(branchB).expect(200);
+    const updated = await assign(branchB).expect(200);
+    assertApiResponse('put', '/users/{userId}/branches', updated);
     await api().get('/v1/auth/me').set('Authorization', bearer(workerAccess)).expect(401);
     expect(await auditEntries(owner.id)).toEqual([
       { action: 'access.user.branches_replace', target_type: 'user', target_id: worker.id },
@@ -160,22 +173,74 @@ describe('Station branch authorization', () => {
     }).expect(201);
     assertApiResponse('post', '/roles', role);
     expect(role.body.permissionGrants).toEqual([{ code: 'orders.view', scope: 'branch' }]);
-    await api().put(`/v1/users/${worker.id}/roles`).set('Authorization', bearer(ownerAccess))
-      .send({ roleIds: [role.body.id] }).expect(200);
+
+    const roles = await api().get('/v1/roles').set('Authorization', bearer(ownerAccess)).expect(200);
+    assertApiResponse('get', '/roles', roles);
+    expect(roles.body).toContainEqual(role.body);
+    expect(roles.body.map(({ id }: { id: string }) => id)).not.toContain(foreignRole);
+
+    const assigned = await api()
+      .put(`/v1/users/${worker.id}/roles`)
+      .set('Authorization', bearer(ownerAccess))
+      .send({ roleIds: [role.body.id, role.body.id] })
+      .expect(200);
+    assertApiResponse('put', '/users/{userId}/roles', assigned);
+    expect(assigned.body).toEqual({ userId: worker.id, roles: [role.body.name] });
     await api().get('/v1/auth/me').set('Authorization', bearer(workerAccess)).expect(401);
     const replacement = await login(worker.username);
-    await api().get('/v1/roles').set('Authorization', bearer(replacement)).expect(403);
-    await api()
+    const forbidden = await api().get('/v1/roles').set('Authorization', bearer(replacement)).expect(403);
+    assertApiResponse('get', '/roles', forbidden);
+
+    const inUse = await api().delete(`/v1/roles/${role.body.id}`).set('Authorization', bearer(ownerAccess)).expect(409);
+    assertApiResponse('delete', '/roles/{id}', inUse);
+    expect(inUse.body.code).toBe('ROLE_IN_USE');
+
+    const changed = await api()
       .put(`/v1/roles/${role.body.id}/permissions`)
       .set('Authorization', bearer(ownerAccess))
       .send({ permissions: [{ code: 'orders.view', scope: 'own' }] })
       .expect(200);
+    assertApiResponse('put', '/roles/{id}/permissions', changed);
+    expect(changed.body.permissionGrants).toEqual([{ code: 'orders.view', scope: 'own' }]);
     await api().get('/v1/auth/me').set('Authorization', bearer(replacement)).expect(401);
     expect(await auditEntries(owner.id)).toEqual([
       { action: 'access.role.create', target_type: 'role', target_id: role.body.id },
       { action: 'access.user.roles_replace', target_type: 'user', target_id: worker.id },
       { action: 'access.role.permissions_replace', target_type: 'role', target_id: role.body.id },
     ]);
+  });
+
+  it('enforces the catalogue and cross-tenant role contracts on the Station API', async () => {
+    const owner = await createUser('catalogue', 'owner');
+    const worker = await createUser('catalogue-denied', 'worker');
+    const ownerHeader = bearer(await login(owner.username));
+    const workerHeader = bearer(await login(worker.username));
+
+    const anonymous = await api().get('/v1/permissions').expect(401);
+    assertApiResponse('get', '/permissions', anonymous);
+    const forbidden = await api().get('/v1/permissions').set('Authorization', workerHeader).expect(403);
+    assertApiResponse('get', '/permissions', forbidden);
+    const catalogue = await api().get('/v1/permissions').set('Authorization', ownerHeader).expect(200);
+    assertApiResponse('get', '/permissions', catalogue);
+    expect(catalogue.body).toContainEqual({ code: 'roles.manage', description: 'Manage roles' });
+
+    const missing = await api()
+      .put(`/v1/roles/${foreignRole}/permissions`)
+      .set('Authorization', ownerHeader)
+      .send({ permissions: ['orders.view'] })
+      .expect(404);
+    assertApiResponse('put', '/roles/{id}/permissions', missing);
+    const missingDelete = await api().delete(`/v1/roles/${foreignRole}`).set('Authorization', ownerHeader).expect(404);
+    assertApiResponse('delete', '/roles/{id}', missingDelete);
+
+    const deniedAssignment = await api()
+      .put(`/v1/users/${worker.id}/roles`)
+      .set('Authorization', ownerHeader)
+      .send({ roleIds: [foreignRole] })
+      .expect(422);
+    assertApiResponse('put', '/users/{userId}/roles', deniedAssignment);
+    expect(deniedAssignment.body.code).toBe('ROLE_UNKNOWN');
+    expect(await auditEntries(owner.id)).toEqual([]);
   });
 
   it('rejects custom roles for an excluded or invalid plan without writing roles or audit events', async () => {
@@ -221,7 +286,8 @@ describe('Station branch authorization', () => {
       throw new Error('Synthetic failure after the audit append');
     });
     try {
-      await createRole(token, name).expect(500);
+      const failed = await createRole(token, name).expect(500);
+      assertApiResponse('post', '/roles', failed);
       expect(injectedFailure).toHaveBeenCalledTimes(1);
       expect(
         (await admin.query('SELECT id FROM app.roles WHERE tenant_id = $1 AND name = $2', [tenant, name])).rowCount,
@@ -231,7 +297,8 @@ describe('Station branch authorization', () => {
       injectedFailure.mockRestore();
     }
     const role = await createRole(token, name).expect(201);
-    await api().delete(`/v1/roles/${role.body.id}`).set('Authorization', bearer(token)).expect(204);
+    const removed = await api().delete(`/v1/roles/${role.body.id}`).set('Authorization', bearer(token)).expect(204);
+    expect(removed.text).toBe('');
     expect(await auditEntries(owner.id)).toEqual([
       { action: 'access.role.create', target_type: 'role', target_id: role.body.id },
       { action: 'access.role.delete', target_type: 'role', target_id: role.body.id },

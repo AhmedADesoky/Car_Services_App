@@ -137,8 +137,12 @@ describe('Platform onboarding in the disposable database', () => {
       branchesCount: 2, workersCount: 12, locale: 'en',
     };
     const automatedName = `Automated fixture ${run}`;
-    await S().post('/v1/public/station-requests').send({ ...details, businessName: automatedName, website: 'filled' }).expect(202);
-    await S().post('/v1/public/station-requests').send(details).expect(202);
+    const dropped = await S()
+      .post('/v1/public/station-requests')
+      .send({ ...details, businessName: automatedName, website: 'filled' })
+      .expect(202);
+    const submitted = await S().post('/v1/public/station-requests').send(details).expect(202);
+    for (const response of [dropped, submitted]) assertApiResponse('post', '/public/station-requests', response);
     const list = await P().get('/platform/v1/station-requests?status=new').set(auth(adminToken)).expect(200);
     const pending = (list.body as { id: string; business_name: string }[]).find((row) => row.business_name === stationName);
     expect(Boolean(pending)).toBe(true);

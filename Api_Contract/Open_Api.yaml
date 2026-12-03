@@ -32,6 +32,49 @@ paths:
               schema: { $ref: "#/components/schemas/Health" }
         "429": { $ref: "#/components/responses/Problem" }
         "503": { $ref: "#/components/responses/Problem" }
+  /public/station-requests:
+    post:
+      summary: Request a Station for company review
+      description: Acknowledges the form without returning a request ID or contact details.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [planCode, businessName, contactName, contactPhone, branchesCount, workersCount]
+              properties:
+                planCode: { type: string, enum: [basic, pro, enterprise] }
+                businessName: { type: string, minLength: 2, maxLength: 120 }
+                businessNameAr: { type: string, maxLength: 120 }
+                contactName: { type: string, minLength: 2, maxLength: 120 }
+                contactPhone: { type: string, pattern: '^\+?[0-9 ]{8,20}$' }
+                contactEmail:
+                  oneOf:
+                    - { type: string, format: email, minLength: 1, maxLength: 200 }
+                    - { const: '' }
+                city: { type: string, maxLength: 80 }
+                branchesCount: { type: integer, minimum: 1, maximum: 500 }
+                workersCount: { type: integer, minimum: 1, maximum: 5000 }
+                message: { type: string, maxLength: 1000 }
+                locale: { type: string, enum: [ar, en], default: en }
+                website: { type: string, maxLength: 1000, description: Suppressed form field. Leave empty. }
+      responses:
+        "202":
+          description: Form received.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [received]
+                properties:
+                  received: { const: true }
+        "400": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
   /public/invitations/{token}:
     get:
       summary: Inspect a Station owner invitation before activation
@@ -327,7 +370,46 @@ paths:
         "404": { $ref: "#/components/responses/Problem" }
         "429": { $ref: "#/components/responses/Problem" }
         "503": { $ref: "#/components/responses/Problem" }
+  /permissions:
+    get:
+      summary: List the Station permission catalogue
+      description: Requires tenant-wide roles.manage. Entries are ordered by permission code.
+      security: [{ Bearer: [] }]
+      responses:
+        "200":
+          description: Permission codes and descriptions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: false
+                  required: [code, description]
+                  properties:
+                    code: { $ref: '#/components/schemas/Station_Permission_Code' }
+                    description: { type: string }
+        "401": { $ref: '#/components/responses/Problem' }
+        "403": { $ref: '#/components/responses/Problem' }
+        "429": { $ref: '#/components/responses/Problem' }
+        "503": { $ref: '#/components/responses/Problem' }
   /roles:
+    get:
+      summary: List the Station's roles and their permission scopes
+      description: Requires tenant-wide roles.manage. Built-in roles come first, with each group ordered by name.
+      security: [{ Bearer: [] }]
+      responses:
+        "200":
+          description: The authenticated Station's roles
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Station_Role' }
+        "401": { $ref: '#/components/responses/Problem' }
+        "403": { $ref: '#/components/responses/Problem' }
+        "429": { $ref: '#/components/responses/Problem' }
+        "503": { $ref: '#/components/responses/Problem' }
     post:
       summary: Create a Station custom role
       description: Requires tenant-wide roles.manage and a plan that includes custom roles. Each permission also requires tenant-wide authority to delegate it.
@@ -343,31 +425,18 @@ paths:
               properties:
                 name: { type: string, minLength: 2, maxLength: 40 }
                 description: { type: string, maxLength: 200 }
-                permissions:
-                  type: array
-                  minItems: 1
-                  maxItems: 100
-                  description: Each permission code may appear once. A plain code uses tenant-wide scope.
-                  items:
-                    oneOf:
-                      - { $ref: '#/components/schemas/Station_Permission_Code' }
-                      - { $ref: '#/components/schemas/Station_Permission_Grant' }
+                permissions: { $ref: '#/components/schemas/Station_Delegated_Permissions' }
       responses:
         "201":
           description: Custom role created
           content:
             application/json:
               schema:
-                type: object
-                required: [id, name, description, permissions, permissionGrants, users, isSystem]
-                properties:
-                  id: { type: string, format: uuid }
-                  name: { type: string }
-                  description: { type: [string, 'null'] }
-                  permissions: { type: array, items: { $ref: '#/components/schemas/Station_Permission_Code' } }
-                  permissionGrants: { type: array, items: { $ref: '#/components/schemas/Station_Permission_Grant' } }
-                  users: { type: integer, minimum: 0 }
-                  isSystem: { const: false }
+                allOf:
+                  - { $ref: '#/components/schemas/Station_Role' }
+                  - type: object
+                    properties:
+                      isSystem: { const: false }
         "400": { $ref: "#/components/responses/Problem" }
         "401": { $ref: "#/components/responses/Problem" }
         "402":
@@ -379,11 +448,62 @@ paths:
         "409": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
         "429": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/Problem" }
         "503":
           description: PLAN_LIMIT_UNAVAILABLE for missing or invalid plan settings, or DATABASE_UNAVAILABLE when the database is unavailable or Station access changes are busy
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
+  /roles/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    delete:
+      summary: Delete an unused Station custom role
+      description: Requires tenant-wide roles.manage and authority to delegate every permission in the role. Built-in roles cannot be deleted.
+      security: [{ Bearer: [] }]
+      responses:
+        "204": { description: Role deleted with an empty response body }
+        "400": { $ref: '#/components/responses/Problem' }
+        "401": { $ref: '#/components/responses/Problem' }
+        "403": { $ref: '#/components/responses/Problem' }
+        "404": { $ref: '#/components/responses/Problem' }
+        "409":
+          description: ROLE_IN_USE when accounts are still assigned to this role
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        "429": { $ref: '#/components/responses/Problem' }
+        "503": { $ref: '#/components/responses/Problem' }
+  /roles/{id}/permissions:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      summary: Replace a Station custom role's permission grants
+      description: Requires tenant-wide roles.manage and authority to delegate every existing and replacement permission. Built-in roles are immutable. A successful replacement ends members' existing sessions.
+      security: [{ Bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [permissions]
+              properties:
+                permissions: { $ref: '#/components/schemas/Station_Delegated_Permissions' }
+      responses:
+        "200":
+          description: Updated custom role with its complete permission grants
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Station_Role' }
+        "400": { $ref: '#/components/responses/Problem' }
+        "401": { $ref: '#/components/responses/Problem' }
+        "403": { $ref: '#/components/responses/Problem' }
+        "404": { $ref: '#/components/responses/Problem' }
+        "422": { $ref: '#/components/responses/Problem' }
+        "429": { $ref: '#/components/responses/Problem' }
+        "503": { $ref: '#/components/responses/Problem' }
   /workers:
     get:
       summary: List workers in the Station directory
@@ -843,6 +963,56 @@ paths:
         "429": { $ref: "#/components/responses/Problem" }
         "500": { $ref: "#/components/responses/Problem" }
         "503": { $ref: "#/components/responses/Problem" }
+  /users/{userId}/roles:
+    put:
+      summary: Replace a Station user's roles
+      description: Requires tenant-wide roles.manage and authority to delegate existing and replacement grants. Only a Station Owner may alter an Owner assignment. A successful replacement ends the target user's existing sessions.
+      security: [{ Bearer: [] }]
+      parameters:
+        - { name: userId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [roleIds]
+              properties:
+                roleIds:
+                  type: array
+                  minItems: 1
+                  maxItems: 5
+                  description: Duplicate IDs are collapsed.
+                  items: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Target user ID and assigned role names in sorted order
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [userId, roles]
+                properties:
+                  userId: { type: string, format: uuid }
+                  roles: { type: array, minItems: 1, maxItems: 5, items: { type: string } }
+        "400": { $ref: '#/components/responses/Problem' }
+        "401": { $ref: '#/components/responses/Problem' }
+        "403": { $ref: '#/components/responses/Problem' }
+        "404": { $ref: '#/components/responses/Problem' }
+        "409":
+          description: LAST_OWNER if the Station would lose its last active Owner
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        "422":
+          description: ROLE_UNKNOWN if a requested role is unavailable to the Station, or PERMISSION_UNKNOWN for unknown grants
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        "429": { $ref: '#/components/responses/Problem' }
+        "503": { $ref: '#/components/responses/Problem' }
   /users/{userId}/branches:
     put:
       summary: Replace a Station user's active branch assignments
@@ -1019,6 +1189,27 @@ components:
       properties:
         code: { $ref: '#/components/schemas/Station_Permission_Code' }
         scope: { type: string, enum: [all, branch, own] }
+    Station_Delegated_Permissions:
+      type: array
+      minItems: 1
+      maxItems: 100
+      description: Each permission code may appear once. A plain code uses tenant-wide scope.
+      items:
+        oneOf:
+          - { $ref: '#/components/schemas/Station_Permission_Code' }
+          - { $ref: '#/components/schemas/Station_Permission_Grant' }
+    Station_Role:
+      type: object
+      additionalProperties: false
+      required: [id, name, description, permissions, permissionGrants, users, isSystem]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        description: { type: [string, 'null'] }
+        permissions: { type: array, items: { $ref: '#/components/schemas/Station_Permission_Code' } }
+        permissionGrants: { type: array, items: { $ref: '#/components/schemas/Station_Permission_Grant' } }
+        users: { type: integer, minimum: 0 }
+        isSystem: { type: boolean }
     Health:
       type: object
       required: [status, db, time]
