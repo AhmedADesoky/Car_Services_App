@@ -92,3 +92,9 @@ npm run test:phase1a -- "$db_suites"
 `GET/PATCH /v1/settings` now supports the explicit `worker_discount_allowed` Boolean from the assignment. PATCH can save it and `arabic_indic_digits` in one transaction, with one audit event for each changed key. An audit failure rolls back all changed settings and events. The stored flag has no default and awaits the Orders consumer and its discount policy.
 
 The Settings, baseline migration, and runtime ACL suites passed 21/21 tests with no skips on Node 22.23.5 and disposable PostgreSQL 16.16. Strict ACL/RLS, lint, formatting, typecheck, build, and `git diff --check` exited 0.
+
+## Disposable audit batch
+
+The [audit batch rehearsal](../../Backend/Tooling/Audit_Verification/README.md) runs the checkpoint-gated handler over two synthetic Stations using a read-only connection. Its success profile verifies both chains, including an older valid checkpoint. Its negative profile keeps processing and exits 1 for checkpoint mismatches, missing checkpoints, unknown tenants and unavailable connections. It emits fixed result codes and row counts. Both flows leave the audit rows unchanged.
+
+The audit batch and Access HTTP focused run passed 11/11 tests across two suites with zero skipped on Node 22.23.5 and disposable PostgreSQL 16.16. The three audit cases checked the subprocess codes, sanitized output and unchanged rows. Strict ACL/RLS passed, exit 0.

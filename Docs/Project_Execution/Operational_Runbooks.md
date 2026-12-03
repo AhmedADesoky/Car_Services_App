@@ -38,6 +38,8 @@ An operator should expect `brokenAt: null` and, when comparing independently hel
 
 `verifyScheduledTenantAudit` is the one-tenant check for a future scheduler. Supply a dedicated read-only connection and a checkpoint retrieved from the trusted store for that tenant. A verified result includes the scanned count and observed head. Missing checkpoint, mismatched checkpoint, invalid chain and unavailable database each fail the check. Establish and approve the first checkpoint independently. Do not advance a checkpoint after failure. Queue deployment depends on a dedicated authorized PostgreSQL login, approved pg-boss schema ownership and an alert delivery contract.
 
+The local rehearsal checks two disposable stations with separately calculated checkpoints over pinned TLS. A bad checkpoint or unavailable connection fails the operator command and produces fixed diagnostic codes. [Disposable audit batch command](../../Backend/Tooling/Audit_Verification/README.md)
+
 ## PITR and per-tenant restore
 
 1. Record the authorization, source environment, tenant, incident window, intended UTC recovery point and RPO. Confirm permission, retention and legal holds with the data owner.
