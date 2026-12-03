@@ -15,6 +15,8 @@ import {
 
 const run = promisify(execFile);
 const targetSuffix = 'logical_restore';
+const journalMonth = '2030-03-01';
+const journalRef = 'logical-restore-journal';
 
 async function nativeTool(bin: string, tool: 'pg_dump' | 'pg_restore', args: string[], env: NodeJS.ProcessEnv) {
   try {
@@ -51,13 +53,124 @@ async function databaseEvidence(client: Client) {
   return { history, stations, totals };
 }
 
-async function verifyRestoredPermissions(station: string, anotherStation: string): Promise<void> {
+async function inJournalTenant<T>(
+  client: Client,
+  tenant: string,
+  action: () => Promise<T>,
+  finish: 'COMMIT' | 'ROLLBACK' = 'ROLLBACK',
+): Promise<T> {
+  await client.query('BEGIN');
+  try {
+    await client.query("SELECT pg_catalog.set_config('app.tenant_id', $1, true)", [tenant]);
+    const result = await action();
+    await client.query(finish);
+    return result;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  }
+}
+
+async function postJournal(client: Client, tenant: string, reference: string, amount: string): Promise<void> {
+  const {
+    rows: [entry],
+  } = await client.query<{ id: string }>(
+    `INSERT INTO app.journal_entries (tenant_id, entry_no, source_type, source_id, entry_date)
+     VALUES ($1, $2, 'manual', app.uuidv7(), $3) RETURNING id`,
+    [tenant, reference, journalMonth],
+  );
+  const lines = await client.query(
+    `INSERT INTO app.journal_lines (tenant_id, entry_id, account_id, debit, credit)
+     SELECT tenant_id, $2, id, CASE WHEN code = '1000' THEN $3::numeric ELSE 0 END,
+                             CASE WHEN code = '4000' THEN $3::numeric ELSE 0 END
+       FROM app.ledger_accounts WHERE tenant_id = $1 AND code IN ('1000', '4000')`,
+    [tenant, entry.id, amount],
+  );
+  expect(lines.rowCount).toBe(2);
+}
+
+async function seedJournal(station: string, anotherStation: string): Promise<void> {
+  const db = await connectDisposable('migration');
+  try {
+    await inJournalTenant(db, station, () => postJournal(db, station, journalRef, '124.35'), 'COMMIT');
+    await inJournalTenant(db, anotherStation, () => postJournal(db, anotherStation, journalRef, '98.07'), 'COMMIT');
+    await inJournalTenant(
+      db,
+      station,
+      () => db.query('SELECT app.lock_journal_period($1::date)', [journalMonth]),
+      'COMMIT',
+    );
+  } finally {
+    await db.end();
+  }
+}
+
+async function journalEvidence(client: Client) {
+  const { rows } = await client.query<{
+    tenant: string;
+    entry: string;
+    source: string;
+    month: string;
+    lockedAt: string | null;
+    lines: number;
+    debit: string;
+    credit: string;
+    accountCodes: string[];
+  }>(
+    `SELECT j.tenant_id AS tenant, j.id AS entry, j.source_id AS source, p.month_start::text AS month,
+            p.locked_at::text AS "lockedAt", count(l.id)::int AS lines,
+            sum(l.debit)::text AS debit, sum(l.credit)::text AS credit, array_agg(a.code ORDER BY a.code) AS "accountCodes"
+       FROM app.journal_entries j
+       JOIN app.tenants t ON t.id = j.tenant_id
+       JOIN app.journal_periods p ON p.tenant_id = j.tenant_id AND p.month_start = j.entry_date
+       JOIN app.journal_lines l ON l.tenant_id = j.tenant_id AND l.entry_id = j.id
+       JOIN app.ledger_accounts a ON a.tenant_id = l.tenant_id AND a.id = l.account_id
+      GROUP BY t.station_code, j.tenant_id, j.id, p.month_start, p.locked_at ORDER BY t.station_code`,
+  );
+  return rows;
+}
+
+async function verifyRestoredJournal(client: Client, station: string, anotherStation: string, closedEntry: string) {
+  const locked = { code: '23514', constraint: 'journal_period_locked' };
+  await expect(
+    inJournalTenant(client, station, () => postJournal(client, station, 'restore-probe', '1.00')),
+  ).rejects.toMatchObject(locked);
+  await expect(
+    inJournalTenant(client, station, () =>
+      client.query("UPDATE app.journal_lines SET memo = 'restore probe' WHERE entry_id = $1", [closedEntry]),
+    ),
+  ).rejects.toMatchObject(locked);
+
+  await inJournalTenant(client, anotherStation, async () => {
+    const foreign = await client.query('SELECT 1 FROM app.journal_entries WHERE id = $1', [closedEntry]);
+    expect(foreign.rowCount).toBe(0);
+    await postJournal(client, anotherStation, 'restore-probe', '1.00');
+    await client.query('SET CONSTRAINTS ALL IMMEDIATE');
+  });
+}
+
+async function verifyJournalRuntimeDenial(client: Client): Promise<void> {
+  for (const sql of [
+    'SELECT id FROM app.journal_entries WHERE false',
+    'SELECT id FROM app.journal_lines WHERE false',
+    'SELECT month_start FROM app.journal_periods WHERE false',
+  ]) {
+    await expect(client.query(sql)).rejects.toHaveProperty('code', '42501');
+  }
+  await expect(client.query('SELECT app.lock_journal_period($1::date)', [journalMonth])).rejects.toHaveProperty(
+    'code',
+    '42501',
+  );
+}
+
+async function verifyRestoredPermissions(station: string, anotherStation: string, closedEntry: string): Promise<void> {
   const migration = await connectDisposableScenario('migration', targetSuffix);
   try {
     await migration.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
     const findings = await verifyRuntimeAcl(migration, await inspectDatabaseAccess(migration));
     expect(findings).toEqual([]);
     await migration.query('COMMIT');
+    await verifyRestoredJournal(migration, station, anotherStation, closedEntry);
   } finally {
     await migration.end();
   }
@@ -87,8 +200,18 @@ async function verifyRestoredPermissions(station: string, anotherStation: string
       'code',
       '42501',
     );
+    await verifyJournalRuntimeDenial(app);
   } finally {
     await app.end();
+  }
+
+  for (const role of ['platform', 'usage'] as const) {
+    const client = await connectDisposableScenario(role, targetSuffix);
+    try {
+      await verifyJournalRuntimeDenial(client);
+    } finally {
+      await client.end();
+    }
   }
 }
 
@@ -130,6 +253,29 @@ test('restores a native logical backup into an empty verified disposable databas
       ['SPEEDFIX', 3],
     ]);
     expect(before.totals).toEqual({ plans: 3, memberships: 9 });
+    const [{ id: station }, { id: anotherStation }] = before.stations;
+    await seedJournal(station, anotherStation);
+    const journalBefore = await journalEvidence(source);
+    expect(journalBefore).toMatchObject([
+      {
+        tenant: station,
+        month: journalMonth,
+        lockedAt: expect.any(String),
+        lines: 2,
+        debit: '124.35',
+        credit: '124.35',
+        accountCodes: ['1000', '4000'],
+      },
+      {
+        tenant: anotherStation,
+        month: journalMonth,
+        lockedAt: null,
+        lines: 2,
+        debit: '98.07',
+        credit: '98.07',
+        accountCodes: ['1000', '4000'],
+      },
+    ]);
 
     const targetName = `${fixture.database}_${targetSuffix}`;
     await prepareFixtureDatabase(source, targetName, fixture.runId);
@@ -194,9 +340,11 @@ test('restores a native logical backup into an empty verified disposable databas
         const restoreMs = Math.round(performance.now() - startedAt);
         await verifyBootstrapTls(target, targetName, fixture.runId);
         expect(await databaseEvidence(target)).toEqual(before);
-        await verifyRestoredPermissions(before.stations[0].id, before.stations[1].id);
+        expect(await journalEvidence(target)).toEqual(journalBefore);
+        await verifyRestoredPermissions(station, anotherStation, journalBefore[0].entry);
+        expect(await journalEvidence(target)).toEqual(journalBefore);
         console.log(
-          `Verified logical restore in ${restoreMs} ms from ${size} bytes. Preserved ${before.history.length} migration records, three stations, nine users, and the runtime access rules.`,
+          `Verified logical restore in ${restoreMs} ms from ${size} bytes. Preserved ${before.history.length} migration records, three stations, nine users, two balanced journals, one closed month, and the runtime access rules.`,
         );
       } finally {
         await rm(directory, { recursive: true, force: true });

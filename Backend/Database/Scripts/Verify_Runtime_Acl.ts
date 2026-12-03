@@ -783,6 +783,79 @@ async function inspectWorkerScheduleConstraints(client: Pick<Client, 'query'>): 
   return findings;
 }
 
+const PRIVATE_TABLE_KEYS = [
+  ['import_jobs', 'tenant_id,id'],
+  ['import_rows', 'tenant_id,job_id,row_no'],
+  ['export_jobs', 'tenant_id,id'],
+  ['journal_periods', 'tenant_id,month_start'],
+] as const;
+
+const PRIVATE_TABLE_REFERENCES = [
+  ['import_jobs', 'tenant_id', 'tenants', 'id'],
+  ['import_jobs', 'tenant_id,confirmed_by', 'users', 'tenant_id,id'],
+  ['import_rows', 'tenant_id,job_id', 'import_jobs', 'tenant_id,id'],
+  ['export_jobs', 'tenant_id', 'tenants', 'id'],
+  ['export_jobs', 'tenant_id,requested_by', 'users', 'tenant_id,id'],
+  ['journal_periods', 'tenant_id', 'tenants', 'id'],
+] as const;
+
+async function inspectPrivateTableKeys(client: Pick<Client, 'query'>): Promise<string[]> {
+  const { rows } = await client.query<{
+    relation: string;
+    kind: string;
+    columns: string;
+    target: string | null;
+    references: string | null;
+    valid: boolean;
+  }>(
+    `
+    SELECT source.relname AS relation, c.contype AS kind, target.relname AS target,
+           (SELECT string_agg(a.attname, ',' ORDER BY key.position)
+            FROM unnest(c.conkey) WITH ORDINALITY AS key(attnum, position)
+            JOIN pg_catalog.pg_attribute a ON a.attrelid = source.oid AND a.attnum = key.attnum) AS columns,
+           (SELECT string_agg(a.attname, ',' ORDER BY key.position)
+            FROM unnest(c.confkey) WITH ORDINALITY AS key(attnum, position)
+            JOIN pg_catalog.pg_attribute a ON a.attrelid = target.oid AND a.attnum = key.attnum) AS "references",
+           c.convalidated AND NOT c.condeferrable AND i.indisvalid AND i.indisready AND i.indisunique AND
+             CASE WHEN c.contype = 'p' THEN i.indisprimary
+               ELSE target.relnamespace = ns.oid AND c.confmatchtype = 's'
+                 AND c.confdeltype = 'a' AND c.confupdtype = 'a'
+                 AND (SELECT count(*) = 4 AND bool_and(t.tgenabled IN ('O', 'A'))
+                      FROM pg_catalog.pg_trigger t WHERE t.tgconstraint = c.oid AND t.tgisinternal)
+             END AS valid
+    FROM pg_catalog.pg_constraint c
+    JOIN pg_catalog.pg_class source ON source.oid = c.conrelid
+    JOIN pg_catalog.pg_namespace ns ON ns.oid = source.relnamespace
+    JOIN pg_catalog.pg_index i ON i.indexrelid = c.conindid
+    LEFT JOIN pg_catalog.pg_class target ON target.oid = c.confrelid
+    WHERE ns.nspname = 'app' AND source.relname = ANY($1::text[]) AND c.contype IN ('p', 'f')
+    `,
+    [PRIVATE_TABLE_KEYS.map(([relation]) => relation)],
+  );
+
+  const findings = PRIVATE_TABLE_KEYS.flatMap(([relation, columns]) =>
+    rows.some((row) => row.relation === relation && row.kind === 'p' && row.columns === columns && row.valid)
+      ? []
+      : [`Private table primary key missing or changed: app.${relation} (${columns})`],
+  );
+  for (const [relation, columns, target, references] of PRIVATE_TABLE_REFERENCES) {
+    if (
+      !rows.some(
+        (row) =>
+          row.relation === relation &&
+          row.kind === 'f' &&
+          row.columns === columns &&
+          row.target === target &&
+          row.references === references &&
+          row.valid,
+      )
+    ) {
+      findings.push(`Private table foreign key missing or changed: app.${relation} (${columns}) -> app.${target}`);
+    }
+  }
+  return findings;
+}
+
 /** The caller uses one repeatable-read transaction for this policy and the inspector's catalog evidence. */
 export async function verifyRuntimeAcl(client: Pick<Client, 'query'>, report: Db_Access_Report): Promise<string[]> {
   return [
@@ -793,5 +866,6 @@ export async function verifyRuntimeAcl(client: Pick<Client, 'query'>, report: Db
     ...(await inspectIntegrityTriggers(client)),
     ...(await inspectWorkerDirectory(client)),
     ...(await inspectWorkerScheduleConstraints(client)),
+    ...(await inspectPrivateTableKeys(client)),
   ].sort();
 }

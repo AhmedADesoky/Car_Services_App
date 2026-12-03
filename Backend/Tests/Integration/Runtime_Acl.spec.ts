@@ -177,4 +177,27 @@ describe('the current runtime ACL and Data API boundary', () => {
     await withDrift('ALTER TABLE app.platform_audit_head DISABLE TRIGGER platform_audit_validate_head',
       'Audit integrity trigger missing or changed: app.platform_audit_head.platform_audit_validate_head');
   });
+
+  it('requires a validated, active tenant foreign key on private import rows', async () => {
+    const replacement = `ALTER TABLE app.import_rows DROP CONSTRAINT import_rows_tenant_id_job_id_fkey,
+      ADD FOREIGN KEY (tenant_id, job_id) REFERENCES app.import_jobs(tenant_id, id) NOT VALID`;
+    const expected =
+      'Private table foreign key missing or changed: app.import_rows (tenant_id,job_id) -> app.import_jobs';
+    await withDrift(replacement, expected);
+
+    // PostgreSQL keeps the constraint in the catalog when its internal enforcement triggers are disabled.
+    await withDrift('ALTER TABLE app.import_rows DISABLE TRIGGER ALL', expected);
+  });
+
+  it('detects an altered export requester reference and missing journal month identity', async () => {
+    await withDrift(
+      `ALTER TABLE app.export_jobs DROP CONSTRAINT export_jobs_tenant_id_requested_by_fkey,
+       ADD FOREIGN KEY (requested_by) REFERENCES app.users(id)`,
+      'Private table foreign key missing or changed: app.export_jobs (tenant_id,requested_by) -> app.users',
+    );
+    await withDrift(
+      'ALTER TABLE app.journal_periods DROP CONSTRAINT journal_periods_pkey',
+      'Private table primary key missing or changed: app.journal_periods (tenant_id,month_start)',
+    );
+  });
 });
