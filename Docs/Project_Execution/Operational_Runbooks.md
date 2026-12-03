@@ -28,7 +28,15 @@ Use the [database recovery guide](../Database_Security_Foundation.md#migration-h
 4. Roll back the service image through the approved deployment process only after confirming compatibility with the current schema and active JWT overlap. Preserve migration ledger and audit evidence. Use a forward schema correction instead of reverting applied SQL.
 5. Verify both API health and scoped business requests with a designated synthetic account. Observe error rate, DB pool and queue recovery. Record affected scope, mitigations, validation and follow-up owners.
 
-The local native validation can rehearse an unavailable connection and migration recovery. Operational dashboards, failover and rollback remain unverified.
+### Disposable Station rehearsal
+
+From `Backend/`, run the incident test with the verified disposable PostgreSQL fixture. See [local validation](#validate-a-local-change) for native and Docker options.
+
+```sh
+npm run test:phase1a -- --runTestsByPath Tests/Cross_Tenant/Station_Auth_Sessions.spec.ts -t 'incident triage'
+```
+
+The test first checks readiness and signs in two synthetic stations. It holds a tenant transaction on the only Station pool connection, then checks that `/v1/health` returns a degraded document and `/v1/ready` and an authenticated probe return sanitized 503 Problems. A server-generated request ID correlates the failed readiness probe with one structured log event. The test releases the transaction, verifies readiness recovery and confirms that both existing sessions still resolve to their own station when supplied a different tenant header. Follow the full runbook for operator-led exercises involving dashboards, failover and rollback.
 
 ## Station audit integrity
 

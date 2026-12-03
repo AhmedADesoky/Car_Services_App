@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 import { createHash, randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { INestApplication } from '@nestjs/common';
+import { Logger, type INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import * as argon2 from 'argon2';
 import type { Client, PoolConfig } from 'pg';
@@ -9,6 +9,7 @@ import request from 'supertest';
 import { connectDisposable, disposableFixture, fixtureTlsOptions } from '../../Database/Testing/Disposable_Db';
 import type { Db_Client } from '../../src/Common/Database/Db_Client';
 import { currentStep, totpCode } from '../../src/Common/Security/Totp';
+import { assertApiResponse } from '../Contract/Open_Api_Contract';
 
 const stationCode = 'ALNOUR';
 const poolName = 'station-auth-session-tests';
@@ -249,6 +250,106 @@ describe('Station session transitions', () => {
       await holding;
     }
     await login(user.username, device).expect(200);
+  });
+
+  it('rehearses Station incident triage and recovery with a saturated database pool', async () => {
+    await openApp(1);
+    const { rows: stations } = await fixtureAdmin.query<{
+      id: string;
+      code: string;
+      name: string;
+    }>(
+      `SELECT id, station_code AS code, display_name AS name FROM app.tenants
+        WHERE station_code IN ('ALNOUR', 'SPEEDFIX') ORDER BY station_code`,
+    );
+    expect(stations).toHaveLength(2);
+    async function signIn(station: (typeof stations)[number]) {
+      const { body: device } = await api()
+        .post('/v1/devices/bind')
+        .send({ stationCode: station.code, platform: 'android' })
+        .expect(200);
+      const { body: session } = await api()
+        .post('/v1/auth/login')
+        .send({
+          stationCode: station.code,
+          username: 'karim.adel',
+          deviceId: device.deviceId,
+          password: fixture.seedPassword,
+        })
+        .expect(200);
+      return { station, userId: session.user.id as string, token: session.accessToken as string };
+    }
+    const primary = await signIn(stations[0]);
+    const peer = await signIn(stations[1]);
+    // Distinct accounts reuse the same username and the same runtime connection.
+    expect(primary.userId === peer.userId).toBe(false);
+    const readiness = () => api().get('/v1/ready').timeout({ deadline: 8000 });
+    expect((await readiness().expect(200)).body).toMatchObject({ status: 'ok', db: 'up' });
+
+    let acquired!: () => void;
+    let release!: () => void;
+    const ready = new Promise<void>((resolve) => {
+      acquired = resolve;
+    });
+    const wait = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const holding = db.withTenant(primary.station.id, async () => {
+      acquired();
+      await wait;
+    });
+    const log = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+    const sentinel = 'DISPOSABLE-INCIDENT-UNTRUSTED';
+    try {
+      // The signal follows a real BEGIN and SET LOCAL on the only runtime connection.
+      await Promise.race([ready, holding]);
+      const [health, unavailable, protectedProbe] = await Promise.all([
+        api().get('/v1/health').timeout({ deadline: 8000 }).expect(200),
+        readiness().set('X-Request-ID', sentinel).query({ probe: sentinel }).expect(503),
+        me(primary.token).timeout({ deadline: 8000 }).expect(503),
+      ]);
+      assertApiResponse('get', '/health', health);
+      expect(health.body).toMatchObject({ status: 'degraded', db: 'down' });
+      assertApiResponse('get', '/ready', unavailable);
+      const expectedProblem = {
+        type: 'https://errors.carservices.app/DATABASE_UNAVAILABLE',
+        title: 'SERVICE_UNAVAILABLE',
+        status: 503,
+        code: 'DATABASE_UNAVAILABLE',
+        detail: 'Database is temporarily unavailable',
+      };
+      expect(unavailable.body).toEqual(expectedProblem);
+      expect(protectedProbe.body).toEqual(expectedProblem);
+      const requestId = unavailable.headers['x-request-id'];
+      expect(requestId).toMatch(/^[\da-f-]{36}$/);
+      const events = log.mock.calls.map(([event]) => event).filter((event) => event?.request_id === requestId);
+      expect(events).toEqual([
+        {
+          event: 'http_request_completed',
+          service: 'station',
+          request_id: requestId,
+          method: 'GET',
+          status: 503,
+          duration_ms: expect.any(Number),
+        },
+      ]);
+      expect(JSON.stringify(log.mock.calls).includes(sentinel)).toBe(false);
+    } finally {
+      release();
+      log.mockRestore();
+      await holding;
+    }
+
+    const recovered = await readiness().expect(200);
+    assertApiResponse('get', '/ready', recovered);
+    expect(recovered.body).toMatchObject({ status: 'ok', db: 'up' });
+    for (const [session, other] of [
+      [primary, peer],
+      [peer, primary],
+    ]) {
+      const response = await me(session.token).set('X-Tenant-Id', other.station.id).expect(200);
+      expect(response.body).toMatchObject({ id: session.userId, stationName: session.station.name });
+    }
   });
 
   it('does not revive a setup session after logout and permits no refresh on a revoked device', async () => {
