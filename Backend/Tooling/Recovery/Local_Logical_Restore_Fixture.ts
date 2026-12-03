@@ -17,6 +17,8 @@ const run = promisify(execFile);
 const targetSuffix = 'logical_restore';
 const journalMonth = '2030-03-01';
 const journalRef = 'logical-restore-journal';
+const exchangeCreatedAt = '2030-03-01T00:00:00.123456Z';
+const exchangeExpiresAt = '2030-03-08T00:00:00.123456Z';
 
 async function nativeTool(bin: string, tool: 'pg_dump' | 'pg_restore', args: string[], env: NodeJS.ProcessEnv) {
   try {
@@ -53,7 +55,7 @@ async function databaseEvidence(client: Client) {
   return { history, stations, totals };
 }
 
-async function inJournalTenant<T>(
+async function inFixtureTenant<T>(
   client: Client,
   tenant: string,
   action: () => Promise<T>,
@@ -89,12 +91,62 @@ async function postJournal(client: Client, tenant: string, reference: string, am
   expect(lines.rowCount).toBe(2);
 }
 
-async function seedJournal(station: string, anotherStation: string): Promise<void> {
+async function seedExchangeMetadata(client: Client, tenant: string, confirmed: boolean): Promise<void> {
+  const {
+    rows: [actor],
+  } = await client.query<{ id: string }>("SELECT id FROM app.users WHERE tenant_id = $1 AND username = 'owner'", [
+    tenant,
+  ]);
+  const {
+    rows: [job],
+  } = await client.query<{ id: string }>(
+    `INSERT INTO app.import_jobs
+       (tenant_id, kind, status, created_at, new_rows, updated_rows, error_rows, confirmed_by)
+     VALUES ($1, $2, $3, $4, $5, $5, $6, $7) RETURNING id`,
+    [
+      tenant,
+      confirmed ? 'customers' : 'services',
+      confirmed ? 'confirmed' : 'validated',
+      exchangeCreatedAt,
+      confirmed ? 1 : 0,
+      confirmed ? 0 : 1,
+      confirmed ? actor.id : null,
+    ],
+  );
+  await client.query(
+    `INSERT INTO app.import_rows (tenant_id, job_id, row_no, action)
+     SELECT $1, $2, ordinal, action FROM unnest($3::text[]) WITH ORDINALITY AS records(action, ordinal)`,
+    [tenant, job.id, confirmed ? ['create', 'update'] : ['skip']],
+  );
+  await client.query(
+    `INSERT INTO app.export_jobs (tenant_id, kind, created_at, expires_at, requested_by)
+     VALUES ($1, $2, $3, $4, $5)`,
+    [tenant, confirmed ? 'reports' : 'attendance', exchangeCreatedAt, confirmed ? exchangeExpiresAt : null, actor.id],
+  );
+}
+
+async function seedRestoreEvidence(station: string, anotherStation: string): Promise<void> {
   const db = await connectDisposable('migration');
   try {
-    await inJournalTenant(db, station, () => postJournal(db, station, journalRef, '124.35'), 'COMMIT');
-    await inJournalTenant(db, anotherStation, () => postJournal(db, anotherStation, journalRef, '98.07'), 'COMMIT');
-    await inJournalTenant(
+    await inFixtureTenant(
+      db,
+      station,
+      async () => {
+        await postJournal(db, station, journalRef, '124.35');
+        await seedExchangeMetadata(db, station, true);
+      },
+      'COMMIT',
+    );
+    await inFixtureTenant(
+      db,
+      anotherStation,
+      async () => {
+        await postJournal(db, anotherStation, journalRef, '98.07');
+        await seedExchangeMetadata(db, anotherStation, false);
+      },
+      'COMMIT',
+    );
+    await inFixtureTenant(
       db,
       station,
       () => db.query('SELECT app.lock_journal_period($1::date)', [journalMonth]),
@@ -130,18 +182,68 @@ async function journalEvidence(client: Client) {
   return rows;
 }
 
+async function exchangeEvidence(client: Client) {
+  const { rows: importJobs } = await client.query<{ tenant_id: string; id: string }>(`
+    SELECT tenant_id, id, kind, status, extract(epoch FROM created_at)::text AS created_at,
+           new_rows, updated_rows, error_rows, confirmed_by
+    FROM app.import_jobs ORDER BY tenant_id, id`);
+  const { rows: importRows } = await client.query<{ tenant_id: string; job_id: string }>(`
+    SELECT tenant_id, job_id, row_no, action
+    FROM app.import_rows ORDER BY tenant_id, job_id, row_no`);
+  const { rows: exportJobs } = await client.query<{ tenant_id: string; id: string; expires_at: string | null }>(`
+    SELECT tenant_id, id, kind, extract(epoch FROM created_at)::text AS created_at,
+           to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS expires_at, requested_by
+    FROM app.export_jobs ORDER BY tenant_id, id`);
+  return { importJobs, importRows, exportJobs };
+}
+
+async function verifyRestoredExchange(
+  client: Client,
+  station: string,
+  anotherStation: string,
+  before: Awaited<ReturnType<typeof exchangeEvidence>>,
+) {
+  expect(await exchangeEvidence(client)).toEqual({ importJobs: [], importRows: [], exportJobs: [] });
+  for (const tenant of [station, anotherStation]) {
+    await inFixtureTenant(client, tenant, async () => {
+      expect(await exchangeEvidence(client)).toEqual({
+        importJobs: before.importJobs.filter(({ tenant_id }) => tenant === tenant_id),
+        importRows: before.importRows.filter(({ tenant_id }) => tenant === tenant_id),
+        exportJobs: before.exportJobs.filter(({ tenant_id }) => tenant === tenant_id),
+      });
+    });
+  }
+
+  const foreignJob = before.importJobs.find(({ tenant_id }) => tenant_id === anotherStation)!;
+  await expect(
+    inFixtureTenant(client, station, () =>
+      client.query(`INSERT INTO app.import_rows (tenant_id, job_id, row_no, action) VALUES ($1, $2, 10, 'skip')`, [
+        station,
+        foreignJob.id,
+      ]),
+    ),
+  ).rejects.toMatchObject({ code: '23503', constraint: 'import_rows_tenant_id_job_id_fkey' });
+
+  await inFixtureTenant(client, station, async () => {
+    const updated = await client.query(`UPDATE app.export_jobs SET expires_at = expires_at + interval '24 hours'`);
+    expect(updated.rowCount).toBe(1);
+    const { exportJobs } = await exchangeEvidence(client);
+    expect(exportJobs[0].expires_at).toBe('2030-03-09T00:00:00.123456Z');
+  });
+}
+
 async function verifyRestoredJournal(client: Client, station: string, anotherStation: string, closedEntry: string) {
   const locked = { code: '23514', constraint: 'journal_period_locked' };
   await expect(
-    inJournalTenant(client, station, () => postJournal(client, station, 'restore-probe', '1.00')),
+    inFixtureTenant(client, station, () => postJournal(client, station, 'restore-probe', '1.00')),
   ).rejects.toMatchObject(locked);
   await expect(
-    inJournalTenant(client, station, () =>
+    inFixtureTenant(client, station, () =>
       client.query("UPDATE app.journal_lines SET memo = 'restore probe' WHERE entry_id = $1", [closedEntry]),
     ),
   ).rejects.toMatchObject(locked);
 
-  await inJournalTenant(client, anotherStation, async () => {
+  await inFixtureTenant(client, anotherStation, async () => {
     const foreign = await client.query('SELECT 1 FROM app.journal_entries WHERE id = $1', [closedEntry]);
     expect(foreign.rowCount).toBe(0);
     await postJournal(client, anotherStation, 'restore-probe', '1.00');
@@ -163,7 +265,25 @@ async function verifyJournalRuntimeDenial(client: Client): Promise<void> {
   );
 }
 
-async function verifyRestoredPermissions(station: string, anotherStation: string, closedEntry: string): Promise<void> {
+async function verifyExchangeRuntimeDenial(client: Client, station: string): Promise<void> {
+  for (const table of ['import_jobs', 'import_rows', 'export_jobs']) {
+    await expect(
+      inFixtureTenant(client, station, () => client.query(`SELECT 1 FROM app.${table} LIMIT 1`)),
+    ).rejects.toHaveProperty('code', '42501');
+  }
+  await expect(
+    inFixtureTenant(client, station, () =>
+      client.query("INSERT INTO app.import_jobs (tenant_id, kind) VALUES ($1, 'services')", [station]),
+    ),
+  ).rejects.toHaveProperty('code', '42501');
+}
+
+async function verifyRestoredPermissions(
+  station: string,
+  anotherStation: string,
+  closedEntry: string,
+  exchangeBefore: Awaited<ReturnType<typeof exchangeEvidence>>,
+): Promise<void> {
   const migration = await connectDisposableScenario('migration', targetSuffix);
   try {
     await migration.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
@@ -171,6 +291,7 @@ async function verifyRestoredPermissions(station: string, anotherStation: string
     expect(findings).toEqual([]);
     await migration.query('COMMIT');
     await verifyRestoredJournal(migration, station, anotherStation, closedEntry);
+    await verifyRestoredExchange(migration, station, anotherStation, exchangeBefore);
   } finally {
     await migration.end();
   }
@@ -201,6 +322,7 @@ async function verifyRestoredPermissions(station: string, anotherStation: string
       '42501',
     );
     await verifyJournalRuntimeDenial(app);
+    await verifyExchangeRuntimeDenial(app, station);
   } finally {
     await app.end();
   }
@@ -209,6 +331,7 @@ async function verifyRestoredPermissions(station: string, anotherStation: string
     const client = await connectDisposableScenario(role, targetSuffix);
     try {
       await verifyJournalRuntimeDenial(client);
+      await verifyExchangeRuntimeDenial(client, station);
     } finally {
       await client.end();
     }
@@ -254,7 +377,7 @@ test('restores a native logical backup into an empty verified disposable databas
     ]);
     expect(before.totals).toEqual({ plans: 3, memberships: 9 });
     const [{ id: station }, { id: anotherStation }] = before.stations;
-    await seedJournal(station, anotherStation);
+    await seedRestoreEvidence(station, anotherStation);
     const journalBefore = await journalEvidence(source);
     expect(journalBefore).toMatchObject([
       {
@@ -276,6 +399,45 @@ test('restores a native logical backup into an empty verified disposable databas
         accountCodes: ['1000', '4000'],
       },
     ]);
+    const exchangeBefore = await exchangeEvidence(source);
+    expect(exchangeBefore.importJobs).toHaveLength(2);
+    expect(exchangeBefore.importJobs).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          tenant_id: station,
+          kind: 'customers',
+          status: 'confirmed',
+          new_rows: 1,
+          updated_rows: 1,
+          error_rows: 0,
+          confirmed_by: expect.any(String),
+        }),
+        expect.objectContaining({
+          tenant_id: anotherStation,
+          kind: 'services',
+          status: 'validated',
+          new_rows: 0,
+          updated_rows: 0,
+          error_rows: 1,
+          confirmed_by: null,
+        }),
+      ]),
+    );
+    expect(exchangeBefore.importRows).toHaveLength(3);
+    expect(exchangeBefore.importRows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ tenant_id: station, row_no: 1, action: 'create' }),
+        expect.objectContaining({ tenant_id: station, row_no: 2, action: 'update' }),
+        expect.objectContaining({ tenant_id: anotherStation, row_no: 1, action: 'skip' }),
+      ]),
+    );
+    expect(exchangeBefore.exportJobs).toHaveLength(2);
+    expect(exchangeBefore.exportJobs).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ tenant_id: station, kind: 'reports', expires_at: exchangeExpiresAt }),
+        expect.objectContaining({ tenant_id: anotherStation, kind: 'attendance', expires_at: null }),
+      ]),
+    );
 
     const targetName = `${fixture.database}_${targetSuffix}`;
     await prepareFixtureDatabase(source, targetName, fixture.runId);
@@ -341,10 +503,12 @@ test('restores a native logical backup into an empty verified disposable databas
         await verifyBootstrapTls(target, targetName, fixture.runId);
         expect(await databaseEvidence(target)).toEqual(before);
         expect(await journalEvidence(target)).toEqual(journalBefore);
-        await verifyRestoredPermissions(station, anotherStation, journalBefore[0].entry);
+        expect(await exchangeEvidence(target)).toEqual(exchangeBefore);
+        await verifyRestoredPermissions(station, anotherStation, journalBefore[0].entry, exchangeBefore);
         expect(await journalEvidence(target)).toEqual(journalBefore);
+        expect(await exchangeEvidence(target)).toEqual(exchangeBefore);
         console.log(
-          `Verified logical restore in ${restoreMs} ms from ${size} bytes. Preserved ${before.history.length} migration records, three stations, nine users, two balanced journals, one closed month, and the runtime access rules.`,
+          `Verified logical restore in ${restoreMs} ms from ${size} bytes. Preserved ${before.history.length} migration records, three stations, nine users, two balanced journals, one closed month, two import jobs, three import rows, two export jobs, and the runtime access rules.`,
         );
       } finally {
         await rm(directory, { recursive: true, force: true });
