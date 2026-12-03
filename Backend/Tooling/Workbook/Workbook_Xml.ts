@@ -1,7 +1,13 @@
 import { SaxesParser, type SaxesTagNS } from 'saxes';
-import { Workbook_Rejection, worksheetPart, type Workbook_Limits } from './Workbook_Policy';
+import { readSharedStringLiterals, readWorksheetLiterals, type Workbook_Literals } from './Workbook_Literals';
+import {
+  spreadsheetNamespace as spreadsheet,
+  Workbook_Rejection,
+  worksheetPart,
+  worksheetRelationshipsPart,
+  type Workbook_Limits,
+} from './Workbook_Policy';
 
-const spreadsheet = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const packageTypes = 'http://schemas.openxmlformats.org/package/2006/content-types';
 const packageRels = 'http://schemas.openxmlformats.org/package/2006/relationships';
 const officeRels = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -20,6 +26,7 @@ export interface Workbook_Parts {
   worksheetIds: string[];
   worksheetParts: Set<string>;
   shape: Workbook_Shape;
+  literals?: Workbook_Literals;
 }
 
 function invalid(): never {
@@ -67,16 +74,26 @@ export function inspectXml(path: string, parts: Workbook_Parts, limits: Workbook
   const worksheet = worksheetPart.test(path);
   const contentTypes = path === '[Content_Types].xml';
   const relationships = path.endsWith('.rels');
+  const emptyWorksheetRelationships = worksheetRelationshipsPart.test(path);
   const packageRoot = path === '_rels/.rels';
   const workbook = path === workbookPath;
+  const sharedStrings = path === 'xl/sharedStrings.xml';
   let sheetDataSeen = false;
   let lastRow = 0;
   let lastColumn = 0;
 
+  let readingSheet: ReturnType<typeof readWorksheetLiterals> | undefined;
   if (worksheet) {
     parts.worksheetParts.add(path);
     checkLimit(++parts.shape.worksheets > limits.worksheets);
+    if (parts.literals) {
+      const rows: Workbook_Literals['sheets'][number] = [];
+      parts.literals.sheets.push(rows);
+      readingSheet = readWorksheetLiterals(rows);
+    }
   }
+  const readingStrings =
+    sharedStrings && parts.literals && readSharedStringLiterals(parts.literals.strings, limits.cells);
 
   xml.on('error', invalid);
   xml.on('doctype', unsupported);
@@ -89,12 +106,15 @@ export function inspectXml(path: string, parts: Workbook_Parts, limits: Workbook
     if (!parent) {
       if (
         (worksheet && !hasTag(tag, spreadsheet, 'worksheet')) ||
+        (readingStrings && !hasTag(tag, spreadsheet, 'sst')) ||
         (workbook && !hasTag(tag, spreadsheet, 'workbook')) ||
         (contentTypes && !hasTag(tag, packageTypes, 'Types')) ||
         (relationships && !hasTag(tag, packageRels, 'Relationships'))
       ) {
         invalid();
       }
+    } else if (emptyWorksheetRelationships) {
+      unsupported();
     } else if (contentTypes && hasTag(tag, packageTypes, 'Override')) {
       const name = attr(tag, 'PartName');
       if (parents.length !== 1 || !name.startsWith('/') || parts.contentTypes.has(name.slice(1))) invalid();
@@ -133,9 +153,22 @@ export function inspectXml(path: string, parts: Workbook_Parts, limits: Workbook
         checkLimit(++parts.shape.cells > limits.cells);
       }
     }
+    readingSheet?.open(tag, parents, lastRow, lastColumn);
+    if (readingStrings) readingStrings.open(tag, parents);
     parents.push(tag);
   });
-  xml.on('closetag', () => parents.pop());
+  const text = (value: string) => {
+    if (emptyWorksheetRelationships && value.trim()) unsupported();
+    readingSheet?.text(value);
+    if (readingStrings) readingStrings.text(value);
+  };
+  xml.on('text', text);
+  xml.on('cdata', text);
+  xml.on('closetag', (tag) => {
+    readingSheet?.close(tag, parents.length);
+    if (readingStrings) readingStrings.close(tag, parents.length);
+    parents.pop();
+  });
 
   return {
     write: (chunk: Buffer) => xml.write(decoder.decode(chunk, { stream: true })),
@@ -150,6 +183,10 @@ export function verifyWorkbookParts(parts: Workbook_Parts, names: ReadonlySet<st
   if (!names.has(workbookPath) || !names.has('[Content_Types].xml') || parts.worksheetIds.length === 0) invalid();
   if (parts.contentTypes.get(workbookPath) !== workbookType) unsupported();
   for (const name of parts.contentTypes.keys()) if (!names.has(name)) invalid();
+  for (const name of names) {
+    const match = worksheetRelationshipsPart.exec(name);
+    if (match && !parts.worksheetParts.has(`xl/worksheets/${match[1]}`)) invalid();
+  }
 
   const packageTargets = new Map([
     [`${officeRels}/officeDocument`, workbookPath],
@@ -172,6 +209,12 @@ export function verifyWorkbookParts(parts: Workbook_Parts, names: ReadonlySet<st
   for (const [id, { type, target }] of parts.workbookRelationships) {
     if (type === `${officeRels}/worksheet`) worksheetRelations.set(id, target);
     else if (adjuncts.get(type) !== target || !names.has(target)) unsupported();
+  }
+  if (parts.literals && names.has('xl/sharedStrings.xml')) {
+    const hasSharedStrings = [...parts.workbookRelationships.values()].some(
+      ({ type }) => type === `${officeRels}/sharedStrings`,
+    );
+    if (!hasSharedStrings) invalid();
   }
 
   const seen = new Set<string>();

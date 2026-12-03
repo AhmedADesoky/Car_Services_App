@@ -17,3 +17,5 @@ export class Workbook_Rejection extends Error {
 }
 
 export const worksheetPart = /^xl\/worksheets\/sheet[1-9][0-9]{0,3}\.xml$/;
+export const worksheetRelationshipsPart = /^xl\/worksheets\/_rels\/(sheet[1-9][0-9]{0,3}\.xml)\.rels$/;
+export const spreadsheetNamespace = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';

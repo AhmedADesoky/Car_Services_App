@@ -1,0 +1,36 @@
+# Data Exchange contract decisions
+
+Assignment §8 p.5 and Technical Spec §6.13 define five import kinds and six export kinds. The private migrations persist those kinds and bounded job metadata. The domain fields below come from the specification and identify what the owners need to review. Approved workbook headers, sheet layouts, row DTOs and data disclosure rules are still pending. [Private metadata](../../Backend/Database/Migrations/202612022100_Data_Exchange_Metadata.sql) · [OpenAPI](../../Api_Contract/Open_Api.yaml) · [Ahmed decision register](AHMED_APPROVALS.md)
+
+## Import column maps
+
+| Kind | Field evidence | Owner input needed before publishing a template or writer |
+|---|---|---|
+| Customers | Spec §9.6 and CUS-01 describe name, phone, locale, WhatsApp consent and timestamp, notes and merge/anonymization state. | Customer owner and Privacy choose uploaded fields, phone normalization and tenant-local match, consent evidence, merge policy and treatment of anonymized matches. Ahmed approves tenant crypto and scoped writes. |
+| Vehicles | Spec §9.6 and VEH-06 describe display and normalized plate, country and type, make, model, optional year/color/VIN/mileage, and customer ownership history. | Vehicle owner and Ahmed approve plate identity by country and type, how rows refer to a customer, and the distinction between corrected details and a transfer of ownership. |
+| Services | Spec §9.7 describes bilingual categories and names, sort order, description, photo, duration, tax category, status and versioned prices by branch and effective period. [Catalog schema](../../Backend/Database/Migrations/202611301000_Catalog_Pricing.sql) | Catalog and Orders owners approve stable service/category identifiers, controlled branch keys, price worksheets, overlap and effective-date rules, and whether import can retire, reprice or change tax classification. |
+| Workers | Spec §§7.2–7.3 and §9.4 describe identity, employment, contacts, branch and schedule, account, pay and documents. Bulk import is an Owner action and produces invited accounts. [Worker schema](../../Backend/Database/Migrations/202611301400_Workers_Profile_Schedules.sql) | Ahmed, HR and Privacy approve the permitted subset, employee-code matching, per-kind role, quota and invitation behavior, branch/role resolution and protection of sensitive Worker fields. |
+| Opening history | XLS-01 names the template kind. | Finance and Orders define whether this represents balances, historical orders/payments or multiple separate worksheets. Approve date boundaries, currency, identity, reconciliation and locked-period handling. |
+
+For each template, the owner needs to supply the exact sheet names and headers, required/optional rules, types, formats, a synthetic valid example, rejected examples and the match key. Keep tenant identity under the authenticated transaction. Before enabling confirm, approve the `new`/`updated`/`errors` DTO in Spec §6.13 versus `Ready`/`Duplicates`/`Errors` in the SDD and Owner wireframe. The wireframe shows combined customer and vehicle intake. Confirm whether it represents a single UI interaction or a combined file. Agree the replay key, atomic write and outbox contract, entitlement recheck, and 24-hour undo dependency proof with Ahmed. [Approval register](AHMED_APPROVALS.md)
+
+## Export row schemas
+
+| Kind | Field evidence | Owner input needed before exposing an export |
+|---|---|---|
+| Orders | Spec §9.8 describes order numbers, branch and domain references, dates, states, frozen totals and line items. | Orders approves summary versus line detail, customer references, notes, status/date filters and branch reach. |
+| Customers | Spec §9.6 describes customer and consent records. | Customer owner and Privacy approve disclosure and redaction of contact information, notes, consent and merge history by role and branch. |
+| Vehicles | Spec §9.6 describes plates, vehicles and ownership history. | Vehicle owner and Privacy approve disclosure of plates, VIN, old owners and mileage, and ownership/date scope. |
+| Payments | Spec §9.9 describes tender, amount and currency, receiver, time and state. | Finance approves the source, tender/refund/correction grouping, dates and permissions. The private journal schema does not supply the Payments export. |
+| Attendance | Spec §9.5 describes worker and branch, shift dates and times, lateness, early departure and state. | Attendance and Privacy approve branch, worker and date scope, correction visibility and the field allowlist. Raw location, biometrics and attempt internals require separate decisions. |
+| Reports | Spec §§6.11–6.12 and §10.1 describe metrics and date, branch and format filters. | Finance and report owners approve each report's measures, columns, groupings, time zone, currencies, disclosure scope and reconciliation fixtures. |
+
+Ownership of Data Exchange implementation remains with Mostafa. Ahmed approves exact tenant and branch permission checks for each kind. Generic `data.import` and `data.export` assignments in the role catalogue do not settle the Worker and offboarding exceptions. Storage and Operations need to approve the object identifier, how its tenant/branch/scope are checked at download, link lifetime, publication time and seven-day expiry, legal holds, cleanup actor and retry behavior. The expiry field in private metadata records a deadline. It does not authorize object deletion. [Default role catalogue](../../Backend/src/Common/Rbac/Default_Roles.ts) · [External dependencies](EXTERNAL_DEPENDENCIES_AND_APPROVALS.md)
+
+The proposal for Station exports starts the seven-day clock when the completed artifact is published. Download must recheck scope and deadline before issuing a link that expires within the job's remaining lifetime. A dedicated cleanup actor should recheck expiry, legal hold and the immutable artifact identity under a lease before removing an object. Retries should treat a missing object as complete only after the adapter confirms the same identity. Storage and Privacy must approve this lifecycle and the failure recovery rules before scheduling cleanup.
+
+## Approved offline workflow
+
+Mostafa approved a local synthetic preview and report with counts, row and column coordinates and fixed error codes. The caller supplies a validation profile. The command never queries tenant tables, advertises a Station route or emits source cells. The file is created for the local operator. The published ExcelJS 4.4.0 release remains affected by an open advisory. The approved alternative, `write-excel-file` 4.1.1 with patched `fflate` 0.8.3, is restricted to the development report tool. A deployed workbook writer and business exports still need a separate approval. [Offline commands](../../Backend/Tooling/Workbook/README.md) · [ExcelJS advisory](https://github.com/advisories/GHSA-jf4h-9vf8-6gmp) · [fflate patch](https://github.com/101arrowz/fflate/releases/tag/v0.8.3)
+
+Mostafa's next step is to collect one signed-off template contract and its synthetic fixtures from the relevant domain owner. Services has an existing catalogue schema. Ask Catalog, Orders and Ahmed to approve stable identifiers, tax and price rules, branch authority and the confirmation path before implementing a scoped write adapter.

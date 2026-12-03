@@ -1,9 +1,24 @@
 import { crc32 } from 'node:zlib';
 import { fromBufferPromise, type ZipFile } from 'yauzl';
-import { workbookLimits, Workbook_Rejection, worksheetPart, type Workbook_Limits } from './Workbook_Policy';
+import type { Workbook_Literals } from './Workbook_Literals';
+import {
+  workbookLimits,
+  Workbook_Rejection,
+  worksheetPart,
+  worksheetRelationshipsPart,
+  type Workbook_Limits,
+} from './Workbook_Policy';
 import { inspectXml, verifyWorkbookParts, type Workbook_Parts, type Workbook_Shape } from './Workbook_Xml';
 
-const directoryNames = new Set(['_rels/', 'docProps/', 'xl/', 'xl/_rels/', 'xl/worksheets/', 'xl/theme/']);
+const directoryNames = new Set([
+  '_rels/',
+  'docProps/',
+  'xl/',
+  'xl/_rels/',
+  'xl/worksheets/',
+  'xl/worksheets/_rels/',
+  'xl/theme/',
+]);
 const partNames = new Set([
   '[Content_Types].xml',
   '_rels/.rels',
@@ -16,7 +31,11 @@ const partNames = new Set([
   'xl/theme/theme1.xml',
 ]);
 
-async function scanArchive(archive: ZipFile, caps: Workbook_Limits): Promise<Workbook_Shape> {
+async function scanArchive(
+  archive: ZipFile,
+  caps: Workbook_Limits,
+  literals?: Workbook_Literals,
+): Promise<Workbook_Shape> {
   const names = new Set<string>();
   const parts: Workbook_Parts = {
     contentTypes: new Map(),
@@ -25,6 +44,7 @@ async function scanArchive(archive: ZipFile, caps: Workbook_Limits): Promise<Wor
     worksheetIds: [],
     worksheetParts: new Set(),
     shape: { worksheets: 0, rows: 0, cells: 0 },
+    literals,
   };
   let expanded = 0;
   try {
@@ -35,7 +55,10 @@ async function scanArchive(archive: ZipFile, caps: Workbook_Limits): Promise<Wor
       if (names.has(name)) throw new Workbook_Rejection('WORKBOOK_INVALID');
       names.add(name);
       const directory = directoryNames.has(name);
-      if ((!directory && !partNames.has(name) && !worksheetPart.test(name)) || entry.isEncrypted()) {
+      if (
+        (!directory && !partNames.has(name) && !worksheetPart.test(name) && !worksheetRelationshipsPart.test(name)) ||
+        entry.isEncrypted()
+      ) {
         throw new Workbook_Rejection('WORKBOOK_UNSUPPORTED');
       }
       if (entry.uncompressedSize > caps.partBytes || entry.uncompressedSize > caps.expandedBytes - expanded) {
@@ -71,6 +94,20 @@ export async function preflightWorkbook(
   bytes: Buffer,
   lowerLimits: Partial<Workbook_Limits> = {},
 ): Promise<Workbook_Shape> {
+  return openWorkbook(bytes, lowerLimits);
+}
+
+export async function readWorkbookLiterals(bytes: Buffer): Promise<Workbook_Literals> {
+  const literals: Workbook_Literals = { sheets: [], strings: [] };
+  await openWorkbook(bytes, { worksheets: 1 }, literals);
+  return literals;
+}
+
+async function openWorkbook(
+  bytes: Buffer,
+  lowerLimits: Partial<Workbook_Limits>,
+  literals?: Workbook_Literals,
+): Promise<Workbook_Shape> {
   const caps = { ...workbookLimits };
   for (const key of Object.keys(caps) as Array<keyof Workbook_Limits>) {
     const cap = lowerLimits[key];
@@ -85,7 +122,7 @@ export async function preflightWorkbook(
   }
   try {
     const archive = await fromBufferPromise(bytes, { strictFileNames: true, validateEntrySizes: true });
-    return await scanArchive(archive, caps);
+    return await scanArchive(archive, caps, literals);
   } catch (error) {
     if (error instanceof Workbook_Rejection) throw error;
     throw new Workbook_Rejection('WORKBOOK_INVALID');
