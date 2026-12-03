@@ -98,3 +98,9 @@ The Settings, baseline migration, and runtime ACL suites passed 21/21 tests with
 The [audit batch rehearsal](../../Backend/Tooling/Audit_Verification/README.md) runs the checkpoint-gated handler over two synthetic Stations using a read-only connection. Its success profile verifies both chains, including an older valid checkpoint. Its negative profile keeps processing and exits 1 for checkpoint mismatches, missing checkpoints, unknown tenants and unavailable connections. It emits fixed result codes and row counts. Both flows leave the audit rows unchanged.
 
 The audit batch and Access HTTP focused run passed 11/11 tests across two suites with zero skipped on Node 22.23.5 and disposable PostgreSQL 16.16. The three audit cases checked the subprocess codes, sanitized output and unchanged rows. Strict ACL/RLS passed, exit 0.
+
+## Worker schedule integrity
+
+Strict verification checks the exclusion constraint's active GiST index, exact operator classes and half-open date and time ranges. It also checks the tenant foreign key and the validated composite profile and creator foreign keys. Disposable tests drop the exclusion, Worker link or creator link in a rolled-back transaction and require a drift finding. Schedule writes and Attendance semantics still require the agreed contract.
+
+The focused run covered four suites for Worker schedules, runtime ACL, Access and onboarding. All 40/40 tests passed with zero skipped on Node 22.23.5 and disposable PostgreSQL 16.16. Strict ACL/RLS, lint, formatting, typecheck and build exited 0.

@@ -280,6 +280,36 @@ describe('Worker profiles and schedules on disposable PostgreSQL', () => {
     }
   });
 
+  it.each([
+    ['x', null, 'Worker schedule overlap constraint missing or changed: app.worker_schedules'],
+    [
+      'f',
+      'app.worker_profiles',
+      'Worker schedule foreign key missing or changed: app.worker_schedules -> app.worker_profiles',
+    ],
+    ['f', 'app.users', 'Worker schedule foreign key missing or changed: app.worker_schedules -> app.users'],
+  ])('detects a missing schedule integrity constraint (%s, %s)', async (kind, target, finding) => {
+    await migration.query('BEGIN');
+    try {
+      const {
+        rows: [constraint],
+      } = await migration.query<{ name: string }>(
+        `
+        SELECT conname AS name FROM pg_catalog.pg_constraint
+        WHERE conrelid = pg_catalog.to_regclass('app.worker_schedules') AND contype::text = $1
+          AND ($2::text IS NULL OR confrelid = pg_catalog.to_regclass($2))`,
+        [kind, target],
+      );
+      await migration.query(
+        `ALTER TABLE app.worker_schedules DROP CONSTRAINT ${migration.escapeIdentifier(constraint.name)}`,
+      );
+      const report = await inspectDatabaseAccess(migration);
+      await expect(verifyRuntimeAcl(migration, report)).resolves.toContain(finding);
+    } finally {
+      await migration.query('ROLLBACK');
+    }
+  });
+
   it('allows only the Station login to update a local Worker title through the narrow routine', async () => {
     const [app, ...others] = runtimeLogins;
     const update = (client: Client, worker = station.worker, title = 'Synthetic title') =>

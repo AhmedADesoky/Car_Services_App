@@ -683,6 +683,60 @@ async function inspectWorkerDirectory(client: Pick<Client, 'query'>): Promise<st
   return [];
 }
 
+async function inspectWorkerScheduleConstraints(client: Pick<Client, 'query'>): Promise<string[]> {
+  const { rows } = await client.query<{ kind: 'x' | 'f'; target: string | null; ready: boolean; definition: string }>(`
+    SELECT c.contype AS kind,
+           CASE c.confrelid
+             WHEN pg_catalog.to_regclass('app.tenants') THEN 'tenants'
+             WHEN pg_catalog.to_regclass('app.worker_profiles') THEN 'worker_profiles'
+             WHEN pg_catalog.to_regclass('app.users') THEN 'users'
+           END AS target,
+           c.convalidated AND NOT c.condeferrable AND (c.contype <> 'x' OR COALESCE(
+             i.indisvalid AND i.indisready AND ARRAY(
+               SELECT ns.nspname || '.' || oc.opcname
+               FROM unnest(i.indclass::oid[]) WITH ORDINALITY AS key(opclass, rank)
+               JOIN pg_catalog.pg_opclass oc ON oc.oid = key.opclass
+               JOIN pg_catalog.pg_namespace ns ON ns.oid = oc.opcnamespace
+               ORDER BY key.rank
+             ) = ARRAY['extensions.gist_uuid_ops', 'extensions.gist_uuid_ops', 'extensions.gist_int2_ops',
+                       'pg_catalog.range_ops', 'pg_catalog.range_ops'], false)) AS ready,
+           pg_catalog.pg_get_constraintdef(c.oid) AS definition
+    FROM pg_catalog.pg_constraint c
+    LEFT JOIN pg_catalog.pg_index i ON i.indexrelid = c.conindid
+    WHERE c.conrelid = pg_catalog.to_regclass('app.worker_schedules') AND c.contype IN ('x', 'f')
+  `);
+  const normalize = (definition: string) => definition.toLowerCase().replace(/\s+|\b(?:app|extensions)\./g, '');
+  // PostgreSQL omits the default operator classes when deparsing the constraint.
+  // The catalog query above checks those classes by their actual schema and name.
+  const expectedOverlap = normalize(`EXCLUDE USING gist (
+    tenant_id WITH =, worker_id WITH =, weekday WITH =,
+    daterange(valid_from, valid_to, '[)'::text) WITH &&,
+    numrange(EXTRACT(epoch FROM start_time), EXTRACT(epoch FROM end_time), '[)'::text) WITH &&
+  )`);
+  const exclusions = rows.filter(({ kind }) => kind === 'x');
+  const findings: string[] = [];
+  if (exclusions.length !== 1 || !exclusions[0].ready || normalize(exclusions[0].definition) !== expectedOverlap) {
+    findings.push('Worker schedule overlap constraint missing or changed: app.worker_schedules');
+  }
+
+  const bindings = [
+    ['tenant_id', 'tenants', 'id'],
+    ['tenant_id,worker_id', 'worker_profiles', 'tenant_id,id'],
+    ['tenant_id,created_by', 'users', 'tenant_id,id'],
+  ];
+  for (const [columns, target, references] of bindings) {
+    const expected = normalize(`FOREIGN KEY (${columns}) REFERENCES ${target}(${references})`);
+    if (
+      !rows.some(
+        (row) => row.kind === 'f' && row.target === target && row.ready && normalize(row.definition) === expected,
+      )
+    ) {
+      findings.push(`Worker schedule foreign key missing or changed: app.worker_schedules -> app.${target}`);
+    }
+  }
+  return findings;
+}
+
 /** The caller uses one repeatable-read transaction for this policy and the inspector's catalog evidence. */
 export async function verifyRuntimeAcl(client: Pick<Client, 'query'>, report: Db_Access_Report): Promise<string[]> {
   return [
@@ -692,5 +746,6 @@ export async function verifyRuntimeAcl(client: Pick<Client, 'query'>, report: Db
     ...(await inspectRoutines(client)),
     ...(await inspectIntegrityTriggers(client)),
     ...(await inspectWorkerDirectory(client)),
+    ...(await inspectWorkerScheduleConstraints(client)),
   ].sort();
 }
