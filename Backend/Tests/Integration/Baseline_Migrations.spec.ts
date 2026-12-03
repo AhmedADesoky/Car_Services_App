@@ -39,6 +39,7 @@ const forwardFiles = [
   '202612021700_Notifications_Inbox.sql',
   '202612021800_Settings_Worker_Discounts.sql',
   '202612022000_Accounting_Period_Locks.sql',
+  '202612022100_Data_Exchange_Metadata.sql',
 ];
 const allFiles = [...ORIGINAL_MIGRATION_FILES, ...upstreamFiles, ...forwardFiles];
 

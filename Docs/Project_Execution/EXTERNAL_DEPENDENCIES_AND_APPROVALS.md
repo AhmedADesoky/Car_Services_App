@@ -10,7 +10,7 @@ The [delivery tracker](MOSTAFA_MASTER_DELIVERY_TRACKER.md) holds the requirement
 | Omar and Ahmed | Provide approved tenant model assignment and face deletion contracts with transaction/retry semantics. | Atomic provisioning completion, face-retention scheduling and model rollback. |
 | Product and messaging provider owners | Approve provider environments, station credential storage/key ownership, signed receipt links, webhook verification and ambiguous-delivery reconciliation. | Live WhatsApp/SMS/email integration, notification delivery and invitation/OTP evidence. |
 | DevOps, repository and data owners | Approve hosting, environment-specific Redis TLS/ACL and quotas, deployment roles, CODEOWNERS handles, iOS CI/schemes, branch controls, Supabase operational connection tests, synthetic staging dataset and PITR drill. | Managed capacity, deployment, provider recovery, production readiness and hosted CI proof. |
-| Mostafa or local workstation administrator | Free local disk space and restore Docker Desktop to a writable state. The latest machine showed 158 MiB free and the containerd metadata store was read-only. | Repeat the complete Docker PostgreSQL suite, image build and non-root smoke. |
+| Mostafa or local workstation administrator | Make the pinned `node:22.23.5-alpine` base available for local image validation. The cached PostgreSQL and Redis containers passed this sprint. | Rebuild the current production image and rerun the non-root smoke. |
 | Security reviewer | Approve a scanner environment and image-archive access for Trivy. The previous local automatic review rejected the proprietary image mount into a third-party container. | Production image vulnerability scan evidence. |
 | Storage, privacy and Finance owners | Approve tenant data retention, holds, deletion authority, receipts and audit export views, and complete jurisdiction/provider rules. | Full export, tenant erasure, deletion certificate, accounting export and lawful retention. |
 
@@ -35,5 +35,16 @@ Local development uses disposable synthetic fixtures. Production infrastructure 
 |---|---|
 | Ahmed and product | Approve setting shapes and defaults for languages, currency, receipts, retention, discount caps and geofence defaults. The Settings API persists the explicit `arabic_indic_digits` and `worker_discount_allowed` flags. Orders still owns discount authorization, caps and snapshots. |
 | Ahmed and integration owners | Approve per-type integration schemas and secret envelopes, provider environments, destination validation for health checks, and safe status and redaction rules. The private schema has no runtime access. |
-| Ahmed and operations | Approve pg-boss schema ownership, queue migration actor, dedicated runner and audit reader logins, tenant routing, retry and idempotency semantics, checkpoint storage and private alerts. Keep mutation and enqueue atomic through the approved outbox. |
+| Ahmed and operations | Approve pg-boss schema ownership, queue migration actor, a queue-only runner login, a separate audit-reader login, and tenant enumeration. Approve checkpoint custody, first checkpoint for new or empty chains, monotonic advancement, retry policy and private alerts. The scheduled audit can run before the domain outbox. Mutation-origin producers require atomic outbox enqueue. |
 | Ahmed, domain and client owners | Publish notification producer event IDs and safe payloads, FCM/APNs configuration, encrypted device-token registration and lifecycle. The inbox reads only metadata for the current account. No runtime role can read payloads or write notification records. |
+
+## Next integration decisions
+
+| Owner | Decision and handoff |
+|---|---|
+| Ahmed Abdelsamad and Attendance | Publish effective-day and weekday numbering, station time zone, overnight and historical branch rules, and the Attendance schedule reader. Supply the canonical check-in challenge and ping schema before Mostafa wires device-integrity verification, consent or retention. |
+| Ahmed Abdelsamad and Finance | Approve who can close a journal month, the audited close operation, the separately scoped journal writer and the `OrderPaid` and `PaymentRefunded` event IDs and amount/currency rules. Mostafa can then expose the HTTP conflict and add synthetic load coverage for the tenant-month lock. |
+| Mostafa Tayar and domain/storage owners | Confirm the ExcelJS installation, the five template column maps, opaque upload/result object handles, signed URL scope and the per-domain preview/confirm/undo contract. The private metadata contains no workbook contents, raw validation errors or export filters. |
+| Mostafa Tayar, after Ahmed and operations approve the database identities | Wire the checkpointed nightly audit as the first pg-boss job. Verify queue/auditor privilege separation, TLS, retry, immutable checkpoint handling and alert failure propagation on a disposable database before a hosted rehearsal. |
+
+For the queue rehearsal, provision the schema and queues as the approved migration actor. Verify the pinned pg-boss version with `createSchema: false` and `migrate: false` for the worker login, including refusal to start on an outdated schema. [pg-boss configuration](https://github.com/timgit/pg-boss/blob/master/docs/api/constructor.md)

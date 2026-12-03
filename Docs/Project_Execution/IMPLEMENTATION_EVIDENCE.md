@@ -116,3 +116,13 @@ The integrated Access, onboarding, Worker schedule and runtime ACL run passed 40
 The migration adds a private, tenant-scoped month lock around the journal's existing `entry_date`. Posting, header edits, date moves and line edits serialize with month closure. The losing write either sees the closed period or receives a PostgreSQL serialization error on an older snapshot. Existing journal reads and per-entry locks remain. Runtime roles receive no table or function access. The future close API needs Finance authorization, an audit event and a mapping from `journal_period_locked` to `409 PERIOD_LOCKED`. A single tenant-month row coordinates these writes, so volume acceptance belongs with the eventual posting integration. [Period lock migration](../../Backend/Database/Migrations/202612022000_Accounting_Period_Locks.sql)
 
 Five focused suites passed 48/48 tests with strict ACL/RLS. The cases include rejected closed-month changes, rollback, authorization, drift, and both close/post orderings at `READ COMMITTED` and `REPEATABLE READ`. Lint, formatting, typecheck and build exited 0.
+
+## Import and export metadata
+
+Private import jobs, import row actions and export jobs now have forced tenant RLS and no runtime grants. The migration allows the published import and ordinary export types, bounds row ordinals and preview counts, retains the same-tenant confirmer and requester links, and protects row and job identities. File locations, workbook content, raw errors, export filters and confirm/undo execution await their contracts. [Migration](../../Backend/Database/Migrations/202612022100_Data_Exchange_Metadata.sql)
+
+The exchange, migration and runtime ACL focused run passed 25/25 tests across three suites. The final single-fixture regression on Node 22.23.5 and native PostgreSQL 16.16 passed 267/267 tests across 32 suites, zero skipped, with 91.32% selected-module line coverage. Both runs and strict ACL/RLS exited 0. Lint, formatting, typecheck, build and `git diff --check` exited 0.
+
+## Final local Docker regression
+
+The same 267/267 tests passed across 32 suites with zero skipped, strict ACL/RLS and 91.32% selected-module line coverage on the cached, pinned PostgreSQL 16/pgvector Docker image. The standalone Redis test passed 1/1 using its pinned Docker image. Both used the local Unix socket and disposable loopback containers and exited 0. The local image cache lacked `node:22.23.5-alpine`, so the production image rebuild and non-root smoke were not run. Hosted CI and managed database checks remain pending.

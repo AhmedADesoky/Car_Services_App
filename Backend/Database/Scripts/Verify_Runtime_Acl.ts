@@ -11,6 +11,9 @@ const COMPANY_RECORDS = new Set(['platform_audit_logs', 'station_requests']);
 const TENANT_TABLES = [
   'branches',
   'devices',
+  'export_jobs',
+  'import_jobs',
+  'import_rows',
   'integrations',
   'journal_entries',
   'journal_lines',
@@ -184,6 +187,14 @@ const ROUTINES: Record<string, Routine_Rule> = {
     '754a01bc5c5086f4cb391d15791fa72eaa3942ce80bcb68dec4e6171dd2de2ac',
     true,
   ],
+  'guard_data_exchange_identity()': [
+    false,
+    'plpgsql',
+    'v',
+    'trigger',
+    '627e162114cd7d8f1f5112d63797f07330feb3ee29577d627efc411703750f85',
+    true,
+  ],
   'require_journal_balance()': [
     false,
     'plpgsql',
@@ -226,6 +237,9 @@ const INTEGRITY_TRIGGERS = [
   ['journal_lines', 'journal_lines_reject_truncate', 'reject_journal_truncate', 34, false],
   ['journal_periods', 'journal_period_guard', 'guard_journal_period', 27, false],
   ['journal_periods', 'journal_periods_reject_truncate', 'reject_journal_truncate', 34, false],
+  ['import_jobs', 'import_jobs_identity_guard', 'guard_data_exchange_identity', 19, false, 'Data exchange'],
+  ['import_rows', 'import_rows_identity_guard', 'guard_data_exchange_identity', 19, false, 'Data exchange'],
+  ['export_jobs', 'export_jobs_identity_guard', 'guard_data_exchange_identity', 19, false, 'Data exchange'],
   ['tenants', 'trg_tenants_updated', 'touch_updated_at', 19, false],
   ['tenants', 'provision_default_ledger_accounts', 'provision_default_ledger_accounts', 5, false],
 ] as const;
@@ -314,6 +328,9 @@ async function inspectGrants(client: Pick<Client, 'query'>, report: Db_Access_Re
     findings.add('Ledger accounts must be owned by the migration owner');
   }
   for (const table of [
+    'export_jobs',
+    'import_jobs',
+    'import_rows',
     'integrations',
     'journal_entries',
     'journal_lines',
@@ -645,7 +662,7 @@ async function inspectIntegrityTriggers(client: Pick<Client, 'query'>): Promise<
     [[...new Set(INTEGRITY_TRIGGERS.map(([relation]) => relation))]],
   );
 
-  const findings = INTEGRITY_TRIGGERS.flatMap(([relation, name, routine, type, deferred]) =>
+  const findings = INTEGRITY_TRIGGERS.flatMap(([relation, name, routine, type, deferred, area]) =>
     rows.some(
       (row) =>
         row.relation === relation &&
@@ -660,7 +677,7 @@ async function inspectIntegrityTriggers(client: Pick<Client, 'query'>): Promise<
     )
       ? []
       : [
-          `${relation === 'tenants' ? 'Provisioning' : relation.startsWith('journal_') ? 'Journal' : 'Audit'} integrity trigger missing or changed: app.${relation}.${name}`,
+          `${area ?? (relation === 'tenants' ? 'Provisioning' : relation.startsWith('journal_') ? 'Journal' : 'Audit')} integrity trigger missing or changed: app.${relation}.${name}`,
         ],
   );
 
