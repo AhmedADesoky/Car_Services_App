@@ -123,7 +123,7 @@ Private import jobs, import row actions and export jobs now have forced tenant R
 
 The exchange, migration and runtime ACL focused run passed 25/25 tests across three suites. The final single-fixture regression on Node 22.23.5 and native PostgreSQL 16.16 passed 267/267 tests across 32 suites, zero skipped, with 91.32% selected-module line coverage. Both runs and strict ACL/RLS exited 0. Lint, formatting, typecheck, build and `git diff --check` exited 0.
 
-## Final local Docker regression
+## Starting checkpoint at `7428c56`
 
 The same 267/267 tests passed across 32 suites with zero skipped, strict ACL/RLS and 91.32% selected-module line coverage on the cached, pinned PostgreSQL 16/pgvector Docker image. The standalone Redis test passed 1/1 using its pinned Docker image. Both used the local Unix socket and disposable loopback containers and exited 0. The local image cache lacked `node:22.23.5-alpine`, so the production image rebuild and non-root smoke were not run. Hosted CI and managed database checks remain pending.
 
@@ -141,3 +141,25 @@ docker run --rm --interactive --network none --read-only --cap-drop ALL \
 ```
 
 The smoke exited 0 with Node `v22.23.5`, UID and GID 1000, `NODE_ENV=production`, two valid compiled entrypoints, excluded development tools and a native Argon2 hash and verification. `actionlint` passed the changed workflow. The check runs without starting either HTTP application. Hosted GitHub Actions, Trivy and managed connectivity still require separate evidence.
+
+The final implementation snapshot `e91a4fa` rebuilt successfully from its committed production inputs. The image ID was `sha256:7b0c5ffecdc48eaf884a626f47f147783db17dcbf33081661c11279d14b25219`. The offline smoke passed again, and a separate check confirmed that `yauzl` and `saxes` were absent from production dependencies. All three commands exited 0.
+
+## Private data integrity and restore verification
+
+On Node 22.23.5 and native PostgreSQL 16.16, `npm run test:phase1a -- Tests/Integration/Runtime_Acl.spec.ts Tests/Integration/Data_Exchange_Metadata.spec.ts Tests/Integration/Journal_Period_Locks.spec.ts` passed 31/31 across three suites and strict ACL/RLS. The catalog check now requires valid ordered tenant keys and their enforcement triggers for the private import, export and journal-month tables. Disposable drift cases cover unvalidated and disabled foreign keys, an export requester binding without tenant scope and the missing month key.
+
+The [native logical restore rehearsal](../../Backend/Tooling/Recovery/README.md) with the stricter verifier passed 1/1 and strict ACL/RLS. It restored a 266,079-byte archive in 211 ms and preserved 30 migration records, three synthetic stations, nine users, two balanced journals and one closed month. A restored closed month rejected new posting and line edits. A peer tenant could post in the same month under rollback. Station, Platform and usage logins remained denied. Both commands exited 0. Managed PITR, staging restore and finance APIs remain open.
+
+## Offline workbook structure validation
+
+The [local preflight CLI](../../Backend/Tooling/Workbook/README.md) inspects a bounded `.xlsx` file and emits only sheet, row and cell counts. The parser checks ZIP and XML integrity, internal workbook relationships and resource bounds without extracting entries or opening relationships. Live domain validation, previews, confirmation, undo and export remain gated by the contracts in [Ahmed's decision register](AHMED_APPROVALS.md).
+
+The focused workbook suite passed 7/7 on Node 22.23.5, including real subprocess success and failure, redacted output and acceptance of 10,000 declared rows with rejection of the next row. The pinned ZIP and XML dependencies are development-only. The lock contains no ExcelJS because of the open advisory against the current release. `npm ci`, both audit gates, lint, formatting, typecheck and build exited 0. The full dependency audit reports three existing moderate development findings and the production audit reports zero. [ExcelJS advisory](https://github.com/advisories/GHSA-jf4h-9vf8-6gmp)
+
+## Final ownership sprint regression
+
+The committed `e91a4fa` source and lock passed `npm run test:phase1a -- --coverage` on Node 22.23.5 with native PostgreSQL 16.16 and again with the pinned Docker PostgreSQL 16/pgvector image. Both complete runs exited 0 with 276/276 tests, 33/33 suites, zero skipped, 91.32% selected-module line coverage and strict ACL/RLS. The earlier native attempts hit disk exhaustion during fixture setup and execution. The final native run passed in a single fixture after space became available. `npm run test:redis-limits` passed 1/1 on pinned local Docker Redis, exit 0. Lint, formatting, typecheck and build also exited 0 against the committed snapshot.
+
+The native restore rehearsal rerun at `e91a4fa` passed 1/1 with strict ACL/RLS and exit 0. It restored a 266,074-byte archive in 205 ms and repeated the journal, month lock, migration history and access checks.
+
+All database and Redis sessions in this verification used disposable local services. Hosted GitHub Actions, operational TLS and pooler compatibility, the approved image scan and managed recovery still need separate execution evidence.
