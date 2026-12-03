@@ -94,7 +94,8 @@ private val BarHeight = 68.dp
  * drawn in the same thin "invisible" line style as the others, set apart by a teal→amber hairline ring and a soft glow.
  */
 @Composable
-fun FloatingNavBar(items: List<NavItem>, selected: Int, onSelect: (Int) -> Unit, onCenter: () -> Unit, centerLabel: String, modifier: Modifier = Modifier) {
+/** onCenter = null hides the centre scan orb (the user cannot start orders). */
+fun FloatingNavBar(items: List<NavItem>, selected: Int, onSelect: (Int) -> Unit, onCenter: (() -> Unit)?, centerLabel: String, modifier: Modifier = Modifier) {
     val half = items.size / 2
     Box(modifier.fillMaxWidth().navigationBarsPadding().padding(start = 14.dp, end = 14.dp, bottom = 12.dp)) {
         Row(
@@ -105,7 +106,7 @@ fun FloatingNavBar(items: List<NavItem>, selected: Int, onSelect: (Int) -> Unit,
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceEvenly,
         ) {
             items.take(half).forEachIndexed { i, item -> NavTab(item, i == selected) { onSelect(i) } }
-            ScanTab(centerLabel, onCenter)
+            if (onCenter != null) ScanTab(centerLabel, onCenter)
             items.drop(half).forEachIndexed { j, item -> NavTab(item, half + j == selected) { onSelect(half + j) } }
         }
     }

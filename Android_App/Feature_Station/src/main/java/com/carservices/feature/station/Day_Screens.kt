@@ -1,5 +1,7 @@
 package com.carservices.feature.station
 
+import androidx.compose.material.icons.outlined.Person
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -90,139 +92,6 @@ import com.carservices.core.designsystem.ToggleRow
 import com.carservices.core.designsystem.l
 import kotlinx.coroutines.delay
 
-/* ===================================================================== 03 check-in (face + GPS) */
-
-@Composable
-fun CheckInScreen(nav: StationNav) {
-    // 0 ready · 1 look · 2 blink · 3 turn · 4 verifying · 5 done  (UI simulation; the face + liveness engines drive this later)
-    var step by remember { mutableIntStateOf(0) }
-    LaunchedEffect(step) { if (step in 1..4) { delay(if (step == 4) 1400 else 1500); step++ } }
-    val state = when (step) { 0 -> FaceScanState.Idle; in 1..3 -> FaceScanState.Scanning; 4 -> FaceScanState.Verifying; else -> FaceScanState.Success }
-    val cue = when (step) { 2 -> FaceCue.Blink; 3 -> FaceCue.TurnLeft; 4 -> FaceCue.Hold; else -> FaceCue.Look }
-    val prompt = when (step) {
-        0 -> l("Center your face in the circle", "ضع وجهك داخل الدائرة")
-        1 -> l("Look straight at the camera", "انظر مباشرة إلى الكاميرا")
-        2 -> l("Blink slowly", "ارمش ببطء")
-        3 -> l("Turn your head left", "أدر رأسك لليسار")
-        4 -> l("Hold still… verifying", "اثبت… جارٍ التحقق")
-        else -> l("Identity confirmed", "تم تأكيد الهوية")
-    }
-    CarPage(
-        title = l("Face check-in", "تسجيل الحضور بالوجه"), subtitle = l("Shuwaikh branch · Shift 08:00", "فرع الشويخ · وردية ٠٨:٠٠"), onBack = nav::back,
-        bottomBar = {
-            FloatingActionBar {
-                when (step) {
-                    0 -> CarButton(l("Start face check", "ابدأ التحقق بالوجه"), { step = 1 }, icon = Icons.Outlined.Face, )
-                    5 -> CarButton(l("Continue", "متابعة"), { nav.replace(Screen.CheckInOk) }, icon = Icons.Outlined.CheckCircle, tone = CarColors.Teal)
-                    else -> CarButton(l("Scanning…", "جارٍ المسح…"), {}, enabled = false, tone = CarColors.Teal)
-                }
-                GhostButton(l("Having trouble? Ask your manager", "مشكلة؟ اطلب من المدير"), { nav.replace(Screen.CheckInRefused) }, Modifier.fillMaxWidth())
-            }
-        },
-    ) {
-        item {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
-                ScanChip("LIVE", CarColors.Orange, live = true, light = true)
-                ScanChip(l("Liveness on", "التحقق الحي"), CarColors.Teal, light = true)
-                ScanChip("GPS ±8 m", CarColors.Teal, light = true)
-            }
-        }
-        item { FaceScanner(progress = (step / 4f).coerceAtMost(1f), state = state, modifier = Modifier.padding(horizontal = 20.dp), light = true) }
-        item {
-            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                FaceCueLine(cue, prompt, light = true)
-                Spacer(Modifier.height(12.dp))
-                CueDots(5, (step - 1).coerceIn(0, 4), light = true)
-            }
-        }
-        item {
-            GlassCard(padding = 14.dp) {
-                Text(l("VERIFICATION", "التحقق"), style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.4.sp), color = CarColors.TextSecondary)
-                VerifyRow(l("Inside the branch", "داخل الفرع"), l("40 m from centre · real GPS", "٤٠ م من المركز · GPS حقيقي"), Icons.Outlined.GpsFixed, CheckStatus.Passed)
-                VerifyRow(l("Live person", "شخص حي"), l("Blink + head turn", "رمشة + إدارة الرأس"), Icons.Outlined.Verified,
-                    when { step >= 4 -> CheckStatus.Passed; step >= 1 -> CheckStatus.Working; else -> CheckStatus.Waiting })
-                VerifyRow(l("Face match", "تطابق الوجه"), if (step >= 5) l("98.6% match · Karim Adel", "تطابق ٩٨٫٦٪ · كريم عادل") else l("Compared on this phone", "تتم المقارنة على هذا الهاتف"), Icons.Outlined.Face,
-                    when { step >= 5 -> CheckStatus.Passed; step == 4 -> CheckStatus.Working; else -> CheckStatus.Waiting })
-            }
-        }
-        item {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Shield, null, tint = CarColors.Teal, modifier = Modifier.size(14.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(l("Your photo never leaves the phone, only a secure template.", "صورتك لا تغادر الهاتف، فقط قالب آمن."), color = CarColors.TextSecondary, fontSize = 12.sp)
-            }
-        }
-    }
-}
-
-/* ======================================================================= 04 confirmed / 05 refused */
-
-@Composable
-fun CheckInResultScreen(nav: StationNav, ok: Boolean) {
-    var shown by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { shown = true }
-    val pop by animateFloatAsState(if (shown) 1f else 0.4f, spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessLow), label = "pop")
-    val accent = if (ok) CarColors.Teal else CarColors.Orange
-    CarPage(title = if (ok) Screen.CheckInOk.title() else Screen.CheckInRefused.title(), onBack = nav::back,
-        bottomBar = { FloatingActionBar { CarButton(if (ok) l("Go to my orders", "إلى طلباتي") else l("Try again", "حاول مرة أخرى"), { if (ok) nav.home() else nav.replace(Screen.CheckIn) }, tone = if (ok) CarColors.Navy else CarColors.Orange) } }) {
-        item {
-            Column(Modifier.fillMaxWidth().padding(top = 30.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.scale(pop)) { Glyph(if (ok) Icons.Outlined.CheckCircle else Icons.Outlined.Block, size = 120.dp, active = true, tint = accent) }
-                Spacer(Modifier.height(20.dp))
-                Text(if (ok) l("You're checked in", "تم تسجيل حضورك") else l("We couldn't check you in", "تعذّر تسجيل حضورك"), style = MaterialTheme.typography.headlineMedium, color = CarColors.Navy, textAlign = TextAlign.Center)
-                Text(if (ok) l("08:57 · 3 minutes early. Have a good shift!", "٠٨:٥٧ · قبل الموعد بـ٣ دقائق. وردية موفقة!") else l("Your location is outside the branch (310 m away).", "موقعك خارج الفرع (على بعد ٣١٠ م)."), style = MaterialTheme.typography.bodyLarge, color = CarColors.TextSecondary, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
-            }
-        }
-        item {
-            GlassCard {
-                if (ok) {
-                    KeyValue(l("Branch", "الفرع"), l("Shuwaikh", "الشويخ"))
-                    KeyValue(l("Face match", "تطابق الوجه"), "98.6%", valueColor = CarColors.Teal)
-                    KeyValue(l("Live check", "التحقق الحي"), l("Passed", "ناجح"), valueColor = CarColors.Teal)
-                    KeyValue(l("Shift ends", "نهاية الوردية"), "17:00")
-                } else {
-                    CarRow(l("Move closer to the branch", "اقترب من الفرع"), l("Check-in works within 100 m", "التسجيل يعمل في نطاق ١٠٠ م"), icon = Icons.Outlined.GpsFixed)
-                    CarRow(l("Use good light", "استخدم إضاءة جيدة"), l("Face the light, remove sunglasses", "واجه الضوء وانزع النظارة"), icon = Icons.Outlined.Face)
-                    CarRow(l("Still stuck?", "ما زالت المشكلة؟"), l("Your manager can approve it manually", "يمكن للمدير الموافقة يدوياً"), icon = Icons.Outlined.Shield)
-                }
-            }
-        }
-    }
-}
-
-/* ============================================================================= 06 check-out */
-
-@Composable
-fun CheckOutScreen(nav: StationNav) {
-    CarPage(title = Screen.CheckOut.title(), subtitle = l("Today", "اليوم"), onBack = nav::back,
-        bottomBar = { FloatingActionBar { CarButton(l("Check out with my face", "سجّل الانصراف بوجهك"), { nav.home() }, icon = Icons.Outlined.Face) } }) {
-        item {
-            NavyCard {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    RingProgress(0.94f, size = 104.dp, stroke = 9.dp, color = CarColors.Amber, track = Color.White.copy(alpha = 0.1f)) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) { BigNumber("7:32", Color.White, 24); Text(l("hours", "ساعة"), color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp) }
-                    }
-                    Spacer(Modifier.width(18.dp))
-                    Column {
-                        Text(l("Great shift!", "وردية رائعة!"), color = Color.White, style = MaterialTheme.typography.titleMedium)
-                        Text(l("08:57 → 16:29", "٠٨:٥٧ ← ١٦:٢٩"), color = CarColors.TealGlow, style = MaterialTheme.typography.bodyMedium)
-                        Text(l("Break 45 min", "استراحة ٤٥ د"), color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-            }
-        }
-        item {
-            GlassCard {
-                SectionTitle(l("Work done", "العمل المنجز"))
-                KeyValue(l("Jobs finished", "أعمال منجزة"), "9", strong = true)
-                KeyValue(l("Cars served", "سيارات"), "6")
-                KeyValue(l("Average job time", "متوسط وقت العمل"), l("31 min", "٣١ د"))
-                KeyValue(l("Customer rating", "تقييم العملاء"), "4.8 ★", valueColor = CarColors.Amber)
-            }
-        }
-    }
-}
-
 /* ========================================================================= S2 password + 2FA */
 
 @Composable
@@ -304,33 +173,49 @@ private fun QrMock() {
 /* ============================================================================= W7 my profile */
 
 @Composable
-fun MyProfileScreen(nav: StationNav, userName: String) {
+fun MyProfileScreen(nav: StationNav, userName: String, repo: StationRepository) {
+    val vm = androidx.lifecycle.viewmodel.compose.viewModel(key = "my-profile") { MyProfileViewModel(repo) }
+    val s by vm.state.collectAsStateWithLifecycle()
+    val p = s.profile
+    var phone by remember(p?.phone) { mutableStateOf(p?.phone ?: "") }
+    var editing by remember { mutableStateOf(false) }
     CarPage(title = Screen.W7.title(), onBack = nav::back) {
         item {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Avatar(userName.ifBlank { "Me" }, size = 92.dp)
+                Avatar(p?.fullNameEn ?: userName.ifBlank { "Me" }, size = 92.dp)
                 Spacer(Modifier.height(10.dp))
-                Text(userName, style = MaterialTheme.typography.headlineSmall, color = CarColors.Navy)
-                StatusPill(l("Owner · Shuwaikh", "مالك · الشويخ"), CarColors.Teal, Modifier.padding(top = 6.dp))
+                Text(p?.fullNameEn ?: userName, style = MaterialTheme.typography.headlineSmall, color = CarColors.Navy)
+                StatusPill(listOfNotNull(p?.roles?.firstOrNull()?.let { roleLabel(it) }, p?.primaryBranch?.name).joinToString(" · ").ifBlank { "—" }, CarColors.Teal, Modifier.padding(top = 6.dp))
             }
         }
+        item { ErrorNote(s.error) }
         item {
             GlassCard(padding = 8.dp) {
-                CarRow(l("Phone", "الهاتف"), "+965 9000 0000", icon = Icons.Outlined.Phone, onClick = {})
-                CarRow(l("Email", "البريد"), "owner@station.example", icon = Icons.Outlined.Email, onClick = {})
-                CarRow(l("Language", "اللغة"), l("English", "العربية"), icon = Icons.Outlined.Language, onClick = {})
-                CarRow(l("Password & 2-step", "كلمة المرور والتحقق"), l("Changed 12 days ago", "تم التغيير منذ ١٢ يوماً"), icon = Icons.Outlined.Lock, onClick = { nav.open(Screen.S2) })
+                CarRow(l("Username", "اسم المستخدم"), p?.username?.let { "@$it" } ?: "—", icon = Icons.Outlined.Person)
+                CarRow(l("Phone", "الهاتف"), p?.phone ?: l("Not set - needed for password reset codes", "غير محدد - مطلوب لرموز استعادة كلمة المرور"), icon = Icons.Outlined.Phone, onClick = { editing = !editing })
+                CarRow(l("Language", "اللغة"), if (p?.locale == "en") "English" else "العربية", icon = Icons.Outlined.Language,
+                    onClick = { vm.save(null, if (p?.locale == "en") "ar" else "en") })
+                CarRow(l("Password & 2-step", "كلمة المرور والتحقق"), l("Change your password", "غيّر كلمة المرور"), icon = Icons.Outlined.Lock, onClick = { nav.open(Screen.S2) })
             }
         }
-        item { SectionTitle(l("This month", "هذا الشهر")) }
-        item {
+        if (editing) item {
             GlassCard {
-                KeyValue(l("Days worked", "أيام العمل"), "18 / 22")
-                KeyValue(l("On time", "في الموعد"), "94%", valueColor = CarColors.Teal)
-                KeyValue(l("Jobs finished", "أعمال منجزة"), "143")
+                SoftField(l("Mobile", "الهاتف"), phone, { phone = it }, icon = Icons.Outlined.Phone, placeholder = "+965 5xxx xxxx")
+                Spacer(Modifier.height(10.dp))
+                CarButton(if (s.busy) l("Saving…", "جارٍ الحفظ…") else l("Save", "حفظ"), { vm.save(phone, null); editing = false }, enabled = !s.busy && phone.length >= 8)
             }
         }
-        item { GlassCard(padding = 8.dp) { ToggleRow(l("Quick unlock with fingerprint", "فتح سريع بالبصمة"), icon = Icons.Outlined.Shield) } }
+        if (s.saved) item { StatusPill(l("Saved", "تم الحفظ"), CarColors.Teal) }
+        if (p?.hasWorkerProfile == true) {
+            item { SectionTitle(l("My work", "عملي")) }
+            item {
+                GlassCard {
+                    KeyValue(l("Employee code", "رقم الموظف"), p.employeeCode)
+                    KeyValue(l("Branches", "الفروع"), p.branches.joinToString { it.name }.ifBlank { "—" })
+                    KeyValue(l("Shifts per week", "الورديات أسبوعياً"), "${p.schedule.size}")
+                }
+            }
+        }
     }
 }
 

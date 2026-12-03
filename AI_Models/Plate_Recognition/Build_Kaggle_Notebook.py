@@ -1,17 +1,21 @@
-"""Builds Plate_Full_Pipeline_Kaggle.ipynb from Plate_Full_Pipeline_Kaggle.py (percent format: "# %%" cells).
+"""Builds the single Kaggle notebooks (.ipynb) from their percent-format sources ("# %%" cells).
 
-Edit the .py file (easy to diff and test as a plain script), then run:
-    python Build_Kaggle_Notebook.py
+Edit the .py file (easy to diff and test as a plain script), then run (from AI_Models/Plate_Recognition):
+    python Build_Kaggle_Notebook.py            # all three: plate, face recognition, face liveness
+    python Build_Kaggle_Notebook.py <file.py>  # just one
 """
 import json
+import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-SOURCE = HERE / "Plate_Full_Pipeline_Kaggle.py"
-TARGET = HERE / "Plate_Full_Pipeline_Kaggle.ipynb"
+SOURCES = [HERE / "Plate_Full_Pipeline_Kaggle.py",
+           HERE.parent / "Face_Recognition" / "Face_Full_Pipeline_Kaggle.py",
+           HERE.parent / "Face_Liveness" / "Liveness_Full_Pipeline_Kaggle.py"]
 
 
-def build() -> None:
+def build(SOURCE: Path) -> None:
+    TARGET = SOURCE.with_suffix(".ipynb")
     cells, kind, buffer = [], None, []
 
     def flush():
@@ -48,9 +52,10 @@ def build() -> None:
         "nbformat": 4,
         "nbformat_minor": 5,
     }
-    TARGET.write_text(json.dumps(notebook, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    TARGET.write_text(json.dumps(notebook, ensure_ascii=False, indent=1) + "\n", encoding="utf-8", newline="\n")
     print(f"wrote {TARGET.name}: {len(cells)} cells")
 
 
 if __name__ == "__main__":
-    build()
+    for source in ([Path(a).resolve() for a in sys.argv[1:]] or SOURCES):
+        build(source)

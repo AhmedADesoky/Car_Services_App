@@ -65,9 +65,10 @@ describeDb('Station identity: real accounts', () => {
 
   afterAll(async () => {
     if (admin) {
+      await (await import('../Helpers/Test_Station')).releaseSeedTestDevices(admin).catch(() => undefined);
       if (customRoleId) await admin.query(`DELETE FROM app.roles WHERE id = $1`, [customRoleId]);
       await admin.query(`DELETE FROM app.refresh_tokens WHERE user_id = $1`, [userId]);
-      await admin.query(`UPDATE app.devices SET user_id = NULL WHERE user_id = $1`, [userId]);
+      await admin.query(`UPDATE app.devices SET user_id = NULL, revoked_at = now() WHERE user_id = $1`, [userId]);
       await admin.query(`DELETE FROM app.users WHERE id = $1`, [userId]);
       await admin.end();
     }

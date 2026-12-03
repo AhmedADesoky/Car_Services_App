@@ -1,0 +1,16 @@
+# gitleaks configuration (Security_Ci "Secrets" job). Uses the default rule set and only allow-lists
+# placeholders that are documented as such - never add a real secret's file here.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Documented placeholders and test-only values"
+paths = [
+  '''Backend/\.env\.example''',
+  '''(^|/)package-lock\.json$''',
+  '''Docs/.*\.pdf$''',
+]
+regexes = [
+  '''YOUR-[A-Z0-9-]+''',
+  '''Test_Pass_2026''',
+]

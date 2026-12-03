@@ -2,6 +2,8 @@ import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { Station_Audit } from '../Common/Audit/Station_Audit';
+import { Crypto_Service } from '../Common/Security/Crypto_Service';
 import { Platform_Access_Guard } from './Common/Platform_Access_Guard';
 import { Platform_Audit } from './Common/Platform_Audit';
 import { loadPlatformConfig, PLATFORM_CONFIG } from './Common/Platform_Config';
@@ -31,6 +33,7 @@ import { Team_Controller } from './Modules/Team_Controller';
     { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_GUARD, useClass: Platform_Access_Guard },
     Platform_Db, Platform_Crypto, Platform_Audit, Platform_Auth_Service, Stations_Service,
+    Crypto_Service, Station_Audit,   // per-station key + station audit chain, opened at station creation
   ],
 })
 export class Platform_App_Module {}

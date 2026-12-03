@@ -118,6 +118,7 @@ export class Station_Access_Guard implements CanActivate {
       permissions: row.permissions,
       permVersion: claims.perm_v,
       restricted,
+      ip: request.ip,
     });
     return true;
   }

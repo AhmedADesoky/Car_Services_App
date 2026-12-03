@@ -4,6 +4,8 @@
  */
 import { readdirSync, readFileSync } from 'fs';
 import { PERMISSIONS } from '../../src/Common/Rbac/Default_Roles';
+import { loadConfig } from '../../src/Common/Config/App_Config';
+import { Storage_Service } from '../../src/Common/Storage/Storage_Service';
 import { join } from 'path';
 import { Client } from 'pg';
 import { appDbPassword, migrationConfig, platformDbPassword } from './Db_Env';
@@ -17,8 +19,12 @@ async function ensureRole(client: Client, role: 'app_rw' | 'platform_rw', rawPas
   if (rowCount === 0) {
     await client.query(`CREATE ROLE ${role} LOGIN NOBYPASSRLS NOINHERIT PASSWORD ${password}`);
     console.log(`Created role ${role}`);
-  } else {
+  } else if (process.env.ROTATE_DB_PASSWORDS === '1') {
+    // Only on request: changing the password makes the Supabase pooler refuse this role until its pool reconnects.
     await client.query(`ALTER ROLE ${role} WITH LOGIN NOBYPASSRLS PASSWORD ${password}`);
+    console.log(`Rotated password of ${role} (update DATABASE_URL / PLATFORM_DATABASE_URL to match)`);
+  } else {
+    await client.query(`ALTER ROLE ${role} WITH LOGIN NOBYPASSRLS`);   // keep the safety attributes, leave the password
   }
 }
 
@@ -63,6 +69,10 @@ async function main(): Promise<void> {
     console.log(`Permission catalogue synced (${PERMISSIONS.length}).`);
     // schema_migrations is internal: the API role must not see it
     await client.query('REVOKE ALL ON app.schema_migrations FROM app_rw, platform_rw');
+    // private file bucket (order photos, voice notes, consented plate photos): 5 MB, allowed types enforced by storage
+    if (process.env.SUPABASE_URL && process.env.SUPABASE_SECRET_KEY) {
+      console.log(`Storage bucket ${await new Storage_Service(loadConfig()).ensureBucket()}.`);
+    }
     console.log('Migrations done.');
   } finally {
     await client.end();

@@ -79,10 +79,99 @@ data class MeResponse(
     val username: String,
     val displayName: String,
     val roles: List<String> = emptyList(),
+    val permissions: List<String> = emptyList(),
     val stationName: String,
     val locale: String = "en",
 )
 
 /** RFC 9457 problem+json returned by the backend for every error. */
 @Serializable
-data class Problem(val code: String = "UNKNOWN", val detail: String? = null, val status: Int = 0)
+data class Problem(
+    val code: String = "UNKNOWN",
+    val detail: String? = null,
+    val status: Int = 0,
+    /** Extra detail, e.g. which fields failed or the plan seats; shape depends on the code. */
+    val errors: kotlinx.serialization.json.JsonElement? = null,
+)
+
+/* ------------------------------------------------------------------------- attendance (phase 6) */
+
+@Serializable
+data class ChallengeRequest(val kind: String)
+
+@Serializable
+data class AttendanceChallenge(val challengeId: String, val nonce: String, val kind: String, val direction: String, val expiresAt: String)
+
+@Serializable
+data class CheckLocation(val lat: Double, val lng: Double, val accuracyM: Double, val mock: Boolean)
+
+@Serializable
+data class CheckIntegrity(val rooted: Boolean? = null, val verdict: String? = null)
+
+@Serializable
+data class CheckMeta(val challengeId: String, val nonce: String, val location: CheckLocation, val integrity: CheckIntegrity? = null)
+
+@Serializable
+data class AttendanceRecord(
+    val id: String, val userId: String, val branchId: String? = null, val workDate: String? = null,
+    val checkInAt: String? = null, val checkOutAt: String? = null, val methodIn: String? = null, val methodOut: String? = null,
+    val scheduledStart: String? = null, val scheduledEnd: String? = null,
+    val lateMinutes: Int = 0, val earlyMinutes: Int = 0, val minutesWorked: Int? = null, val status: String = "open",
+)
+
+@Serializable
+data class CheckPlace(val inside: Boolean = false, val branchId: String? = null, val branchName: String? = null, val distanceM: Int? = null)
+
+@Serializable
+data class CheckSteps(val integrity: String? = null, val location: CheckPlace? = null, val challenge: Boolean? = null, val liveness: String? = null, val faceMatched: Boolean? = null)
+
+@Serializable
+data class CheckModels(val face: String, val liveness: String, val livenessReleaseReady: Boolean = false)
+
+/** result = accepted | retry | rejected. Scores are never sent to the phone. */
+@Serializable
+data class CheckResult(
+    val result: String, val reason: String? = null, val message: String? = null, val attemptId: String? = null,
+    val record: AttendanceRecord? = null, val checks: CheckSteps? = null, val models: CheckModels? = null, val ms: Int? = null,
+)
+
+@Serializable
+data class AttendanceBranch(val id: String, val name: String)
+
+@Serializable
+data class AttendanceMe(
+    val today: String, val checkedIn: Boolean, val open: AttendanceRecord? = null, val faceEnrolled: Boolean = false,
+    val faceReenrolRequired: Boolean = false, val pingMinutes: Int = 10, val branches: List<AttendanceBranch> = emptyList(),
+    val recent: List<AttendanceRecord> = emptyList(),
+)
+
+@Serializable
+data class LocationPing(val at: String, val lat: Double, val lng: Double, val accuracyM: Double)
+
+@Serializable
+data class PingBatch(val pings: List<LocationPing>)
+
+@Serializable
+data class PingResult(val stored: Int = 0, val insideNow: Boolean? = null, val recordId: String? = null)
+
+@Serializable
+data class BoardShift(val start: String, val end: String)
+
+/** state = in | in_late | out | absent | not_yet | off */
+@Serializable
+data class BoardWorker(
+    val userId: String, val name: String, val employeeCode: String? = null, val state: String,
+    val shifts: List<BoardShift> = emptyList(), val records: List<AttendanceRecord> = emptyList(), val minutesWorked: Int = 0,
+)
+
+@Serializable
+data class BoardTotals(val workers: Int = 0, val `in`: Int = 0, val late: Int = 0, val out: Int = 0, val absent: Int = 0, val notYet: Int = 0, val off: Int = 0)
+
+@Serializable
+data class AttendanceBoard(val date: String, val totals: BoardTotals, val workers: List<BoardWorker>)
+
+@Serializable
+data class ManualAttendanceRequest(val userId: String, val kind: String, val reason: String, val branchId: String? = null)
+
+@Serializable
+data class FaceFramesMeta(val consent: FaceConsent)

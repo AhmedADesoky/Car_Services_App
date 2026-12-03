@@ -29,12 +29,12 @@ Legend: [DONE] [PARTIAL] [TODO]. "API" = backend owner, "Android" / "iOS" = scre
 | BR-01..04 | Branches, geofence editor, overrides, worker branches | [TODO] | Mostafa | Mongi | Fares |
 | W1–W7 | Worker lifecycle (list, add/edit, profile, face, security, deactivate, my profile) | [TODO] | Mostafa (+Omar face) | Mongi (+Abdelrahman W4) | Fares (+Omar W4) |
 | ATT-01..11 | Face + location check-in/out, pings, board, corrections, manual fallback | [TODO] | Ahmed A. | Abdelrahman (03–06), Mongi (17) | Omar (03–06), Fares (17) |
-| VEH-01..10 | Plate scan, Kuwaiti format (code + number), fallback, corrections, history, transfer | [TODO] | Mostafa (plates, vehicles) | Abdelrahman (07), Mongi (08–10) | Omar (07), Fares (08–10) |
-| CUS-01..06 | Customers: profile, search, merge, consent, anonymise | [TODO] | Mostafa | Mongi | Fares |
-| ORD-01..10 | Orders, items, assignees, status flow, timers, offline | [TODO] | Ahmed A. | Mongi | Fares |
-| CAT-01..05 | Services, price history, tax versions, branch prices | [TODO] | Mostafa | Mongi | Fares |
-| CHK-01..07 | Checkout, gap-free receipts, PDF, WhatsApp, delivery status | [TODO] | Fares (+Mostafa WhatsApp) | Mongi | Fares |
-| PAY-01..06 | Cash / card / split, refunds, cash drawer | [TODO] | Fares | Mongi | Fares |
+| VEH-01..10 | Plate scan, Kuwaiti format (code + number), fallback, corrections, history, transfer | [DONE] (server read + phone model; pilot data pending) | Mostafa (plates, vehicles) | Abdelrahman (07), Mongi (08–10) | Omar (07), Fares (08–10) |
+| CUS-01..06 | Customers: profile, search, merge, consent, anonymise | [DONE] | Mostafa | Mongi | Fares |
+| ORD-01..10 | Orders, items, assignees, status flow, timers, offline | [DONE] (offline = phase 8, discounts pending) | Ahmed A. | Mongi | Fares |
+| CAT-01..05 | Services, price history, tax versions, branch prices | [DONE] | Mostafa | Mongi | Fares |
+| CHK-01..07 | Checkout, gap-free receipts, PDF, WhatsApp, delivery status | [DONE] (real WhatsApp needs a Meta template) | Fares (+Mostafa WhatsApp) | Mongi | Fares |
+| PAY-01..06 | Cash / card / split, refunds, cash drawer | [DONE] (cash drawer = phase 7) | Fares | Mongi | Fares |
 | ACC-01..05 | Journal entries, confirm, reports, period lock, export | [TODO] | Mostafa | Mongi | Fares |
 | REP-01..04 | Owner / employee / finance dashboards | [TODO] | Mostafa | Mongi | Fares |
 | XLS-01..05 | Excel templates, import with preview + undo, export | [TODO] | Mostafa | Mongi | Fares |

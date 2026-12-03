@@ -7,7 +7,7 @@ All training happens in **Jupyter notebooks** under `AI_Models/` (PyTorch). Ever
 | | Model 1 — Plate recognition | Model 2 — Face recognition | Model 3 — Face liveness |
 |---|---|---|---|
 | Owner | Android team (lead Abdelrahman Hisham) | Android team (lead Abdelrahman Hisham) | iOS team (lead Omar Mohamed) |
-| Job | Find a **Kuwaiti** plate, read the code + number (Arabic-Indic **and** English digits, cross-checked) | Face → 512-d embedding, 1:1 match | Live person vs photo / screen / video / mask |
+| Job | Find a **Kuwaiti** plate, read the code + number (English digits; **long** and **standard** layouts) | Face → 512-d embedding, 1:1 match | Live person vs photo / screen / video / mask |
 | Target | 95 % exact match day, 90 % night | FAR 0.1 % at FRR ≤ 3 % | APCER ≤ 2 %, BPCER ≤ 5 % |
 | On device | < 15 MB, < 1.5 s | < 10 MB | < 10 MB |
 | Station fine-tune | **Yes** (own corrected scans only) | **No** (only templates + threshold) | Threshold per station; optional fine-tune with consent |
@@ -17,27 +17,32 @@ All training happens in **Jupyter notebooks** under `AI_Models/` (PyTorch). Ever
 ## Model 1 — License-plate recognition
 
 ### Architecture (two stages + voting)
-1. **Detector — YOLO11n-pose** (640 px, ≈2.9 M params): box + **4 corner keypoints**, five classes = plate type
-   (private, taxi, commercial/transport, government, other - confirm current MOI types in P0). The corners warp every
-   plate to the canonical Kuwaiti layout (`Common_Utils/Kuwait_Plate_Layout.py`).
+1. **Detector — YOLO11n-pose** (640 px, ≈2.9 M params): single class `plate`, box + **4 corner keypoints**. The corner
+   shape gives the layout (long ≥ 3 : 1, otherwise standard) and the corners warp the plate to that layout's canonical
+   size (`Common_Utils/Kuwait_Plate_Layout.py`). Other plate types (taxi, transport, government) are added once real
+   photos of them are collected.
    * Why: the best small real-time detector, with built-in export to ONNX / TFLite int8 / Core ML.
    * Licence: AGPL-3.0. A closed-source commercial app needs an Ultralytics licence. The fallback with the same pipeline is
      **YOLOX-Tiny (Apache-2.0)**.
-2. **Recogniser on device — CRNN-CTC on 4 cells** (32×100 px): code and number, each in Arabic-Indic (top row)
-   and English (bottom row) digits. Charset = *٠-٩ + 0-9* only (Kuwaiti plates have no letters). ≈1 M params, ≈3 MB int8.
-   **Dual-row cross-check:** the two rows of each cell must agree; disagreement lowers confidence → server fallback.
+2. **Recogniser on device — layout-free line reader (CRNN-CTC, 32×256)**. The warped plate is folded into one text line
+   (long: the text region; standard: top row | separator | bottom row) and read as `code-number`.
+   Charset = *0-9* and `-` (real Kuwaiti private plates carry English digits only). ≈1.5 M params.
+   If the text is not a valid key, the other layout is tried; low confidence → server fallback.
 3. **Recogniser on server — PARSeq** (permuted autoregressive ViT, Apache-2.0). It is called only when phone
    confidence < 0.85 (`POST /v1/plates/recognize`) and is more robust on dirty, blurred and angled plates.
-4. **Pipeline:** frames every 150 ms → detector + corners → warp → 4 cells → recogniser → Arabic/English
-   cross-check → **vote over the 3 sharpest frames** → confidence = mean × agreement.
-5. **Normalisation** (`Common_Utils/Plate_Normalizer.py`): display `١٢ / ٣٤٥٦٧` + `12 / 34567` ↔ key `12-34567`
+4. **Pipeline:** frames every 150 ms → detector + corners → layout → warp → line → reader → valid-key check →
+   **vote over the 3 sharpest frames**.
+5. **Normalisation** (`Common_Utils/Plate_Normalizer.py`): display and key `12-34567` (typed Arabic-Indic digits accepted)
    (code 1-2 digits, number up to 5 digits). Code ranges per plate type are confirmed with MOI rules in P0.
 
 ### Data (best available)
 | Data | Why | Notes |
 |---|---|---|
 | **Kuwaiti pilot-station capture** (3-5 k frames, owner's written consent) | real Kuwaiti plates, bays, summer glare | ours |
-| Public Kuwait / GCC plate sets (Kaggle, Roboflow Universe) | more real variety | **check each licence** |
+| **CCPD** (`dasew1/ccpd2019-30`, MIT) | real photos with exact 4 corners: tilt, rotation, blur, night | Kuwaiti plate warped over each real plate |
+| **UAE plates** (`falahalhammadi/anpr-uae-plates` = Roboflow "aue car", CC BY 4.0) | Gulf streets and cameras | plate boxes; attribution required |
+| `andrewmvd/car-plate-detection` | mixed car photos | plate boxes |
+| Roboflow "Kuwait Plates" (60 photos, CC BY 4.0) | the only public real Kuwaiti set found | **real test set** + layout reference |
 | **Open Images v7 — Vehicle registration plate** | detector pre-training at scale | CC-BY 4.0 |
 | **Synthetic Kuwaiti plates (100 k+)** | rare types, night, rain, glare, angles; exact cell alignment | notebook 02, OFL fonts |
 | Station corrected scans | per-station fine-tune only | stay in the tenant's storage prefix |
@@ -45,10 +50,12 @@ All training happens in **Jupyter notebooks** under `AI_Models/` (PyTorch). Ever
 Split by **plate key** so the same car is never in train and test. No public Kuwaiti dataset of useful size is known - the synthetic generator and the pilot capture campaign are the critical path.
 
 ### Notebooks — `AI_Models/Plate_Recognition/`
-**One-notebook option (Kaggle):** `Plate_Full_Pipeline_Kaggle.ipynb` runs steps 01–06 end to end on a Kaggle GPU
-(downloads fonts + real car photos, generates Kuwaiti plates, trains YOLO11n-pose + the cell CRNN, evaluates end to end,
-exports ONNX and zips a model package). Edit `Plate_Full_Pipeline_Kaggle.py`, then rebuild with `python Build_Kaggle_Notebook.py`.
-`RUN_MODE = "quick"` (~30 min on a T4) or `"full"` (hours).
+**One-notebook option (Kaggle) — v2, the one to use:** `Plate_Full_Pipeline_Kaggle.ipynb` renders the two real layouts,
+warps them over the real plates in CCPD / UAE / car photos (light matched), and trains YOLO11n-pose (single class, early
+stopping on real-photo validation) and the layout-free line reader. It evaluates end to end on held-out real photos and on
+**your real Kuwaiti photos** (`KUWAIT_REAL_DIR`), then exports ONNX and zips a package. Edit `Plate_Full_Pipeline_Kaggle.py`,
+then rebuild with `python Build_Kaggle_Notebook.py`. `RUN_MODE = "quick"` (~2–3 h on a T4) or `"full"` (~8–10 h).
+Notebooks 01–06 below still use the v1 two-row layout and are kept for reference only until they are refreshed.
 
 | Notebook | Output |
 |---|---|
@@ -85,11 +92,17 @@ exports ONNX and zips a model package). Edit `Plate_Full_Pipeline_Kaggle.py`, th
 ⚠️ Before a **commercial launch** the owner must choose: licensed training data, or a licensed face SDK.
 
 ### Enrollment and verification rules (notebook 07, same thresholds in the apps)
-One face · eye distance > 80 px · sharp · exposure OK · yaw / pitch < 20° · liveness passed on each frame →
+One dominant face (background faces under half its width are ignored) · eye distance > 80 px · sharp · exposure OK · yaw / pitch < 20° · liveness passed on each frame →
 average **3–5** embeddings → template. Verification: on-device embedding + liveness give instant feedback;
 the **server decides** 1:1 against that worker's templates only.
 
 ### Notebooks — `AI_Models/Face_Recognition/`
+**One-notebook option (Kaggle):** `Face_Full_Pipeline_Kaggle.ipynb` runs steps 01–03 and 05–07 end to end on a Kaggle GPU.
+It downloads WebFace 112×112 (`yakhyokhuja/webface-112x112`), LFW (`jessicali9530/lfw-dataset`) and YuNet. Then it trains
+MobileFaceNet + AdaFace and evaluates on LFW (10-fold accuracy, ROC, TAR@FAR, threshold for FAR 0.1 %, a dark + low-res
+check). It also runs the enrolment quality gates and the 3–5 frame template, exports a normalised-embedding ONNX with a
+parity check, and zips a package with its model card. `RUN_MODE = "quick"` (~1–1.5 h on a T4) or `"full"`.
+Distillation from the IResNet-50 teacher (04) is still a separate, later step.
 `01_Face_Dataset_Preparation` · `02_Face_Detection_Alignment` · `03_Face_Embedding_Training` ·
 `04_Face_Distillation_Mobile` · `05_Face_Verification_Evaluation` · `06_Face_Model_Export` ·
 `07_Face_Enrollment_Quality_Gates`
@@ -119,6 +132,13 @@ the **server decides** 1:1 against that worker's templates only.
 | In-house attacks (printed photo, phone/tablet replay in our garages, with consent) | fine-tune + final test |
 
 ### Notebooks — `AI_Models/Face_Liveness/`
+**One-notebook option (Kaggle):** `Liveness_Full_Pipeline_Kaggle.ipynb` runs steps 01, 02 and 04–06 end to end on a Kaggle GPU.
+It downloads LCC-FASD (`faber24/lcc-fasd`, real / spoof, fixed training / development / evaluation split) and YuNet.
+It trains two MobileNetV3-Small models with the Fourier auxiliary loss: a *context* crop (2.2× the face box) and a *face* crop (1.2×).
+The threshold is chosen on development and APCER / BPCER / ACER / AUC are reported on evaluation. A random head-turn
+challenge runs from the YuNet landmarks, with its thresholds measured on real faces. The notebook exports **one** ONNX
+(both crops in, fused spoof score out) with a parity check and a model card. The server ViT (03) and the blink / smile
+prompts (MediaPipe) are later steps.
 `01_Liveness_Dataset_Preparation` · `02_Liveness_Passive_Training` · `03_Liveness_Server_Vit_Training` ·
 `04_Liveness_Active_Prompts` · `05_Liveness_Evaluation` (APCER / BPCER / ACER, ISO/IEC 30107-3) ·
 `06_Liveness_Model_Export`

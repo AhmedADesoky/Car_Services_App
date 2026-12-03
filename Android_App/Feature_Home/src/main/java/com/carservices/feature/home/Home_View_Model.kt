@@ -28,8 +28,9 @@ class HomeViewModel(private val api: Car_Services_Api, private val sessions: Ses
     fun refresh() {
         _state.update { it.copy(loading = true) }
         viewModelScope.launch {
-            val me = apiCall { api.me() }
-            _state.update { it.copy(loading = false, me = (me as? ApiResult.Success)?.value) }
+            val me = (apiCall { api.me() } as? ApiResult.Success)?.value
+            if (me != null) sessions.savePermissions(me.permissions)
+            _state.update { it.copy(loading = false, me = me ?: it.me) }
         }
     }
 

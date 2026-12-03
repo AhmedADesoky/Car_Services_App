@@ -65,13 +65,18 @@ fun AppNavHost(container: AppContainer, session: Session, nav: NavHostController
             AccountSetupScreen(vm, onDone = { nav.goTo(Routes.HOME) }, onCancel = { nav.goTo(Routes.LOGIN) })
         }
         composable(Routes.HOME) {
-            // 02+ : the station shell (UI screens with sample data; each feature wires its logic in its phase).
+            // 02+ : the station shell. Menus, tabs and screens follow the permissions the server sends (no role switch).
             // Name and station come from the real signed-in user.
             val vm = viewModel { HomeViewModel(container.api, container.sessions) }
             val state by vm.state.collectAsStateWithLifecycle()
+            val repository = remember { com.carservices.feature.station.StationRepository(container.api) }
             StationApp(
+                repository = repository,
                 userName = state.me?.displayName ?: "",
                 stationName = state.me?.stationName ?: session.stationName ?: "",
+                permissions = state.me?.permissions?.toSet() ?: session.permissions,
+                loading = state.loading && state.me == null && session.permissions.isEmpty(),
+                onRetry = vm::refresh,
                 onSignOut = { vm.signOut { nav.goTo(Routes.LOGIN) } },
             )
         }

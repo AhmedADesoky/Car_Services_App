@@ -57,3 +57,6 @@ Kaggle_Work/
 *.mlpackage/
 plate_package_*/
 plate_package_*.zip
+
+# Inference deploy secrets
+Deploy/*.env

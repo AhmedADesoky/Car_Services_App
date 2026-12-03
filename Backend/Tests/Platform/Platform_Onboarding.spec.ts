@@ -62,9 +62,11 @@ describeDb('Platform onboarding chain', () => {
 
   afterAll(async () => {
     // Best-effort cleanup of everything this run created
+    await (await import('../Helpers/Test_Station')).releaseSeedTestDevices(admin).catch(() => undefined);
     if (stationId) {
       await admin.query('BEGIN');
       await admin.query(`SELECT set_config('app.tenant_id', $1, true)`, [stationId]);
+      await admin.query(`SELECT app.erase_station_security_rows($1)`, [stationId]);   // audit chain, station key, outbox
       for (const t of ['refresh_tokens', 'login_attempts', 'devices', 'owner_invitations', 'user_roles', 'role_permissions', 'roles', 'users']) {
         await admin.query(`DELETE FROM app.${t} WHERE tenant_id = $1`, [stationId]);
       }

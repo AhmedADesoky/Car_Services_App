@@ -34,6 +34,7 @@ The company side is now built and verified end-to-end: **Admin Console + Admin A
 | `08_Public_Website_Spec.pdf` | Ahmed Abdelsamad (owner), everyone (read) | public site: sections, motion, request form, owner activation, FR / NFR, data |
 | `09_Admin_Console_Spec.pdf` | Ahmed Abdelsamad (owner), everyone (read) | company console: RBAC for departments, full schema, API, screens, FR / NFR |
 | `10_Mobile_App_Spec.pdf` | all app + API developers | mobile FR / NFR with status + owners, **full station database schema**, screen inventory, contract rules |
+| `11_Implementation_Phases_Plan.pdf` | everyone | **master plan**: done / in progress / not started, 11 phases with exit gates, testing, security + vulnerability testing, performance + low-latency testing |
 
 ---
 
@@ -168,12 +169,12 @@ Legend: [DONE] works and is tested · [PARTIAL] started, more work listed in the
 | | AUTH-08 | forgot password flows | [TODO] | Ahmed A. |
 | Branches | BR-01..04 | branches, geofence, overrides, worker branches | [TODO] | Mostafa (API) |
 | Attendance | ATT-01..11 | face + location check-in/out, pings, board, corrections | [TODO] | Ahmed A. (API) · Abdelrahman/Omar (apps) |
-| Plates & vehicles | VEH-01..10 | scan, Kuwaiti format (code + number, dual-row check), fallback, corrections, history | [TODO] (`Plate_Normalizer` ready) | Mostafa (API) · Abdelrahman/Omar (scan) |
-| Customers | CUS-01..06 | profile, search, merge, consent, anonymise | [TODO] | Mostafa |
-| Orders | ORD-01..10 | order, items, assignees, status flow, timers, offline | [TODO] | Ahmed A. |
-| Catalog | CAT-01..05 | services, price history, tax versions | [TODO] | Mostafa |
-| Checkout | CHK-01..07 | receipt, gap-free numbers, PDF, WhatsApp, delivery status | [TODO] | Fares (receipts) · Mostafa (WhatsApp) |
-| Payments | PAY-01..06 | cash/card, split, refunds, cash drawer | [TODO] | Fares |
+| Plates & vehicles | VEH-01..10 | scan, Kuwaiti format (code + number, dual-row check), fallback, corrections, history | [DONE] (server read + phone model; pilot data pending) | Mostafa (API) · Abdelrahman/Omar (scan) |
+| Customers | CUS-01..06 | profile, search, merge, consent, anonymise | [DONE] | Mostafa |
+| Orders | ORD-01..10 | order, items, assignees, status flow, timers, offline | [DONE] (offline = phase 8, discounts pending) | Ahmed A. |
+| Catalog | CAT-01..05 | services, price history, tax versions | [DONE] | Mostafa |
+| Checkout | CHK-01..07 | receipt, gap-free numbers, PDF, WhatsApp, delivery status | [DONE] (real WhatsApp needs a Meta template) | Fares (receipts) · Mostafa (WhatsApp) |
+| Payments | PAY-01..06 | cash/card, split, refunds, cash drawer | [DONE] (cash drawer = phase 7) | Fares |
 | Accounting | ACC-01..05 | journal entries, confirm, reports, period lock, export | [TODO] | Mostafa |
 | Reports | REP-01..04 | owner / employee / finance dashboards | [TODO] | Mostafa (API) · Mongi/Fares (UI) |
 | Excel | XLS-01..05 | templates, validate, confirm, undo, export | [TODO] | Mostafa |

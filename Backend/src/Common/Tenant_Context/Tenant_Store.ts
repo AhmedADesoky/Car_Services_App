@@ -10,6 +10,7 @@ export interface Tenant_Context {
   permissions: string[];   // current permission codes, loaded from the database on every request
   permVersion: number;
   restricted: boolean;     // true while the account must still change its password / set up 2FA
+  ip?: string;             // client IP (for the audit log)
 }
 
 interface Request_Holder {

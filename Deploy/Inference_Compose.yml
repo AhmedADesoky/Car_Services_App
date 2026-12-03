@@ -1,0 +1,38 @@
+# Inference Service on a private host (phase 4 security gate: "inference service private").
+#
+#   docker compose -f Deploy/Inference_Compose.yml --env-file Deploy/inference.env up -d --build
+#
+# Deploy/inference.env (git-ignored, never committed):
+#   INFERENCE_KEY=<same value as INFERENCE_KEY in the Core API environment, 32+ random characters>
+#   PLATE_PACKAGE_HOST_DIR=../AI_Models/Plate_Recognition/plate_package_2.0.1-kw
+#   INFERENCE_BIND=127.0.0.1        # the Core API runs on this host
+#                                   # or the host's PRIVATE network address (10.x / 172.16-31.x / 192.168.x) when the
+#                                   # API runs on another server in the same private network - NEVER 0.0.0.0 / a public IP
+#
+# The Core API then uses INFERENCE_URL=http://<INFERENCE_BIND>:8090. Firewall: allow 8090 only from the API servers.
+name: garageos-inference
+services:
+  inference:
+    build:
+      context: ../AI_Models
+      dockerfile: Inference_Service/Dockerfile
+    image: garageos-inference:1
+    restart: unless-stopped
+    environment:
+      INFERENCE_KEY: ${INFERENCE_KEY:?set INFERENCE_KEY in Deploy/inference.env}
+      PLATE_PACKAGE_DIR: /models/plate
+      ORT_THREADS: "2"
+      LOG_LEVEL: INFO
+    volumes:
+      - ${PLATE_PACKAGE_HOST_DIR:?set PLATE_PACKAGE_HOST_DIR}:/models/plate:ro
+    ports:
+      - "${INFERENCE_BIND:-127.0.0.1}:8090:8090"
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+    cpus: 2
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }

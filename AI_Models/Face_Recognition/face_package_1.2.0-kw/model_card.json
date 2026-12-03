@@ -1,0 +1,612 @@
+{
+ "name": "face_embedder",
+ "version": "1.2.0-kw",
+ "created": "2026-11-29 03:40",
+ "architecture": "MobileFaceNet (GDC) + AdaFace loss",
+ "embedding_dim": 512,
+ "input": {
+  "name": "faces_rgb",
+  "shape": "N x 3 x 112 x 112",
+  "dtype": "float32",
+  "range": "0-255 RGB",
+  "alignment": "similarity transform of 5 YuNet landmarks onto alignment_template (image-left eye first)"
+ },
+ "output": {
+  "name": "embeddings",
+  "normalised": true,
+  "compare_with": "cosine (dot product)"
+ },
+ "alignment_template": [
+  [
+   39.341400146484375,
+   52.88209915161133
+  ],
+  [
+   72.97090148925781,
+   52.76499938964844
+  ],
+  [
+   55.28150177001953,
+   72.86380004882812
+  ],
+  [
+   42.66669845581055,
+   88.1104965209961
+  ],
+  [
+   70.84510040283203,
+   88.1438980102539
+  ]
+ ],
+ "detector": {
+  "file": "face_detector_yunet.onnx",
+  "source": "https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx",
+  "licence": "MIT",
+  "score_threshold": 0.6
+ },
+ "decision": {
+  "threshold_far_0.1pct": 0.2618,
+  "use": "1:1 verification against the worker's template only",
+  "threshold_set_on": "LFW impostor pairs, clean + dark/low-res (age-gap and pose sets are report only)",
+  "per_station_threshold": "tune from real check-ins; never below this value"
+ },
+ "quality_gates": {
+  "min_score": 0.85,
+  "min_eye_px": 80,
+  "max_yaw": 0.35,
+  "max_roll_deg": 15,
+  "min_sharpness": 60.0,
+  "min_light": 50,
+  "max_light": 210,
+  "max_other_face_ratio": 0.5
+ },
+ "enrollment": "3-5 frames that pass every gate; template = normalised mean",
+ "training": {
+  "config": {
+   "max_ids": null,
+   "max_per_id": null,
+   "min_per_id": 2,
+   "epochs": 40,
+   "batch": 256,
+   "lr": 0.1,
+   "workers": null,
+   "eval_pairs": null,
+   "emb_dim": 512,
+   "ema": 0.9995
+  },
+  "ema": true,
+  "augmentation": "flip, shift/zoom, cap/glasses/mask occlusion, low-res, motion blur, brightness, colour cast, noise, JPEG, grey",
+  "best_checkpoint": "ema epoch 39"
+ },
+ "training_data": "yakhyokhuja/webface-112x112 (research licence: retrain on licensed data before commercial launch)",
+ "test_data": {
+  "lfw": "official pairs, aligned by YuNet here",
+  "pair_sets": "gaunernst/face-recognition-eval@9921cccf7bc4",
+  "selection": [
+   "cfp_fp",
+   "cplfw"
+  ],
+  "test": [
+   "lfw",
+   "agedb_30",
+   "calfw"
+  ]
+ },
+ "metrics": {
+  "operating_threshold": 0.2618,
+  "threshold_impostor_pairs": 6000,
+  "operating_far": 0.0013,
+  "operating_frr": 0.025,
+  "lfw_tar_at_far_1e-3": 0.964,
+  "meets_spec_frr_3pct_at_far_0.1pct": false,
+  "lfw_10fold_accuracy": 0.9883,
+  "lfw_10fold_std": 0.0026,
+  "best_accuracy_threshold": 0.2408,
+  "degraded_10fold_accuracy": 0.9828,
+  "degraded_frr_at_operating": 0.0497,
+  "degraded_far_at_operating": 0.0007,
+  "per_set": {
+   "lfw": {
+    "use": "spec",
+    "pairs": 6000,
+    "accuracy_10fold": 0.9883,
+    "accuracy_std": 0.0026,
+    "roc_auc": 0.9949,
+    "tar_at_far_1e-2": 0.984,
+    "tar_at_far_1e-3": 0.964,
+    "far_at_operating": 0.0013,
+    "frr_at_operating": 0.025
+   },
+   "agedb_30": {
+    "use": "age gap (report)",
+    "pairs": 6000,
+    "accuracy_10fold": 0.9285,
+    "accuracy_std": 0.0153,
+    "roc_auc": 0.9764,
+    "tar_at_far_1e-2": 0.8013,
+    "tar_at_far_1e-3": 0.5513,
+    "far_at_operating": 0.005,
+    "frr_at_operating": 0.281
+   },
+   "calfw": {
+    "use": "age gap (report)",
+    "pairs": 6000,
+    "accuracy_10fold": 0.9212,
+    "accuracy_std": 0.0122,
+    "roc_auc": 0.9687,
+    "tar_at_far_1e-2": 0.8037,
+    "tar_at_far_1e-3": 0.6687,
+    "far_at_operating": 0.0153,
+    "frr_at_operating": 0.1647
+   },
+   "cfp_fp": {
+    "use": "pose (selection)",
+    "pairs": 7000,
+    "accuracy_10fold": 0.9461,
+    "accuracy_std": 0.0151,
+    "roc_auc": 0.984,
+    "tar_at_far_1e-2": 0.87,
+    "tar_at_far_1e-3": 0.7529,
+    "far_at_operating": 0.0009,
+    "frr_at_operating": 0.252
+   },
+   "cplfw": {
+    "use": "pose (selection)",
+    "pairs": 6000,
+    "accuracy_10fold": 0.871,
+    "accuracy_std": 0.0185,
+    "roc_auc": 0.9233,
+    "tar_at_far_1e-2": 0.6547,
+    "tar_at_far_1e-3": 0.004,
+    "far_at_operating": 0.015,
+    "frr_at_operating": 0.3073
+   }
+  },
+  "epoch_selection": {
+   "sets": [
+    "cfp_fp",
+    "cplfw"
+   ],
+   "best": "ema epoch 39"
+  },
+  "train_people": 10572,
+  "train_images": 490623,
+  "run_mode": "full",
+  "top_impostor_scores": {
+   "lfw": [
+    {
+     "pair": 4584,
+     "score": 0.4457
+    },
+    {
+     "pair": 5819,
+     "score": 0.328
+    },
+    {
+     "pair": 1619,
+     "score": 0.3261
+    },
+    {
+     "pair": 5852,
+     "score": 0.2925
+    },
+    {
+     "pair": 4503,
+     "score": 0.2616
+    }
+   ],
+   "agedb_30": [
+    {
+     "pair": 5294,
+     "score": 0.4154
+    },
+    {
+     "pair": 341,
+     "score": 0.3268
+    },
+    {
+     "pair": 3366,
+     "score": 0.3153
+    },
+    {
+     "pair": 3484,
+     "score": 0.3153
+    },
+    {
+     "pair": 957,
+     "score": 0.3114
+    }
+   ],
+   "calfw": [
+    {
+     "pair": 1097,
+     "score": 0.439
+    },
+    {
+     "pair": 4717,
+     "score": 0.4019
+    },
+    {
+     "pair": 5387,
+     "score": 0.3786
+    },
+    {
+     "pair": 4715,
+     "score": 0.3605
+    },
+    {
+     "pair": 4076,
+     "score": 0.3427
+    }
+   ],
+   "cfp_fp": [
+    {
+     "pair": 4043,
+     "score": 0.2783
+    },
+    {
+     "pair": 6744,
+     "score": 0.2727
+    },
+    {
+     "pair": 1795,
+     "score": 0.2727
+    },
+    {
+     "pair": 5517,
+     "score": 0.26
+    },
+    {
+     "pair": 1194,
+     "score": 0.2597
+    }
+   ],
+   "cplfw": [
+    {
+     "pair": 2215,
+     "score": 0.9806
+    },
+    {
+     "pair": 1766,
+     "score": 0.9683
+    },
+    {
+     "pair": 2928,
+     "score": 0.902
+    },
+    {
+     "pair": 5275,
+     "score": 0.8999
+    },
+    {
+     "pair": 3584,
+     "score": 0.8911
+    }
+   ]
+  }
+ },
+ "history": [
+  {
+   "epoch": 1,
+   "loss": 34.32721199720538,
+   "select_model": 0.6579642857142857,
+   "select_ema": 0.6815238095238095,
+   "lfw_acc": 0.9098333333333333,
+   "minutes": 10.816052714983622
+  },
+  {
+   "epoch": 2,
+   "loss": 25.919764523715216,
+   "select_model": 0.6894761904761906,
+   "select_ema": 0.7348095238095238,
+   "lfw_acc": 0.9481666666666667,
+   "minutes": 6.282979087034861
+  },
+  {
+   "epoch": 3,
+   "loss": 22.584950468983184,
+   "select_model": 0.730547619047619,
+   "select_ema": 0.7747142857142857,
+   "lfw_acc": 0.9564999999999999,
+   "minutes": 6.273152867952983
+  },
+  {
+   "epoch": 4,
+   "loss": 21.37554416975049,
+   "select_model": 0.7822500000000001,
+   "select_ema": 0.7887976190476191,
+   "lfw_acc": 0.9613333333333334,
+   "minutes": 6.295341591040294
+  },
+  {
+   "epoch": 5,
+   "loss": 20.688964605829163,
+   "select_model": 0.7875357142857143,
+   "select_ema": 0.8032976190476191,
+   "lfw_acc": 0.9685,
+   "minutes": 6.286465541521708
+  },
+  {
+   "epoch": 6,
+   "loss": 20.184204259844563,
+   "select_model": 0.7673690476190477,
+   "select_ema": 0.8131428571428572,
+   "lfw_acc": 0.9695,
+   "minutes": 6.2843992988268536
+  },
+  {
+   "epoch": 7,
+   "loss": 19.80012169163013,
+   "select_model": 0.8033690476190476,
+   "select_ema": 0.8195476190476192,
+   "lfw_acc": 0.9706666666666667,
+   "minutes": 6.282694494724273
+  },
+  {
+   "epoch": 8,
+   "loss": 19.470244521139062,
+   "select_model": 0.7976190476190477,
+   "select_ema": 0.8220119047619048,
+   "lfw_acc": 0.9721666666666667,
+   "minutes": 6.289256723721822
+  },
+  {
+   "epoch": 9,
+   "loss": 19.18748168905493,
+   "select_model": 0.7993809523809523,
+   "select_ema": 0.8301785714285714,
+   "lfw_acc": 0.9734999999999999,
+   "minutes": 6.264203139146169
+  },
+  {
+   "epoch": 10,
+   "loss": 18.9056168060462,
+   "select_model": 0.8266785714285715,
+   "select_ema": 0.8340000000000001,
+   "lfw_acc": 0.9746666666666666,
+   "minutes": 6.26961076259613
+  },
+  {
+   "epoch": 11,
+   "loss": 18.67210593601856,
+   "select_model": 0.8185714285714286,
+   "select_ema": 0.8442619047619048,
+   "lfw_acc": 0.9721666666666667,
+   "minutes": 6.268844509124756
+  },
+  {
+   "epoch": 12,
+   "loss": 18.414844076917166,
+   "select_model": 0.8065476190476191,
+   "select_ema": 0.846,
+   "lfw_acc": 0.9748333333333334,
+   "minutes": 6.265010646979014
+  },
+  {
+   "epoch": 13,
+   "loss": 18.1501309065331,
+   "select_model": 0.7973333333333332,
+   "select_ema": 0.8523809523809525,
+   "lfw_acc": 0.9763333333333332,
+   "minutes": 6.275176350275675
+  },
+  {
+   "epoch": 14,
+   "loss": 17.867178623263175,
+   "select_model": 0.8321666666666667,
+   "select_ema": 0.8545833333333334,
+   "lfw_acc": 0.9761666666666666,
+   "minutes": 6.302503168582916
+  },
+  {
+   "epoch": 15,
+   "loss": 17.638057623626295,
+   "select_model": 0.8294642857142858,
+   "select_ema": 0.8583214285714286,
+   "lfw_acc": 0.9786666666666667,
+   "minutes": 6.299977171421051
+  },
+  {
+   "epoch": 16,
+   "loss": 17.35507971060799,
+   "select_model": 0.8249285714285715,
+   "select_ema": 0.8606309523809523,
+   "lfw_acc": 0.9788333333333334,
+   "minutes": 6.2940747539202375
+  },
+  {
+   "epoch": 17,
+   "loss": 17.080440958755748,
+   "select_model": 0.8405595238095238,
+   "select_ema": 0.862642857142857,
+   "lfw_acc": 0.9801666666666667,
+   "minutes": 6.28601299126943
+  },
+  {
+   "epoch": 18,
+   "loss": 16.796045219226272,
+   "select_model": 0.8440952380952382,
+   "select_ema": 0.865642857142857,
+   "lfw_acc": 0.9788333333333334,
+   "minutes": 6.271024429798127
+  },
+  {
+   "epoch": 19,
+   "loss": 16.504989444836195,
+   "select_model": 0.8417380952380953,
+   "select_ema": 0.8709404761904762,
+   "lfw_acc": 0.9803333333333335,
+   "minutes": 6.2618329683939615
+  },
+  {
+   "epoch": 20,
+   "loss": 16.16947548075857,
+   "select_model": 0.8405119047619047,
+   "select_ema": 0.8748333333333334,
+   "lfw_acc": 0.9803333333333333,
+   "minutes": 6.259218470255534
+  },
+  {
+   "epoch": 21,
+   "loss": 15.846236025863998,
+   "select_model": 0.8503452380952381,
+   "select_ema": 0.8755,
+   "lfw_acc": 0.9806666666666667,
+   "minutes": 6.252350743611654
+  },
+  {
+   "epoch": 22,
+   "loss": 15.509245438963983,
+   "select_model": 0.8574761904761904,
+   "select_ema": 0.8758095238095238,
+   "lfw_acc": 0.9813333333333333,
+   "minutes": 6.255679086844126
+  },
+  {
+   "epoch": 23,
+   "loss": 15.193834371507043,
+   "select_model": 0.8539880952380953,
+   "select_ema": 0.8765476190476191,
+   "lfw_acc": 0.9811666666666665,
+   "minutes": 6.252805952231089
+  },
+  {
+   "epoch": 24,
+   "loss": 14.824709959468164,
+   "select_model": 0.861,
+   "select_ema": 0.8813333333333333,
+   "lfw_acc": 0.9828333333333333,
+   "minutes": 6.251186652978261
+  },
+  {
+   "epoch": 25,
+   "loss": 14.485102565900768,
+   "select_model": 0.8573571428571428,
+   "select_ema": 0.8817380952380951,
+   "lfw_acc": 0.9804999999999999,
+   "minutes": 6.260837360223134
+  },
+  {
+   "epoch": 26,
+   "loss": 14.118606011902365,
+   "select_model": 0.8668690476190476,
+   "select_ema": 0.8858214285714286,
+   "lfw_acc": 0.9809999999999999,
+   "minutes": 6.250371026992798
+  },
+  {
+   "epoch": 27,
+   "loss": 13.741939743276927,
+   "select_model": 0.8619166666666667,
+   "select_ema": 0.8884880952380954,
+   "lfw_acc": 0.9826666666666666,
+   "minutes": 6.228379762172699
+  },
+  {
+   "epoch": 28,
+   "loss": 13.344043657525845,
+   "select_model": 0.8788452380952381,
+   "select_ema": 0.8861785714285715,
+   "lfw_acc": 0.9848333333333332,
+   "minutes": 6.243924939632416
+  },
+  {
+   "epoch": 29,
+   "loss": 12.959730230442915,
+   "select_model": 0.885952380952381,
+   "select_ema": 0.889892857142857,
+   "lfw_acc": 0.9848333333333332,
+   "minutes": 6.236922053496043
+  },
+  {
+   "epoch": 30,
+   "loss": 12.54072700711531,
+   "select_model": 0.8823214285714286,
+   "select_ema": 0.8937499999999999,
+   "lfw_acc": 0.9848333333333332,
+   "minutes": 6.243923910458883
+  },
+  {
+   "epoch": 31,
+   "loss": 12.125690771294039,
+   "select_model": 0.889952380952381,
+   "select_ema": 0.8957261904761906,
+   "lfw_acc": 0.9871666666666666,
+   "minutes": 6.233744780222575
+  },
+  {
+   "epoch": 32,
+   "loss": 11.681885417169719,
+   "select_model": 0.8921190476190477,
+   "select_ema": 0.8972738095238095,
+   "lfw_acc": 0.9878333333333332,
+   "minutes": 6.266742157936096
+  },
+  {
+   "epoch": 33,
+   "loss": 11.24051281604488,
+   "select_model": 0.8922380952380953,
+   "select_ema": 0.9000833333333333,
+   "lfw_acc": 0.9873333333333333,
+   "minutes": 6.271001573403677
+  },
+  {
+   "epoch": 34,
+   "loss": 10.823760796190552,
+   "select_model": 0.8964404761904762,
+   "select_ema": 0.9016190476190475,
+   "lfw_acc": 0.9878333333333332,
+   "minutes": 6.271004343032837
+  },
+  {
+   "epoch": 35,
+   "loss": 10.420198340505548,
+   "select_model": 0.9009523809523808,
+   "select_ema": 0.9032023809523809,
+   "lfw_acc": 0.9880000000000001,
+   "minutes": 6.251802678902944
+  },
+  {
+   "epoch": 36,
+   "loss": 10.041918101788562,
+   "select_model": 0.9036309523809525,
+   "select_ema": 0.9056309523809525,
+   "lfw_acc": 0.9883333333333333,
+   "minutes": 6.255597146352132
+  },
+  {
+   "epoch": 37,
+   "loss": 9.711716454063925,
+   "select_model": 0.9055,
+   "select_ema": 0.9065952380952382,
+   "lfw_acc": 0.9888333333333333,
+   "minutes": 6.248308746019999
+  },
+  {
+   "epoch": 38,
+   "loss": 9.435875659446875,
+   "select_model": 0.9063809523809525,
+   "select_ema": 0.9068809523809525,
+   "lfw_acc": 0.9888333333333333,
+   "minutes": 6.250753792126973
+  },
+  {
+   "epoch": 39,
+   "loss": 9.248137652002944,
+   "select_model": 0.9075,
+   "select_ema": 0.9085714285714286,
+   "lfw_acc": 0.9883333333333333,
+   "minutes": 6.250306308269501
+  },
+  {
+   "epoch": 40,
+   "loss": 9.143696830516568,
+   "select_model": 0.9080595238095238,
+   "select_ema": 0.9075357142857143,
+   "lfw_acc": 0.9879999999999999,
+   "minutes": 6.254871129989624
+  }
+ ],
+ "onnx_parity_max_diff": 8.381903171539307e-08,
+ "size_mb": 4.8
+}

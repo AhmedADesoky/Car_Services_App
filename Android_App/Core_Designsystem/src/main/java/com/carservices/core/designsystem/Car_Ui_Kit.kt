@@ -312,6 +312,17 @@ fun ToggleRow(title: String, subtitle: String? = null, icon: ImageVector? = null
     }
 }
 
+/** Controlled switch row: the value lives in the caller's state (e.g. a form or the server). */
+@Composable
+fun ToggleRow(title: String, subtitle: String?, icon: ImageVector?, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    CarRow(title, subtitle, icon = icon, onClick = { onCheckedChange(!checked) }) {
+        Switch(
+            checked = checked, onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(checkedTrackColor = CarColors.Teal, checkedThumbColor = Color.White, uncheckedTrackColor = CarColors.Divider, uncheckedBorderColor = Color.Transparent, uncheckedThumbColor = Color.White),
+        )
+    }
+}
+
 /* ------------------------------------------------------------------------------------ buttons */
 
 @Composable

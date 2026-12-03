@@ -3,11 +3,13 @@ import { JwtService } from '@nestjs/jwt';
 import * as argon2 from 'argon2';
 import { createHash, randomBytes, randomUUID } from 'crypto';
 import { PoolClient } from 'pg';
+import { Station_Audit } from '../../Common/Audit/Station_Audit';
 import { Access_Claims } from '../../Common/Auth/Tenant_Context_Guard';
 import { APP_CONFIG, App_Config } from '../../Common/Config/App_Config';
 import { Db_Client } from '../../Common/Database/Db_Client';
 import { Api_Error } from '../../Common/Errors/Problem_Json_Filter';
 import { checkPassword } from '../../Common/Security/Password_Policy';
+import { Crypto_Service } from '../../Common/Security/Crypto_Service';
 import { Secret_Box } from '../../Common/Security/Secret_Box';
 import { newTotpSecret, otpauthUri, verifyTotp } from '../../Common/Security/Totp';
 import { currentTenant } from '../../Common/Tenant_Context/Tenant_Store';
@@ -54,6 +56,8 @@ export class Auth_Service {
     private readonly stations: Station_Lookup,
     private readonly jwt: JwtService,
     private readonly box: Secret_Box,
+    private readonly crypto: Crypto_Service,
+    private readonly audit: Station_Audit,
     @Inject(APP_CONFIG) private readonly config: App_Config,
   ) {}
 
@@ -129,6 +133,10 @@ export class Auth_Service {
       await this.recordAttempt(db, claims.tid, user.username, claims.dev, ip, true, null);
       await db.query(`UPDATE app.users SET last_login_at = now() WHERE id = $1`, [user.id]);
       await db.query(`UPDATE app.devices SET user_id = $1 WHERE id = $2`, [user.id, claims.dev]);
+      if (!/^\d{6}$/.test(clean)) {
+        await this.audit.record(db, claims.tid, { action: 'auth.recovery_code_used', targetType: 'user', targetId: user.id,
+          actorKind: 'user', actorUserId: user.id, deviceId: claims.dev, ip: ip ?? null });
+      }
       const roles = await this.rolesOf(db, user.id);
       const station = await db.query<{ display_name: string }>(`SELECT display_name FROM app.tenants WHERE id = $1`, [claims.tid]);
       return {
@@ -213,7 +221,7 @@ export class Auth_Service {
       if (!(await argon2.verify(user.password_hash, currentPassword))) {
         throw new Api_Error(HttpStatus.UNAUTHORIZED, 'INVALID_CREDENTIALS', 'Current password is incorrect');
       }
-      const minLength = ctx.roles.some((r) => MFA_REQUIRED_ROLES.includes(r)) ? 10 : 8;
+      const minLength = this.passwordMinLength(ctx.roles);
       const problems: string[] = checkPassword(newPassword, { minLength, username: user.username });
       if (await argon2.verify(user.password_hash, newPassword)) problems.push('SAME_AS_OLD');
       if (problems.length) throw new Api_Error(HttpStatus.UNPROCESSABLE_ENTITY, 'PASSWORD_POLICY', 'Password does not meet the policy', problems);
@@ -224,6 +232,7 @@ export class Auth_Service {
           WHERE id = $1 RETURNING ${USER_COLUMNS}`, [user.id, hash]);
       await db.query(`UPDATE app.refresh_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL`, [user.id]);
       await db.query(`UPDATE app.devices SET user_id = NULL WHERE user_id = $1 AND id <> $2`, [user.id, ctx.deviceId]);
+      await this.audit.record(db, ctx.tenantId, { action: 'auth.password_change', targetType: 'user', targetId: user.id });
       return this.sessionFor(db, ctx.tenantId, rows[0], ctx.deviceId, ctx.roles);
     });
   }
@@ -238,7 +247,9 @@ export class Auth_Service {
       if (!user) throw new Api_Error(HttpStatus.NOT_FOUND, 'NOT_FOUND', 'User not found');
       if (user.mfa_type === 'totp') throw new Api_Error(HttpStatus.CONFLICT, 'MFA_ALREADY_ENABLED', '2-step verification is already on');
       const secret = newTotpSecret();
-      await db.query(`UPDATE app.users SET mfa_pending_secret = $2 WHERE id = $1`, [ctx.userId, this.box.seal(secret, this.aad(ctx.tenantId, ctx.userId))]);
+      // encrypted with this station's own key (SEC-04)
+      await db.query(`UPDATE app.users SET mfa_pending_secret = $2 WHERE id = $1`,
+        [ctx.userId, await this.crypto.encrypt(db, ctx.tenantId, secret, this.aad(ctx.tenantId, ctx.userId))]);
       return { secret, otpauthUri: otpauthUri('GarageOS', `${user.username}@${user.station_code}`, secret) };
     });
   }
@@ -252,7 +263,7 @@ export class Auth_Service {
       const pending = rows[0]?.mfa_pending_secret;
       if (rows[0]?.mfa_type === 'totp') throw new Api_Error(HttpStatus.CONFLICT, 'MFA_ALREADY_ENABLED', '2-step verification is already on');
       if (!pending) throw new Api_Error(HttpStatus.CONFLICT, 'MFA_NOT_STARTED', 'Start the 2-step set-up first');
-      const secret = this.box.open(pending, this.aad(ctx.tenantId, ctx.userId));
+      const secret = await this.openSecret(db, ctx.tenantId, ctx.userId, pending);
       const step = verifyTotp(secret, code.replace(/\s+/g, ''));
       if (step === null) throw new Api_Error(HttpStatus.UNAUTHORIZED, 'MFA_INVALID', 'The code is not correct. Check the time on your phone and try again.');
 
@@ -261,6 +272,7 @@ export class Auth_Service {
                               mfa_enabled_at = now(), perm_version = perm_version + 1, updated_at = now()
           WHERE id = $1 RETURNING ${USER_COLUMNS}`, [ctx.userId, step]);
       const recoveryCodes = await this.newRecoveryCodes(db, ctx.tenantId, ctx.userId);
+      await this.audit.record(db, ctx.tenantId, { action: 'auth.mfa_enable', targetType: 'user', targetId: ctx.userId });
       return { recoveryCodes, ...(await this.sessionFor(db, ctx.tenantId, updated.rows[0], ctx.deviceId, ctx.roles)) };
     });
   }
@@ -280,7 +292,10 @@ export class Auth_Service {
   /** Sign out everywhere (lost phone): every session of this account ends now. */
   async logoutEverywhere() {
     const ctx = currentTenant();
-    await this.db.inCurrentTenant((db) => this.endAllSessions(db, ctx.userId));
+    await this.db.inCurrentTenant(async (db) => {
+      await this.endAllSessions(db, ctx.userId);
+      await this.audit.record(db, ctx.tenantId, { action: 'auth.logout_all', targetType: 'user', targetId: ctx.userId });
+    });
     return { signedOut: true };
   }
 
@@ -328,7 +343,7 @@ export class Auth_Service {
       `SELECT mfa_secret, mfa_last_step FROM app.users WHERE id = $1 FOR UPDATE`, [userId]);
     const row = rows[0];
     if (!row?.mfa_secret) return false;
-    const step = verifyTotp(this.box.open(row.mfa_secret, this.aad(tenantId, userId)), code);
+    const step = verifyTotp(await this.openSecret(db, tenantId, userId, row.mfa_secret), code);
     if (step === null || (row.mfa_last_step !== null && step <= Number(row.mfa_last_step))) return false;   // each code works once
     await db.query(`UPDATE app.users SET mfa_last_step = $2 WHERE id = $1`, [userId, step]);
     return true;
@@ -357,7 +372,24 @@ export class Auth_Service {
 
   private aad(tenantId: string, userId: string) { return `mfa:${tenantId}:${userId}`; }
 
-  private async userById(db: PoolClient, id: string): Promise<User_Row | undefined> {
+  /** 2FA secrets: station key (Crypto_Service); secrets saved before Phase 1 still open with the old global key. */
+  private async openSecret(db: PoolClient, tenantId: string, userId: string, blob: Buffer): Promise<string> {
+    if (Crypto_Service.isSealed(blob)) {
+      try {
+        return await this.crypto.decrypt(db, tenantId, blob, this.aad(tenantId, userId));
+      } catch {
+        // a legacy ciphertext can start with the same 2 bytes by chance: fall through
+      }
+    }
+    return this.box.open(blob, this.aad(tenantId, userId));
+  }
+
+  /** Minimum password length: longer for roles that see money or manage people. */
+  passwordMinLength(roles: string[]): number {
+    return roles.some((r) => MFA_REQUIRED_ROLES.includes(r)) ? 10 : 8;
+  }
+
+  async userById(db: PoolClient, id: string): Promise<User_Row | undefined> {
     const { rows } = await db.query<User_Row>(`SELECT ${USER_COLUMNS} FROM app.users WHERE id = $1`, [id]);
     return rows[0];
   }
@@ -374,14 +406,14 @@ export class Auth_Service {
     }
   }
 
-  private async assertDeviceBound(db: PoolClient, deviceId: string): Promise<void> {
+  async assertDeviceBound(db: PoolClient, deviceId: string): Promise<void> {
     const { rows } = await db.query(`SELECT 1 FROM app.devices WHERE id = $1 AND revoked_at IS NULL`, [deviceId]);
     if (rows.length === 0) {
       throw new Api_Error(HttpStatus.UNAUTHORIZED, 'DEVICE_NOT_BOUND', 'This device is not bound to this station');
     }
   }
 
-  private async rolesOf(db: PoolClient, userId: string): Promise<string[]> {
+  async rolesOf(db: PoolClient, userId: string): Promise<string[]> {
     const { rows } = await db.query<{ name: string }>(
       `SELECT r.name FROM app.user_roles ur JOIN app.roles r ON r.tenant_id = ur.tenant_id AND r.id = ur.role_id
         WHERE ur.user_id = $1 ORDER BY r.name`,
@@ -390,7 +422,7 @@ export class Auth_Service {
     return rows.map((r) => r.name);
   }
 
-  private async recordAttempt(db: PoolClient, tenantId: string, username: string, deviceId: string, ip: string | undefined, success: boolean, reason: string | null) {
+  async recordAttempt(db: PoolClient, tenantId: string, username: string, deviceId: string, ip: string | undefined, success: boolean, reason: string | null) {
     await db.query(
       `INSERT INTO app.login_attempts (tenant_id, username, device_id, ip, success, reason) VALUES ($1,$2,$3,$4,$5,$6)`,
       [tenantId, username, deviceId, ip ?? null, success, reason],

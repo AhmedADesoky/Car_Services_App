@@ -1,0 +1,1000 @@
+{
+ "name": "face_embedder",
+ "version": "1.3.0-kw",
+ "created": "2026-11-29 22:15",
+ "architecture": "MobileFaceNet (GDC) + AdaFace loss",
+ "embedding_dim": 512,
+ "input": {
+  "name": "faces_rgb",
+  "shape": "N x 3 x 112 x 112",
+  "dtype": "float32",
+  "range": "0-255 RGB",
+  "alignment": "similarity transform of 5 YuNet landmarks onto alignment_template (image-left eye first)"
+ },
+ "output": {
+  "name": "embeddings",
+  "normalised": true,
+  "compare_with": "cosine (dot product)",
+  "flip": "inside the graph (face + mirror image): do not flip again"
+ },
+ "alignment_template": [
+  [
+   39.341400146484375,
+   52.88209915161133
+  ],
+  [
+   72.97090148925781,
+   52.76499938964844
+  ],
+  [
+   55.28150177001953,
+   72.86380004882812
+  ],
+  [
+   42.66669845581055,
+   88.1104965209961
+  ],
+  [
+   70.84510040283203,
+   88.1438980102539
+  ]
+ ],
+ "detector": {
+  "file": "face_detector_yunet.onnx",
+  "source": "https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx",
+  "licence": "MIT",
+  "score_threshold": 0.6
+ },
+ "decision": {
+  "threshold_far_0.1pct": 0.3347,
+  "threshold_far_0.01pct": 0.4072,
+  "use": "1:1 verification against the worker's template (normalised mean of 3-5 enrollment frames)",
+  "threshold_set_on": "app mode on LFW: templates of 3-5 photos vs 1 other photo, stranger scores of half of the people; FAR/FRR measured on the other half",
+  "per_station_threshold": "tune from real check-ins; never below threshold_far_0.1pct"
+ },
+ "quality_gates": {
+  "min_score": 0.85,
+  "min_eye_px": 80,
+  "max_yaw": 0.35,
+  "max_roll_deg": 15,
+  "min_sharpness": 60.0,
+  "min_light": 50,
+  "max_light": 210,
+  "max_other_face_ratio": 0.5
+ },
+ "enrollment": "3-5 frames that pass every gate; template = normalised mean",
+ "training": {
+  "config": {
+   "max_ids": null,
+   "max_per_id": null,
+   "min_per_id": 2,
+   "epochs": 40,
+   "batch": 256,
+   "lr": 0.1,
+   "workers": null,
+   "eval_pairs": null,
+   "emb_dim": 512,
+   "ema": 0.9995
+  },
+  "ema": true,
+  "augmentation": "flip, shift/zoom, cap/glasses/mask occlusion, low-res, motion blur, brightness, colour cast, noise, JPEG, grey",
+  "best_checkpoint": "model epoch 39"
+ },
+ "training_data": "yakhyokhuja/webface-112x112 (research licence: retrain on licensed data before commercial launch)",
+ "test_data": {
+  "app_mode": "every LFW photo with a detected face",
+  "lfw": "official pairs, aligned by YuNet here",
+  "pair_sets": "gaunernst/face-recognition-eval@9921cccf7bc4",
+  "selection": [
+   "cfp_fp",
+   "cplfw"
+  ],
+  "test": [
+   "lfw",
+   "agedb_30",
+   "calfw"
+  ]
+ },
+ "metrics": {
+  "operating_threshold": 0.3347,
+  "threshold_far_1e-4": 0.4072,
+  "threshold_stranger_scores": 9715400,
+  "app_mode": {
+   "method": "template of 3-5 photos vs 1 other photo; threshold on half A of the LFW people, measured on half B",
+   "clean": {
+    "checkins": 1575,
+    "stranger_scores": 10433110,
+    "frr": 0.0152,
+    "frr_95ci": [
+     0.01026,
+     0.02257
+    ],
+    "far": 0.00102,
+    "false_accepts": 10682
+   },
+   "at_far_1e-4": {
+    "checkins": 1575,
+    "stranger_scores": 10433110,
+    "frr": 0.019,
+    "frr_95ci": [
+     0.01337,
+     0.02706
+    ],
+    "far": 9e-05,
+    "false_accepts": 943
+   },
+   "single_pass_no_flip": {
+    "checkins": 1575,
+    "stranger_scores": 10433110,
+    "frr": 0.0114,
+    "frr_95ci": [
+     0.00724,
+     0.01799
+    ],
+    "far": 0.001,
+    "false_accepts": 10399
+   },
+   "photos": 13233,
+   "people": 5749
+  },
+  "robustness": {
+   "clean": {
+    "checkins": 1575,
+    "stranger_scores": 10433110,
+    "frr": 0.0152,
+    "frr_95ci": [
+     0.01026,
+     0.02257
+    ],
+    "far": 0.00102,
+    "false_accepts": 10682,
+    "frr_max": 0.03
+   },
+   "dark": {
+    "checkins": 1575,
+    "stranger_scores": 10433110,
+    "frr": 0.0159,
+    "frr_95ci": [
+     0.01077,
+     0.02333
+    ],
+    "far": 0.00086,
+    "false_accepts": 8927,
+    "frr_max": 0.08
+   },
+   "low_res": {
+    "checkins": 1575,
+    "stranger_scores": 10433110,
+    "frr": 0.0229,
+    "frr_95ci": [
+     0.01656,
+     0.03148
+    ],
+    "far": 0.00073,
+    "false_accepts": 7635,
+    "frr_max": 0.08
+   },
+   "motion_blur": {
+    "checkins": 1575,
+    "stranger_scores": 10433110,
+    "frr": 0.0203,
+    "frr_95ci": [
+     0.01443,
+     0.02854
+    ],
+    "far": 0.00085,
+    "false_accepts": 8818,
+    "frr_max": 0.08
+   },
+   "jpeg_q25": {
+    "checkins": 1575,
+    "stranger_scores": 10433110,
+    "frr": 0.0165,
+    "frr_95ci": [
+     0.01129,
+     0.02408
+    ],
+    "far": 0.00097,
+    "false_accepts": 10068,
+    "frr_max": 0.05
+   },
+   "colour_cast": {
+    "checkins": 1575,
+    "stranger_scores": 10433110,
+    "frr": 0.0121,
+    "frr_95ci": [
+     0.00774,
+     0.01877
+    ],
+    "far": 0.00096,
+    "false_accepts": 10061,
+    "frr_max": 0.05
+   },
+   "side_light": {
+    "checkins": 1575,
+    "stranger_scores": 10433110,
+    "frr": 0.0133,
+    "frr_95ci": [
+     0.00874,
+     0.0203
+    ],
+    "far": 0.00083,
+    "false_accepts": 8637,
+    "frr_max": 0.08
+   },
+   "glasses": {
+    "checkins": 1575,
+    "stranger_scores": 10433110,
+    "frr": 0.0159,
+    "frr_95ci": [
+     0.01077,
+     0.02333
+    ],
+    "far": 0.00086,
+    "false_accepts": 9014,
+    "frr_max": 0.1
+   },
+   "cap": {
+    "checkins": 1575,
+    "stranger_scores": 10433110,
+    "frr": 0.014,
+    "frr_95ci": [
+     0.00924,
+     0.02106
+    ],
+    "far": 0.00095,
+    "false_accepts": 9899,
+    "frr_max": 0.1
+   },
+   "mask": {
+    "checkins": 1575,
+    "stranger_scores": 10433110,
+    "frr": 0.0502,
+    "frr_95ci": [
+     0.04043,
+     0.06208
+    ],
+    "far": 0.00064,
+    "false_accepts": 6693,
+    "frr_max": null
+   },
+   "dark_low_res": {
+    "checkins": 1575,
+    "stranger_scores": 10433110,
+    "frr": 0.021,
+    "frr_95ci": [
+     0.01496,
+     0.02928
+    ],
+    "far": 0.00073,
+    "false_accepts": 7649,
+    "frr_max": 0.12
+   }
+  },
+  "operating_far": 0.00102,
+  "operating_frr": 0.0152,
+  "meets_spec_frr_3pct_at_far_0.1pct": true,
+  "lfw_pairs_far_at_operating": 0.0003,
+  "lfw_pairs_frr_at_operating": 0.0643,
+  "lfw_tar_at_far_1e-3": 0.9627,
+  "lfw_10fold_accuracy": 0.9878,
+  "lfw_10fold_std": 0.0027,
+  "best_accuracy_threshold": 0.2241,
+  "degraded_10fold_accuracy": 0.9815,
+  "degraded_frr_at_operating": 0.1153,
+  "degraded_far_at_operating": 0.0003,
+  "per_set": {
+   "lfw": {
+    "use": "lfw (pairs)",
+    "pairs": 6000,
+    "accuracy_10fold": 0.9878,
+    "accuracy_std": 0.0027,
+    "roc_auc": 0.9955,
+    "tar_at_far_1e-2": 0.9823,
+    "tar_at_far_1e-3": 0.9627,
+    "far_at_operating": 0.0003,
+    "frr_at_operating": 0.0643
+   },
+   "agedb_30": {
+    "use": "age gap (report)",
+    "pairs": 6000,
+    "accuracy_10fold": 0.928,
+    "accuracy_std": 0.0163,
+    "roc_auc": 0.9766,
+    "tar_at_far_1e-2": 0.793,
+    "tar_at_far_1e-3": 0.586,
+    "far_at_operating": 0.0003,
+    "frr_at_operating": 0.5233
+   },
+   "calfw": {
+    "use": "age gap (report)",
+    "pairs": 6000,
+    "accuracy_10fold": 0.9193,
+    "accuracy_std": 0.013,
+    "roc_auc": 0.9692,
+    "tar_at_far_1e-2": 0.8103,
+    "tar_at_far_1e-3": 0.7087,
+    "far_at_operating": 0.0013,
+    "frr_at_operating": 0.282
+   },
+   "cfp_fp": {
+    "use": "pose (selection)",
+    "pairs": 7000,
+    "accuracy_10fold": 0.947,
+    "accuracy_std": 0.0134,
+    "roc_auc": 0.9845,
+    "tar_at_far_1e-2": 0.8791,
+    "tar_at_far_1e-3": 0.7429,
+    "far_at_operating": 0.0,
+    "frr_at_operating": 0.4503
+   },
+   "cplfw": {
+    "use": "pose (selection)",
+    "pairs": 6000,
+    "accuracy_10fold": 0.8773,
+    "accuracy_std": 0.0183,
+    "roc_auc": 0.9268,
+    "tar_at_far_1e-2": 0.664,
+    "tar_at_far_1e-3": 0.0047,
+    "far_at_operating": 0.006,
+    "frr_at_operating": 0.45
+   }
+  },
+  "epoch_selection": {
+   "sets": [
+    "cfp_fp",
+    "cplfw"
+   ],
+   "best": "model epoch 39"
+  },
+  "train_people": 10572,
+  "train_images": 490623,
+  "run_mode": "full",
+  "top_impostor_scores": {
+   "lfw": [
+    {
+     "pair": 4584,
+     "score": 0.3766
+    },
+    {
+     "pair": 1619,
+     "score": 0.326
+    },
+    {
+     "pair": 5819,
+     "score": 0.3213
+    },
+    {
+     "pair": 5961,
+     "score": 0.2823
+    },
+    {
+     "pair": 5779,
+     "score": 0.2823
+    }
+   ],
+   "agedb_30": [
+    {
+     "pair": 5294,
+     "score": 0.3866
+    },
+    {
+     "pair": 2743,
+     "score": 0.3306
+    },
+    {
+     "pair": 1169,
+     "score": 0.307
+    },
+    {
+     "pair": 5723,
+     "score": 0.3031
+    },
+    {
+     "pair": 4015,
+     "score": 0.3018
+    }
+   ],
+   "calfw": [
+    {
+     "pair": 1097,
+     "score": 0.3996
+    },
+    {
+     "pair": 4715,
+     "score": 0.3608
+    },
+    {
+     "pair": 570,
+     "score": 0.347
+    },
+    {
+     "pair": 5928,
+     "score": 0.3387
+    },
+    {
+     "pair": 4717,
+     "score": 0.3343
+    }
+   ],
+   "cfp_fp": [
+    {
+     "pair": 6744,
+     "score": 0.2687
+    },
+    {
+     "pair": 527,
+     "score": 0.2683
+    },
+    {
+     "pair": 6778,
+     "score": 0.2676
+    },
+    {
+     "pair": 4043,
+     "score": 0.2601
+    },
+    {
+     "pair": 1861,
+     "score": 0.2599
+    }
+   ],
+   "cplfw": [
+    {
+     "pair": 2215,
+     "score": 0.9826
+    },
+    {
+     "pair": 1766,
+     "score": 0.9493
+    },
+    {
+     "pair": 5757,
+     "score": 0.882
+    },
+    {
+     "pair": 5275,
+     "score": 0.8546
+    },
+    {
+     "pair": 3584,
+     "score": 0.7824
+    }
+   ]
+  }
+ },
+ "history": [
+  {
+   "epoch": 1,
+   "loss": 34.429524163861366,
+   "select_model": 0.6657380952380951,
+   "select_ema": 0.6724285714285714,
+   "lfw_acc": 0.9093333333333333,
+   "minutes": 12.010074945290883
+  },
+  {
+   "epoch": 2,
+   "loss": 25.844530055816588,
+   "select_model": 0.7326071428571428,
+   "select_ema": 0.7317857142857143,
+   "lfw_acc": 0.9343333333333332,
+   "minutes": 6.226920227209727
+  },
+  {
+   "epoch": 3,
+   "loss": 22.621195060475138,
+   "select_model": 0.7679404761904762,
+   "select_ema": 0.7666666666666666,
+   "lfw_acc": 0.9483333333333335,
+   "minutes": 6.240926114718119
+  },
+  {
+   "epoch": 4,
+   "loss": 21.507787743291676,
+   "select_model": 0.7639642857142858,
+   "select_ema": 0.7838928571428572,
+   "lfw_acc": 0.9596666666666668,
+   "minutes": 6.245781985918681
+  },
+  {
+   "epoch": 5,
+   "loss": 20.807411917565013,
+   "select_model": 0.7760952380952382,
+   "select_ema": 0.7988333333333333,
+   "lfw_acc": 0.9654999999999999,
+   "minutes": 6.237826077143351
+  },
+  {
+   "epoch": 6,
+   "loss": 20.307740695292367,
+   "select_model": 0.7927619047619048,
+   "select_ema": 0.8089404761904762,
+   "lfw_acc": 0.9656666666666667,
+   "minutes": 6.233222587903341
+  },
+  {
+   "epoch": 7,
+   "loss": 19.951468302461947,
+   "select_model": 0.8080119047619048,
+   "select_ema": 0.8140833333333333,
+   "lfw_acc": 0.9638333333333333,
+   "minutes": 6.237343887488048
+  },
+  {
+   "epoch": 8,
+   "loss": 19.635454837862785,
+   "select_model": 0.7853095238095239,
+   "select_ema": 0.8262261904761904,
+   "lfw_acc": 0.9676666666666666,
+   "minutes": 6.2337770422299705
+  },
+  {
+   "epoch": 9,
+   "loss": 19.336304281350216,
+   "select_model": 0.8232738095238095,
+   "select_ema": 0.825952380952381,
+   "lfw_acc": 0.9668333333333333,
+   "minutes": 6.233674267927806
+  },
+  {
+   "epoch": 10,
+   "loss": 19.075119981188365,
+   "select_model": 0.815952380952381,
+   "select_ema": 0.8254523809523809,
+   "lfw_acc": 0.9695,
+   "minutes": 6.233048232396444
+  },
+  {
+   "epoch": 11,
+   "loss": 18.811914584333067,
+   "select_model": 0.8187380952380952,
+   "select_ema": 0.8362380952380952,
+   "lfw_acc": 0.9728333333333333,
+   "minutes": 6.226812899112701
+  },
+  {
+   "epoch": 12,
+   "loss": 18.524563191081388,
+   "select_model": 0.7913214285714286,
+   "select_ema": 0.8437738095238096,
+   "lfw_acc": 0.9731666666666667,
+   "minutes": 6.231559574604034
+  },
+  {
+   "epoch": 13,
+   "loss": 18.258188783251416,
+   "select_model": 0.8001309523809523,
+   "select_ema": 0.8473690476190476,
+   "lfw_acc": 0.9738333333333333,
+   "minutes": 6.222816642125448
+  },
+  {
+   "epoch": 14,
+   "loss": 17.992504668882844,
+   "select_model": 0.8190952380952381,
+   "select_ema": 0.8533571428571429,
+   "lfw_acc": 0.9745000000000001,
+   "minutes": 6.239654950300852
+  },
+  {
+   "epoch": 15,
+   "loss": 17.74273964358272,
+   "select_model": 0.7921071428571429,
+   "select_ema": 0.8583452380952381,
+   "lfw_acc": 0.976,
+   "minutes": 6.232424684365591
+  },
+  {
+   "epoch": 16,
+   "loss": 17.471639864131156,
+   "select_model": 0.8099047619047619,
+   "select_ema": 0.8593333333333334,
+   "lfw_acc": 0.9761666666666666,
+   "minutes": 6.23003412882487
+  },
+  {
+   "epoch": 17,
+   "loss": 17.179507693069713,
+   "select_model": 0.8470238095238096,
+   "select_ema": 0.8609880952380953,
+   "lfw_acc": 0.9768333333333332,
+   "minutes": 6.2318452795346575
+  },
+  {
+   "epoch": 18,
+   "loss": 16.876293626856953,
+   "select_model": 0.8194285714285714,
+   "select_ema": 0.8643809523809525,
+   "lfw_acc": 0.9781666666666666,
+   "minutes": 6.231045111020406
+  },
+  {
+   "epoch": 19,
+   "loss": 16.549908468768095,
+   "select_model": 0.8511904761904762,
+   "select_ema": 0.8659999999999999,
+   "lfw_acc": 0.9796666666666667,
+   "minutes": 6.2286516984303795
+  },
+  {
+   "epoch": 20,
+   "loss": 16.234021167416664,
+   "select_model": 0.8179880952380951,
+   "select_ema": 0.8737023809523808,
+   "lfw_acc": 0.9795,
+   "minutes": 6.219316629568736
+  },
+  {
+   "epoch": 21,
+   "loss": 15.906597577455397,
+   "select_model": 0.8440357142857142,
+   "select_ema": 0.8717976190476191,
+   "lfw_acc": 0.9786666666666667,
+   "minutes": 6.22029402256012
+  },
+  {
+   "epoch": 22,
+   "loss": 15.559579051859942,
+   "select_model": 0.8539166666666667,
+   "select_ema": 0.8762023809523809,
+   "lfw_acc": 0.9818333333333333,
+   "minutes": 6.23367018699646
+  },
+  {
+   "epoch": 23,
+   "loss": 15.233547981696239,
+   "select_model": 0.8612857142857144,
+   "select_ema": 0.8803333333333334,
+   "lfw_acc": 0.9818333333333331,
+   "minutes": 6.233135080337524
+  },
+  {
+   "epoch": 24,
+   "loss": 14.897881277418833,
+   "select_model": 0.8467142857142856,
+   "select_ema": 0.8813571428571428,
+   "lfw_acc": 0.9821666666666665,
+   "minutes": 6.215417083104452
+  },
+  {
+   "epoch": 25,
+   "loss": 14.529251746195593,
+   "select_model": 0.8593333333333333,
+   "select_ema": 0.880297619047619,
+   "lfw_acc": 0.9836666666666666,
+   "minutes": 6.217747521400452
+  },
+  {
+   "epoch": 26,
+   "loss": 14.161261405228075,
+   "select_model": 0.8696904761904763,
+   "select_ema": 0.8836190476190475,
+   "lfw_acc": 0.9844999999999999,
+   "minutes": 6.216988758246104
+  },
+  {
+   "epoch": 27,
+   "loss": 13.78486606223598,
+   "select_model": 0.8654285714285714,
+   "select_ema": 0.8852142857142857,
+   "lfw_acc": 0.9844999999999999,
+   "minutes": 6.213567678133646
+  },
+  {
+   "epoch": 28,
+   "loss": 13.37585114337706,
+   "select_model": 0.8803333333333334,
+   "select_ema": 0.8858690476190476,
+   "lfw_acc": 0.9846666666666666,
+   "minutes": 6.214460976918539
+  },
+  {
+   "epoch": 29,
+   "loss": 12.97297424911706,
+   "select_model": 0.8826904761904761,
+   "select_ema": 0.8869047619047619,
+   "lfw_acc": 0.9858333333333332,
+   "minutes": 6.212733368078868
+  },
+  {
+   "epoch": 30,
+   "loss": 12.549925483094377,
+   "select_model": 0.8786190476190476,
+   "select_ema": 0.8902619047619047,
+   "lfw_acc": 0.9863333333333333,
+   "minutes": 6.221107081572215
+  },
+  {
+   "epoch": 31,
+   "loss": 12.122229587061172,
+   "select_model": 0.8867499999999999,
+   "select_ema": 0.8924761904761904,
+   "lfw_acc": 0.9863333333333333,
+   "minutes": 6.209653663635254
+  },
+  {
+   "epoch": 32,
+   "loss": 11.705434683220371,
+   "select_model": 0.8896785714285715,
+   "select_ema": 0.8948452380952381,
+   "lfw_acc": 0.9868333333333332,
+   "minutes": 6.216258339087168
+  },
+  {
+   "epoch": 33,
+   "loss": 11.25387254836415,
+   "select_model": 0.8963571428571429,
+   "select_ema": 0.8968452380952381,
+   "lfw_acc": 0.9876666666666667,
+   "minutes": 6.209301741917928
+  },
+  {
+   "epoch": 34,
+   "loss": 10.824780925081766,
+   "select_model": 0.900952380952381,
+   "select_ema": 0.898452380952381,
+   "lfw_acc": 0.9865,
+   "minutes": 6.216109772523244
+  },
+  {
+   "epoch": 35,
+   "loss": 10.419490315968906,
+   "select_model": 0.9031785714285714,
+   "select_ema": 0.9013690476190476,
+   "lfw_acc": 0.9869999999999999,
+   "minutes": 6.2294129451115925
+  },
+  {
+   "epoch": 36,
+   "loss": 10.034233595981478,
+   "select_model": 0.9022023809523809,
+   "select_ema": 0.9048333333333333,
+   "lfw_acc": 0.9879999999999999,
+   "minutes": 6.225707232952118
+  },
+  {
+   "epoch": 37,
+   "loss": 9.690734033793646,
+   "select_model": 0.9049166666666667,
+   "select_ema": 0.9060238095238096,
+   "lfw_acc": 0.9884999999999999,
+   "minutes": 6.228501387437185
+  },
+  {
+   "epoch": 38,
+   "loss": 9.424018174720956,
+   "select_model": 0.9085238095238095,
+   "select_ema": 0.9060833333333334,
+   "lfw_acc": 0.9876666666666665,
+   "minutes": 6.237158099810283
+  },
+  {
+   "epoch": 39,
+   "loss": 9.22933903815602,
+   "select_model": 0.9121666666666667,
+   "select_ema": 0.907702380952381,
+   "lfw_acc": 0.9878333333333333,
+   "minutes": 6.224119742711385
+  },
+  {
+   "epoch": 40,
+   "loss": 9.138679451384972,
+   "select_model": 0.9084166666666667,
+   "select_ema": 0.9096309523809523,
+   "lfw_acc": 0.9881666666666666,
+   "minutes": 6.230298515160879
+  }
+ ],
+ "onnx_parity_max_diff": 2.086162567138672e-07,
+ "flip_invariance_max_diff": 0.0,
+ "size_mb": 4.83,
+ "latency_ms_1_thread": 29.6,
+ "int8": {
+  "status": "ok",
+  "file": "face_embedder_int8.onnx",
+  "size_mb": 1.7,
+  "threshold_far_0_1pct": 0.3338,
+  "frr": 0.0152,
+  "far": 0.00102,
+  "frr_drop": 0.0
+ },
+ "release_checks": [
+  {
+   "name": "app-mode FRR, clean (half B)",
+   "value": 0.0152,
+   "target": "<= 0.03",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "app-mode FAR, clean (unseen people)",
+   "value": 0.00102,
+   "target": "<= 0.00125",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "app-mode FRR, 95 % upper bound",
+   "value": 0.02257,
+   "target": "<= 0.045",
+   "passed": true,
+   "required": false
+  },
+  {
+   "name": "robustness FRR: dark",
+   "value": 0.0159,
+   "target": "<= 0.08",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "robustness FRR: low_res",
+   "value": 0.0229,
+   "target": "<= 0.08",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "robustness FRR: motion_blur",
+   "value": 0.0203,
+   "target": "<= 0.08",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "robustness FRR: jpeg_q25",
+   "value": 0.0165,
+   "target": "<= 0.05",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "robustness FRR: colour_cast",
+   "value": 0.0121,
+   "target": "<= 0.05",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "robustness FRR: side_light",
+   "value": 0.0133,
+   "target": "<= 0.08",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "robustness FRR: glasses",
+   "value": 0.0159,
+   "target": "<= 0.1",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "robustness FRR: cap",
+   "value": 0.014,
+   "target": "<= 0.1",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "robustness FRR: mask",
+   "value": 0.0502,
+   "target": "report",
+   "passed": true,
+   "required": false
+  },
+  {
+   "name": "robustness FRR: dark_low_res",
+   "value": 0.021,
+   "target": "<= 0.12",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "ONNX matches PyTorch (CPU fp32)",
+   "value": 2e-07,
+   "target": "< 1e-4",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "ONNX scores match the evaluated scores",
+   "value": 0.000303,
+   "target": "< 1e-3",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "mirror image gives the same embedding",
+   "value": 0.0,
+   "target": "< 1e-4",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "embeddings are unit length",
+   "value": 4e-07,
+   "target": "< 1e-4",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "model size (MB)",
+   "value": 4.83,
+   "target": "<= 10.0",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "latency, 1 face, 1 CPU thread (ms)",
+   "value": 29.6,
+   "target": "<= 60.0",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "int8 FRR drop",
+   "value": 0.0,
+   "target": "<= 0.01",
+   "passed": true,
+   "required": false
+  },
+  {
+   "name": "gate: good frame accepted",
+   "value": true,
+   "target": "pass",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "gate: small background face ignored",
+   "value": true,
+   "target": "pass",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "gate: two similar faces rejected",
+   "value": true,
+   "target": "pass",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "gate: far away -> move closer",
+   "value": true,
+   "target": "pass",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "gate: dark frame rejected",
+   "value": true,
+   "target": "pass",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "gate: blurred frame rejected",
+   "value": true,
+   "target": "pass",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "gate: empty frame -> no face",
+   "value": true,
+   "target": "pass",
+   "passed": true,
+   "required": true
+  }
+ ],
+ "release_ready": true,
+ "files_sha256": {
+  "face_detector_yunet.onnx": "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4",
+  "face_embedder.onnx": "6152d3da57d0105c5ff4c32ea2756be652e786e4981d89405b60d7bdd4b9a7ed",
+  "face_embedder_int8.onnx": "b96d8debe9ea1bfa4151a291426c0e34d379d8e0092f5c1cadf560b01dbebd29",
+  "mobilefacenet.pt": "f28bf5284da4726cf1486ae20015d142bf8f190a8e56fc8fadffaad66072b690"
+ },
+ "onnx_score_max_diff": 0.0003029853105545044
+}

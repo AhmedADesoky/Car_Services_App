@@ -29,7 +29,13 @@ describeDb('Tenant isolation', () => {
     await app.init();
   });
 
-  afterAll(async () => app?.close());
+  afterAll(async () => {
+    const { migrationConfig } = await import('../../Database/Scripts/Db_Env');
+    const { releaseSeedTestDevices } = await import('../Helpers/Test_Station');
+    const admin = new Client(migrationConfig());
+    await admin.connect().then(() => releaseSeedTestDevices(admin)).finally(() => admin.end());
+    await app?.close();
+  });
 
   async function signIn(stationCode: string) {
     const bind = await request(app.getHttpServer()).post('/v1/devices/bind')

@@ -2,9 +2,12 @@ import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import * as argon2 from 'argon2';
 import { randomBytes } from 'crypto';
 import { PoolClient } from 'pg';
+import { Station_Audit } from '../../Common/Audit/Station_Audit';
 import { Api_Error } from '../../Common/Errors/Problem_Json_Filter';
 import { sendMessage } from '../../Common/Messaging/Messaging';
 import { ROLE_PERMS } from '../../Common/Rbac/Default_Roles';
+import { Crypto_Service } from '../../Common/Security/Crypto_Service';
+import { phoneColumns } from '../../Common/Security/Phone_Crypto';
 import { Platform_Audit } from '../Common/Platform_Audit';
 import { PLATFORM_CONFIG, Platform_Config } from '../Common/Platform_Config';
 import { currentActor } from '../Common/Platform_Context';
@@ -34,6 +37,8 @@ export class Stations_Service {
   constructor(
     private readonly db: Platform_Db,
     private readonly audit: Platform_Audit,
+    private readonly crypto: Crypto_Service,
+    private readonly stationAudit: Station_Audit,
     @Inject(PLATFORM_CONFIG) private readonly config: Platform_Config,
   ) {}
 
@@ -97,10 +102,10 @@ export class Stations_Service {
         [input.stationCode, input.legalName, input.displayName, input.taxRegNo ?? null, input.country, input.currency, input.timeZone,
           input.defaultLocale, plan.id, input.status, input.contact.name, input.contact.phone, input.contact.email ?? null, input.requestId ?? null]);
       await tx.query(`UPDATE app.tenants SET storage_prefix = $2 WHERE id = $1`, [tenant.id, `tenants/${tenant.id}/`]);
-      // TODO(Crypto_Service, Ahmed A. P1): create the station's encryption key here (tenant_keys).
-
       // ---- inside the new station (RLS context) ----
       await this.db.enterTenant(tx, tenant.id);
+      // the station's own encryption key (SEC-04), created with the station, stored only wrapped by the master key
+      await this.crypto.ensureKey(tx, tenant.id);
       const roleIds: Record<string, string> = {};
       for (const [roleName, permissions] of Object.entries(ROLE_PERMS)) {
         const { rows: [role] } = await tx.query<{ id: string }>(
@@ -118,6 +123,13 @@ export class Stations_Service {
          VALUES ($1,$2,$3,$4,'invited',false,$5) RETURNING id`,
         [tenant.id, input.owner.username, input.owner.fullName, unusable, input.defaultLocale]);
       await tx.query(`INSERT INTO app.user_roles (tenant_id, user_id, role_id) VALUES ($1,$2,$3)`, [tenant.id, owner.id, roleIds.owner]);
+      // owner phone, encrypted with the station key: used for "forgot password" codes
+      const phone = await phoneColumns(this.crypto, tx, tenant.id, owner.id, input.owner.phone);
+      await tx.query(`UPDATE app.users SET phone_e164 = $2, phone_hash = $3 WHERE id = $1`, [owner.id, phone.phone_e164, phone.phone_hash]);
+      // the station audit chain starts with its own creation
+      await this.stationAudit.record(tx, tenant.id, { action: 'station.created', targetType: 'station', targetId: tenant.id,
+        actorKind: 'platform', actorUserId: null, deviceId: null, ip: actor.ip ?? null,
+        details: { platformUserId: actor.id, plan: input.planCode, ownerUserId: owner.id } });
       const invitation = await this.newInvitation(tx, tenant.id, owner.id, actor.id);
       await this.db.leaveTenant(tx);
       // ---- back to company context ----

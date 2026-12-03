@@ -1,0 +1,91 @@
+name: Security_Ci
+# Phase 1 security gates (Docs/Team_Plan/Sources/11_Implementation_Phases_Plan.md, "Security testing in CI").
+# Every pull request must pass all of them; a red job blocks the merge (set them as required checks in
+# Settings -> Branches -> main). The weekly run catches new CVEs in dependencies that did not change.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 3 * * 1"     # Mondays 03:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  secrets:
+    name: Secrets (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0     # scan the whole history of the branch, not just the last commit
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_CONFIG: .gitleaks.toml
+
+  sast:
+    name: Code scan (Semgrep)
+    runs-on: ubuntu-latest
+    container:
+      image: semgrep/semgrep:latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: >
+          semgrep scan --metrics=off --error --severity=ERROR
+          --config p/typescript --config p/nodejsscan --config p/owasp-top-ten --config p/secrets --config p/python
+          --exclude "**/node_modules/**" --exclude "**/*.ipynb" --exclude "Docs/**" --exclude "**/Tests/**"
+
+  codeql:
+    name: Code scan (CodeQL)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [javascript-typescript, python]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: github/codeql-action/init@v3
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          queries: security-extended
+      - uses: github/codeql-action/analyze@v3
+        with:
+          category: "/language:${{ matrix.language }}"
+
+  dependencies:
+    name: Dependencies (npm audit, no high / critical)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [Backend, Web_Public, Web_Admin]
+    defaults:
+      run:
+        working-directory: ${{ matrix.app }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # runtime dependencies must have no high / critical advisory; dev tools are reported, not blocking
+      - run: npm audit --omit=dev --audit-level=high
+      - run: npm audit --audit-level=critical || echo "::warning::critical advisory in a dev dependency of ${{ matrix.app }}"
+
+  dependencies_osv:
+    name: Dependencies (OSV-Scanner, npm + Gradle + pip)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install OSV-Scanner
+        run: |
+          curl -sSfL -o osv-scanner https://github.com/google/osv-scanner/releases/download/v2.0.2/osv-scanner_linux_amd64
+          chmod +x osv-scanner
+      # report-only for now (Gradle / pip lock files are added in later phases); npm is gated by the job above
+      - run: ./osv-scanner scan source --recursive . --format table || echo "::warning::OSV-Scanner found advisories - see the log"

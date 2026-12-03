@@ -36,7 +36,6 @@ import androidx.compose.material.icons.outlined.Face
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material3.Icon
@@ -55,6 +54,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.ui.unit.sp
 import com.carservices.core.designsystem.AppLanguage
 import com.carservices.core.designsystem.Avatar
@@ -72,7 +73,6 @@ import com.carservices.core.designsystem.NavyCard
 import com.carservices.core.designsystem.PillTabs
 import com.carservices.core.designsystem.RingProgress
 import com.carservices.core.designsystem.SectionTitle
-import com.carservices.core.designsystem.SegmentedTabs
 import com.carservices.core.designsystem.SoftField
 import com.carservices.core.designsystem.StatTile
 import com.carservices.core.designsystem.StatusPill
@@ -87,7 +87,9 @@ fun money(fils: Int) = kwd(fils, isAr())
 /* ===================================================================================== 02 home */
 
 @Composable
-fun WorkerHomeScreen(nav: StationNav, userName: String, stationName: String) {
+fun WorkerHomeScreen(nav: StationNav, userName: String, stationName: String, repo: StationRepository) {
+    val board = viewModel(key = "orders-board") { OrdersViewModel(repo, mine = false) }
+    val counts = board.state.collectAsStateWithLifecycle().value.counts
     CarPage(
         title = listOf(l("Good morning", "صباح الخير"), userName.substringBefore(' ')).filter { it.isNotBlank() }.joinToString(", "),
         subtitle = stationName.ifBlank { l("Your station", "محطتك") },
@@ -96,44 +98,12 @@ fun WorkerHomeScreen(nav: StationNav, userName: String, stationName: String) {
         item { ShiftCard(onCheckIn = { nav.open(Screen.CheckIn) }) }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                StatTile("3", l("Active orders", "طلبات نشطة"), Icons.Outlined.Timer, Modifier.weight(1f))
-                StatTile("7", l("Jobs today", "أعمال اليوم"), Icons.Outlined.CheckCircle, Modifier.weight(1f), delta = "+2")
-                StatTile("1", l("To pay", "للدفع"), Icons.Outlined.DirectionsCar, Modifier.weight(1f), accent = CarColors.Orange)
+                StatTile(((counts["open"] ?: 0) + (counts["in_progress"] ?: 0) + (counts["ready"] ?: 0)).toString(), l("Active orders", "طلبات نشطة"), Icons.Outlined.Timer, Modifier.weight(1f))
+                StatTile((counts["in_progress"] ?: 0).toString(), l("In progress", "قيد التنفيذ"), Icons.Outlined.CheckCircle, Modifier.weight(1f))
+                StatTile((counts["ready"] ?: 0).toString(), l("To pay", "للدفع"), Icons.Outlined.DirectionsCar, Modifier.weight(1f), accent = CarColors.Orange)
             }
         }
-        item {
-            var mine by remember { mutableIntStateOf(0) }
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SectionTitle(l("Active orders", "الطلبات النشطة"), action = l("See all", "عرض الكل"))
-                SegmentedTabs(listOf(l("Mine", "طلباتي"), l("All branch", "كل الفرع")), mine, { mine = it })
-            }
-        }
-        items(Mock.orders.filter { it.stage != OrderStage.Paid }.take(3)) { OrderCard(it) { nav.open(if (it.stage == OrderStage.Ready) Screen.Checkout else Screen.InProgress) } }
-    }
-}
-
-@Composable
-fun OrderCard(order: MockOrder, onClick: () -> Unit) {
-    GlassCard(onClick = onClick, padding = 16.dp) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            KuwaitPlate(order.plateCode, order.plateNumber, scale = 0.5f)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(order.car, style = MaterialTheme.typography.titleMedium, color = CarColors.NavyInk, maxLines = 1)
-                Text(order.services, style = MaterialTheme.typography.bodyMedium, color = CarColors.TextSecondary, maxLines = 1)
-            }
-        }
-        Spacer(Modifier.height(12.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            StatusPill(l(order.stage.en, order.stage.ar), order.stage.color)
-            Spacer(Modifier.width(8.dp))
-            if (order.minutes > 0 && order.stage == OrderStage.Working) {
-                Icon(Icons.Outlined.Timer, null, tint = CarColors.TextSecondary, modifier = Modifier.size(14.dp))
-                Text(" ${order.minutes} ${l("min", "د")}", style = MaterialTheme.typography.labelMedium, color = CarColors.TextSecondary)
-            }
-            Spacer(Modifier.weight(1f))
-            Text(money(order.total), style = MaterialTheme.typography.titleMedium, color = CarColors.Navy)
-        }
+        item { HomeOrders(nav, repo) }
     }
 }
 
@@ -208,47 +178,11 @@ private fun ShiftTimeline() {
     }
 }
 
-/* ================================================================================== orders tab */
-
-@Composable
-fun OrdersScreen(nav: StationNav) {
-    var filter by remember { mutableIntStateOf(0) }
-    val stages = listOf(null, OrderStage.Working, OrderStage.Ready, OrderStage.Waiting, OrderStage.Paid)
-    CarPage(title = l("Orders", "الطلبات"), subtitle = l("Today · 5 cars", "اليوم · ٥ سيارات"), actions = { GlassIconButton(Icons.Outlined.Search, l("Search", "بحث"), {}) }) {
-        item { PillTabs(listOf(l("All", "الكل"), l("In progress", "قيد التنفيذ"), l("Ready", "جاهز"), l("Waiting", "انتظار"), l("Paid", "مدفوع")), filter, { filter = it }) }
-        items(Mock.orders.filter { stages[filter] == null || it.stage == stages[filter] }) { o ->
-            OrderCard(o) { nav.open(when (o.stage) { OrderStage.Ready -> Screen.Checkout; OrderStage.Paid -> Screen.Paid; else -> Screen.InProgress }) }
-        }
-    }
-}
-
-/* =============================================================================== customers tab */
-
-@Composable
-fun CustomersScreen(nav: StationNav) {
-    var query by remember { mutableStateOf("") }
-    CarPage(title = l("Cars & customers", "السيارات والعملاء"), subtitle = l("1,284 customers", "١٬٢٨٤ عميل")) {
-        item { SoftField(l("Search", "بحث"), query, { query = it }, icon = Icons.Outlined.Search, placeholder = l("Name, phone or plate", "الاسم أو الهاتف أو اللوحة")) }
-        items(Mock.customers.filter { query.isBlank() || it.name.contains(query, true) || it.phone.contains(query) }) { c ->
-            GlassCard(onClick = { nav.open(Screen.Customer) }, padding = 14.dp) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Avatar(c.name)
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(c.name, style = MaterialTheme.typography.titleMedium, color = CarColors.NavyInk)
-                        Text("${c.car} · ${c.visits} ${l("visits", "زيارة")}", style = MaterialTheme.typography.bodyMedium, color = CarColors.TextSecondary)
-                    }
-                    KuwaitPlate(c.plateCode, c.plateNumber, scale = 0.42f)
-                }
-            }
-        }
-    }
-}
-
 /* ==================================================================================== more tab */
 
 @Composable
-fun MoreScreen(nav: StationNav, userName: String, stationName: String, role: Role, onRole: (Role) -> Unit, onSignOut: () -> Unit) {
+fun MoreScreen(nav: StationNav, userName: String, stationName: String, onSignOut: () -> Unit) {
+    val access = LocalAccess.current
     CarPage(title = l("More", "المزيد"), subtitle = stationName.ifBlank { null }) {
         item {
             GlassCard(onClick = { nav.open(Screen.W7) }) {
@@ -263,22 +197,13 @@ fun MoreScreen(nav: StationNav, userName: String, stationName: String, role: Rol
                 }
             }
         }
-        item {
-            GlassCard(padding = 14.dp) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Glyph(Icons.Outlined.SwapHoriz, size = 36.dp)
-                    Spacer(Modifier.width(10.dp))
-                    Text(l("Preview the app as", "معاينة التطبيق كـ"), style = MaterialTheme.typography.bodyMedium, color = CarColors.TextSecondary, modifier = Modifier.weight(1f))
-                }
-                Spacer(Modifier.height(10.dp))
-                SegmentedTabs(listOf(l("Worker", "عامل"), l("Owner", "مالك")), role.ordinal, { onRole(Role.entries[it]) })
-            }
-        }
         Group.entries.forEach { group ->
+            val screens = Screen.entries.filter { it.group == group && it.inMenu && access.can(it) }
+            if (screens.isEmpty()) return@forEach
             item { SectionTitle(l(group.en, group.ar)) }
             item {
                 GlassCard(padding = 8.dp) {
-                    Screen.entries.filter { it.group == group }.forEach { s ->
+                    screens.forEach { s ->
                         CarRow(s.title(), subtitle = s.code, icon = s.icon, onClick = { nav.open(s) })
                     }
                 }

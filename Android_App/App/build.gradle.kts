@@ -13,6 +13,8 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
+        // ONNX Runtime ships native code per CPU type: 64-bit ARM phones + the x86_64 emulator keep the APK small.
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
 
     buildTypes {

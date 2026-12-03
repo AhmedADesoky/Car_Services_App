@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { Allow_Setup, Any_User, Public } from '../../Common/Auth/Access_Decorators';
 import { parseBody } from '../../Common/Validation/Zod_Body';
 import { Auth_Service } from './Auth_Service';
+import { Password_Reset_Service } from './Password_Reset_Service';
 
 const Login_Schema = z.object({
   stationCode: z.string().min(4).max(12),
@@ -15,10 +16,16 @@ const Refresh_Schema = z.object({ refreshToken: z.string().min(20).max(400) }).s
 const Mfa_Verify_Schema = z.object({ mfaToken: z.string().min(20).max(2000), code: z.string().trim().min(6).max(12) }).strict();
 const Password_Schema = z.object({ currentPassword: z.string().min(1).max(200), newPassword: z.string().min(1).max(200) }).strict();
 const Mfa_Enable_Schema = z.object({ code: z.string().trim().regex(/^\d{6}$/) }).strict();
+const Forgot_Schema = z.object({
+  stationCode: z.string().min(4).max(12),
+  deviceId: z.string().uuid(),
+  username: z.string().min(1).max(64),
+}).strict();
+const Reset_Schema = Forgot_Schema.extend({ code: z.string().trim().min(6).max(8), newPassword: z.string().min(1).max(200) }).strict();
 
 @Controller('auth')
 export class Auth_Controller {
-  constructor(private readonly auth: Auth_Service) {}
+  constructor(private readonly auth: Auth_Service, private readonly resets: Password_Reset_Service) {}
 
   /** POST /v1/auth/login - screen 01. Returns a session, a 2FA challenge, or a restricted "finish set-up" token. */
   @Post('login') @Public() @HttpCode(200) @Throttle({ default: { ttl: 60_000, limit: 10 } })
@@ -37,6 +44,18 @@ export class Auth_Controller {
   @Post('refresh') @Public() @HttpCode(200) @Throttle({ default: { ttl: 60_000, limit: 30 } })
   refresh(@Body() body: unknown) {
     return this.auth.refresh(parseBody(Refresh_Schema, body).refreshToken);
+  }
+
+  /** POST /v1/auth/password/forgot - send a 6-digit code by SMS. Same answer whether or not the account exists. */
+  @Post('password/forgot') @Public() @HttpCode(202) @Throttle({ default: { ttl: 60_000, limit: 5 } })
+  forgotPassword(@Body() body: unknown, @Ip() ip: string) {
+    return this.resets.requestCode({ ...parseBody(Forgot_Schema, body), ip });
+  }
+
+  /** POST /v1/auth/password/reset - code + new password. Signs the account out everywhere. */
+  @Post('password/reset') @Public() @HttpCode(200) @Throttle({ default: { ttl: 60_000, limit: 10 } })
+  resetPassword(@Body() body: unknown, @Ip() ip: string) {
+    return this.resets.reset({ ...parseBody(Reset_Schema, body), ip });
   }
 
   /** GET /v1/auth/me - who am I, my permissions, and what set-up is still needed. */

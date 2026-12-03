@@ -21,6 +21,8 @@ data class Session(
     val refreshToken: String? = null,
     val language: String = "en",
     val displayName: String? = null,
+    /** Last permission list the server sent (GET /auth/me) - menus follow it, the server still checks every call. */
+    val permissions: Set<String> = emptySet(),
 ) {
     val isBound: Boolean get() = stationCode != null && deviceId != null
     val isSignedIn: Boolean get() = isBound && accessToken != null
@@ -55,6 +57,10 @@ class SessionStore(private val context: Context, private val cipher: KeystoreCip
         }
     }
 
+    suspend fun savePermissions(permissions: Collection<String>) {
+        context.sessionDataStore.edit { it[PERMISSIONS] = permissions.sorted().joinToString(",") }
+    }
+
     suspend fun setLanguage(code: String) {
         context.sessionDataStore.edit { it[LANGUAGE] = code }
     }
@@ -65,6 +71,7 @@ class SessionStore(private val context: Context, private val cipher: KeystoreCip
             it.remove(ACCESS)
             it.remove(REFRESH)
             it.remove(DISPLAY_NAME)
+            it.remove(PERMISSIONS)
         }
     }
 
@@ -86,6 +93,7 @@ class SessionStore(private val context: Context, private val cipher: KeystoreCip
         refreshToken = this[REFRESH]?.let(cipher::decrypt),
         language = this[LANGUAGE] ?: "en",
         displayName = this[DISPLAY_NAME],
+        permissions = this[PERMISSIONS]?.split(',')?.filter { it.isNotBlank() }?.toSet() ?: emptySet(),
     )
 
     private companion object {
@@ -96,5 +104,6 @@ class SessionStore(private val context: Context, private val cipher: KeystoreCip
         val REFRESH = stringPreferencesKey("refresh_token_enc")
         val LANGUAGE = stringPreferencesKey("language")
         val DISPLAY_NAME = stringPreferencesKey("display_name")
+        val PERMISSIONS = stringPreferencesKey("permissions")
     }
 }

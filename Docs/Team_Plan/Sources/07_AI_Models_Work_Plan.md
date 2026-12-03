@@ -59,16 +59,16 @@ The verifier rejects a package whose signature or any file hash does not match.
 ### Most robust architecture
 | Stage | Model | Why |
 |---|---|---|
-| Detection | **YOLO11n-pose** (640 px, 5 plate types + 4 corner keypoints → warp to the canonical Kuwaiti layout) | best accuracy/latency for phones; exports to TFLite int8 / Core ML / ONNX. Licence AGPL-3.0 → buy the Ultralytics licence for a closed commercial app, or use **YOLOX-Tiny (Apache-2.0)** with the same pipeline |
-| Recognition (device) | **CRNN** on 4 cells (code/number × Arabic/English digits): MobileNetV3-Small → 2× BiLSTM(96) → CTC over ٠-٩ + 0-9 | tiny (≈1 M params, ≈3 MB int8); digits only |
+| Detection | **YOLO11n-pose** (640 px, single class `plate` + 4 corner keypoints → layout from the corner shape → warp) | best accuracy/latency for phones; exports to TFLite int8 / Core ML / ONNX. Licence AGPL-3.0 → buy the Ultralytics licence for a closed commercial app, or use **YOLOX-Tiny (Apache-2.0)** with the same pipeline |
+| Recognition (device) | **Layout-free line reader**: plate folded into one 32×256 line (long: text; standard: top row \| bottom row) → MobileNetV3-Small → 2× BiLSTM(128) → CTC over 0-9 and `-` | ≈1.5 M params; handles both real layouts; output `code-number` |
 | Recognition (server) | **PARSeq** (permuted autoregressive ViT, Apache-2.0) | state-of-the-art scene-text accuracy on blur/dirt/angles; only for low-confidence crops |
-| Post-processing | **Arabic/English row cross-check** per cell + best-3 frame vote + `Plate_Normalizer` (`12-34567`) | two independent readings of every value: disagreement → fallback |
+| Post-processing | valid-key check (try the other layout if invalid) + best-3 frame vote + `Plate_Normalizer` (`12-34567`) | invalid or low confidence → server fallback |
 
 ### Data (best available, in priority order)
 1. **Kuwaiti pilot-station capture** (owner's written consent): 3–5 k frames from real bays, day / night / summer glare, labelled with box + 4 corners + `CODE-NUMBER` in **CVAT** or **Label Studio**.
-2. Public Kuwait / GCC plate sets on Kaggle / Roboflow Universe (verify the licence of each).
+2. Real photos with plates, used with a Kuwaiti plate warped over each real plate: **CCPD** (`dasew1/ccpd2019-30`, MIT, exact corners, any pose), **UAE plates** (`falahalhammadi/anpr-uae-plates`, CC BY 4.0), `andrewmvd/car-plate-detection`. Roboflow "Kuwait Plates" (60 real photos, CC BY 4.0) is the real test set. Not usable commercially: UFPR-ALPR, RodoSol-ALPR, GLPD.
 3. **Open Images v7 – "Vehicle registration plate"** (CC-BY 4.0) — thousands of plates worldwide, to pre-train the detector.
-4. **Synthetic Kuwaiti plates (100 k+)** from notebook 02: the canonical layout (strip + code + number, Arabic and English rows), OFL fonts, colours per type, perspective, motion blur, night, rain, glare, dirt, JPEG artefacts — fixes rare types and night images.
+4. **Synthetic Kuwaiti plates (100 k+)** from notebook 02: the two real layouts (long `10-14996` and standard code-over-number, English digits), OFL fonts, colours per type, perspective, motion blur, night, rain, glare, dirt, JPEG artefacts — fixes rare types and night images.
 5. More field data from each new station (corrections flow), always inside that station's storage prefix.
 6. Per-station corrected scans (only for that station's fine-tune).
 Split by **plate key** (`stable_split`) — the same car never appears in train and test.
@@ -76,7 +76,7 @@ Split by **plate key** (`stable_split`) — the same car never appears in train 
 ### Notebook steps
 | Notebook | Do | Done when |
 |---|---|---|
-| 01_Plate_Dataset_Preparation | one adapter per source → YOLO-pose labels (box + 4 corners) + `plates.yaml`; warp + cut the 4 cells | counts per split printed; no plate text in two splits |
+| 01_Plate_Dataset_Preparation | one adapter per source → YOLO-pose labels (box + 4 corners) + `plates.yaml`; warp + fold into one line | counts per split printed; no plate text in two splits |
 | 02_Plate_Synthetic_Generator | Arabic + Latin OFL fonts in `Data/Plates/Fonts`, render 100 k cells + detector scenes | visual check of 50 random samples |
 | 03_Plate_Detector_Training | YOLO11n-pose 150 epochs, AdamW lr 0.002, cosine, no flips, hsv_v 0.5 | test box mAP50 ≥ 0.97, corner error ≤ 3 % |
 | 04_Plate_Recognizer_Training | cell CRNN-CTC 60 epochs OneCycle 1e-3, real+synthetic 1:1 then real-only; PARSeq-tiny (digits charset) 30 epochs | val exact-match ≥ 95 % (day) |
@@ -112,6 +112,8 @@ FAR ≤ 0.1 % with FRR ≤ 3 % · FRR gap between demographic groups ≤ 1.5 poi
 > **Owner decision required before commercial launch:** research-only licences cover the prototype. For production use either licensed training data or a licensed face-recognition SDK. Record the decision in the model card.
 
 ### Notebook steps
+> **Single Kaggle notebook:** `AI_Models/Face_Recognition/Face_Full_Pipeline_Kaggle.ipynb` covers 01–03 and 05–07 in one run (WebFace 112×112 + LFW + YuNet → MobileFaceNet + AdaFace → LFW ROC / threshold at FAR 0.1 % → quality gates → ONNX + model card). The teacher and distillation (04) stay separate.
+
 | Notebook | Do | Done when |
 |---|---|---|
 | 01_Face_Dataset_Preparation | folders per identity, drop identities < 5 images, dedupe | stats printed |
@@ -147,6 +149,8 @@ APCER ≤ 2 % on printed photo, screen replay and video attacks · BPCER ≤ 5 %
 | **In-house attacks** | target 30 k frames | printed photos, phone + tablet replays, recorded in our garages under the consent protocol |
 
 ### Notebook steps
+> **Single Kaggle notebook:** `AI_Models/Face_Liveness/Liveness_Full_Pipeline_Kaggle.ipynb` covers 01, 02 and 04–06 in one run (LCC-FASD → two MobileNetV3-Small + Fourier loss, context 2.2× and face 1.2× crops → APCER / BPCER / ACER on the evaluation split → head-turn challenge from YuNet landmarks → one fused ONNX + model card). The server ViT (03) and the blink / smile prompts come later.
+
 | Notebook | Do | Done when |
 |---|---|---|
 | 01_Liveness_Dataset_Preparation | one manifest: source, subject, label, attack type, split by subject; MSU + Replay test-only | manifest saved |

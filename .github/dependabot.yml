@@ -1,0 +1,22 @@
+# Dependency updates (Phase 1 CI security gates). Security fixes open PRs at once; routine updates weekly, grouped.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directories: ["/Backend", "/Web_Public", "/Web_Admin"]
+    schedule: { interval: weekly, day: monday }
+    open-pull-requests-limit: 10
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+  - package-ecosystem: gradle
+    directory: "/Android_App"
+    schedule: { interval: weekly, day: monday }
+    groups:
+      android:
+        update-types: [minor, patch]
+  - package-ecosystem: pip
+    directory: "/AI_Models"
+    schedule: { interval: monthly }
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule: { interval: monthly }

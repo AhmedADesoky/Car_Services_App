@@ -13,6 +13,21 @@ const Env_Schema = z.object({
   // Server-side only. Used later for Supabase Storage signed URLs. Never sent to the apps.
   SUPABASE_URL: z.string().url().optional(),
   SUPABASE_SECRET_KEY: z.string().optional(),
+  // Private Inference Service (server plate fallback). Unset = /plates/recognize answers 503 INFERENCE_UNAVAILABLE.
+  INFERENCE_URL: z.string().url().optional(),
+  INFERENCE_KEY: z.string().min(32).optional(),
+  // Headless Chrome / Chromium used to print receipt PDFs (Arabic shaping is right only in a real browser engine).
+  // Unset = receipts are sent as WhatsApp text without a PDF.
+  CHROME_PATH: z.string().optional(),
+  INFERENCE_TIMEOUT_MS: z.coerce.number().int().min(500).max(30_000).default(4000),
+  // Phase 6 check-in. Face frames go to the Inference Service (/face/analyze); a check-in burst takes longer than a plate.
+  FACE_TIMEOUT_MS: z.coerce.number().int().min(1000).max(30_000).default(6000),
+  // Device integrity at check-in (SEC-09): 'play' = Play Integrity verdict required (not built yet - needs the Google
+  // Cloud project), 'dev' = record what the app reports but do not block (development / pilot), 'off' = not asked.
+  ATTENDANCE_INTEGRITY: z.enum(['play', 'dev', 'off']).default('dev'),
+  // Sign of the head-turn signal: 1 = the app sends upright, NOT mirrored frames (a turn to the worker's right moves the
+  // nose to the image's left = negative yaw). Set -1 only if field tests on a phone model show mirrored frames.
+  ATTENDANCE_YAW_SIGN: z.coerce.number().int().refine((v) => v === 1 || v === -1).default(1),
 });
 
 export type App_Config = z.infer<typeof Env_Schema>;

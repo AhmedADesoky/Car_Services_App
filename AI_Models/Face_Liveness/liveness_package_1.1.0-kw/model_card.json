@@ -1,0 +1,632 @@
+{
+ "name": "face_liveness",
+ "version": "1.1.0-kw",
+ "created": "2026-11-30 21:08",
+ "architecture": "2 x MobileNetV3-Small (context + face crop) with Fourier auxiliary loss, scores averaged",
+ "labels": "spoof_score: 0 = real (bona fide), 1 = attack",
+ "input_size": 112,
+ "crop_scales": {
+  "context": 2.2,
+  "face": 1.2
+ },
+ "inputs": {
+  "context_rgb": "N x 3 x 112 x 112, RGB 0-255, square crop 2.2 x face box",
+  "face_rgb": "N x 3 x 112 x 112, RGB 0-255, square crop 1.2 x face box",
+  "crop": "centre = YuNet box centre, side = scale x max(box w, box h), border replicated"
+ },
+ "outputs": {
+  "spoof_score": "N x 1, 0 = real, 1 = attack",
+  "view_scores": "N x 2 (context, face)"
+ },
+ "decision": {
+  "threshold": 0.1903,
+  "rule": "attack if spoof_score >= threshold",
+  "how_chosen": "APCER <= 2 % on development",
+  "combine_with": "head-turn challenge must also pass"
+ },
+ "active_challenge": {
+  "signal": "(nose x - eye centre x) / eye distance, image coordinates",
+  "frontal_max": 0.1745,
+  "turn_min": 0.4362,
+  "max_frames": 90,
+  "need_return": true
+ },
+ "detector": {
+  "file": "face_detector_yunet.onnx",
+  "source": "https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx",
+  "licence": "MIT"
+ },
+ "training_data": {
+  "lcc_fasd": "/kaggle/input/lcc-fasd"
+ },
+ "training_data_note": "check each dataset's licence before commercial use (CelebA-Spoof: non-commercial research only)",
+ "training": {
+  "config": {
+   "size": 112,
+   "epochs": 12,
+   "batch": 128,
+   "lr": 0.001,
+   "workers": null,
+   "max_per_group": 15000,
+   "pretrained": true
+  },
+  "init_weights": null
+ },
+ "metrics": {
+  "threshold": 0.1903,
+  "threshold_rule": "APCER <= 2 % on development",
+  "dev_eer": 0.0939,
+  "test_all": {
+   "apcer": 0.0307,
+   "apcer_95ci": [
+    0.027,
+    0.0349
+   ],
+   "bpcer": 0.1847,
+   "bpcer_95ci": [
+    0.1457,
+    0.2314
+   ],
+   "acer": 0.1077,
+   "auc": 0.9564,
+   "attacks": 7266,
+   "real": 314
+  },
+  "per_dataset": {
+   "lcc_fasd": {
+    "apcer": 0.0307,
+    "apcer_95ci": [
+     0.027,
+     0.0349
+    ],
+    "bpcer": 0.1847,
+    "bpcer_95ci": [
+     0.1457,
+     0.2314
+    ],
+    "acer": 0.1077,
+    "auc": 0.9564,
+    "attacks": 7266,
+    "real": 314
+   }
+  },
+  "views": {
+   "context": {
+    "apcer": 0.0356,
+    "apcer_95ci": [
+     0.0316,
+     0.0402
+    ],
+    "bpcer": 0.2516,
+    "bpcer_95ci": [
+     0.2068,
+     0.3024
+    ],
+    "acer": 0.1436,
+    "auc": 0.9139,
+    "attacks": 7266,
+    "real": 314
+   },
+   "face": {
+    "apcer": 0.0438,
+    "apcer_95ci": [
+     0.0393,
+     0.0487
+    ],
+    "bpcer": 0.1561,
+    "bpcer_95ci": [
+     0.1201,
+     0.2003
+    ],
+    "acer": 0.0999,
+    "auc": 0.956,
+    "attacks": 7266,
+    "real": 314
+   }
+  },
+  "fused_at_dev_eer_threshold": {
+   "apcer": 0.1053,
+   "bpcer": 0.1178,
+   "acer": 0.1116
+  },
+  "meets_spec": false,
+  "run_mode": "quick",
+  "robustness": {
+   "clean": {
+    "apcer": 0.0307,
+    "apcer_95ci": [
+     0.027,
+     0.0349
+    ],
+    "bpcer": 0.1847,
+    "bpcer_95ci": [
+     0.1457,
+     0.2314
+    ],
+    "acer": 0.1077,
+    "auc": 0.9564,
+    "attacks": 7266,
+    "real": 314
+   },
+   "dark": {
+    "apcer": 0.0151,
+    "apcer_95ci": [
+     0.0126,
+     0.0182
+    ],
+    "bpcer": 0.7357,
+    "bpcer_95ci": [
+     0.6843,
+     0.7814
+    ],
+    "acer": 0.3754,
+    "auc": 0.8658,
+    "attacks": 7266,
+    "real": 314
+   },
+   "low_res": {
+    "apcer": 0.0211,
+    "apcer_95ci": [
+     0.018,
+     0.0246
+    ],
+    "bpcer": 0.2357,
+    "bpcer_95ci": [
+     0.1921,
+     0.2856
+    ],
+    "acer": 0.1284,
+    "auc": 0.9561,
+    "attacks": 7266,
+    "real": 314
+   },
+   "motion_blur": {
+    "apcer": 0.0246,
+    "apcer_95ci": [
+     0.0213,
+     0.0285
+    ],
+    "bpcer": 0.2197,
+    "bpcer_95ci": [
+     0.1775,
+     0.2688
+    ],
+    "acer": 0.1222,
+    "auc": 0.9579,
+    "attacks": 7266,
+    "real": 314
+   },
+   "jpeg_q30": {
+    "apcer": 0.0228,
+    "apcer_95ci": [
+     0.0197,
+     0.0265
+    ],
+    "bpcer": 0.2675,
+    "bpcer_95ci": [
+     0.2216,
+     0.3191
+    ],
+    "acer": 0.1452,
+    "auc": 0.9461,
+    "attacks": 7266,
+    "real": 314
+   },
+   "colour_cast": {
+    "apcer": 0.0875,
+    "apcer_95ci": [
+     0.0812,
+     0.0942
+    ],
+    "bpcer": 0.0732,
+    "bpcer_95ci": [
+     0.0493,
+     0.1075
+    ],
+    "acer": 0.0804,
+    "auc": 0.9579,
+    "attacks": 7266,
+    "real": 314
+   }
+  }
+ },
+ "history": {
+  "context": [
+   {
+    "epoch": 1,
+    "loss": 0.6154178767465055,
+    "dev_eer": 0.18761402640023692,
+    "dev_auc": 0.891017219867659,
+    "minutes": 0.6386293331782024
+   },
+   {
+    "epoch": 2,
+    "loss": 0.25102314609102905,
+    "dev_eer": 0.19002830330658355,
+    "dev_auc": 0.8782821883359306,
+    "minutes": 0.564487079779307
+   },
+   {
+    "epoch": 3,
+    "loss": 0.18840812961570919,
+    "dev_eer": 0.1652956797405611,
+    "dev_auc": 0.9307272930290363,
+    "minutes": 0.5625919302304586
+   },
+   {
+    "epoch": 4,
+    "loss": 0.1658169541042298,
+    "dev_eer": 0.15361753154386526,
+    "dev_auc": 0.9114227873174,
+    "minutes": 0.567878250281016
+   },
+   {
+    "epoch": 5,
+    "loss": 0.15717931976541877,
+    "dev_eer": 0.13129918488418946,
+    "dev_auc": 0.9367753649573023,
+    "minutes": 0.5618141055107116
+   },
+   {
+    "epoch": 6,
+    "loss": 0.15216363489162177,
+    "dev_eer": 0.13873863377074808,
+    "dev_auc": 0.9320846866003505,
+    "minutes": 0.5561234474182128
+   },
+   {
+    "epoch": 7,
+    "loss": 0.14326241402886808,
+    "dev_eer": 0.13332022545549876,
+    "dev_auc": 0.9248569056669725,
+    "minutes": 0.5528074542681376
+   },
+   {
+    "epoch": 8,
+    "loss": 0.13840087526477873,
+    "dev_eer": 0.15504871761261851,
+    "dev_auc": 0.9169533408096785,
+    "minutes": 0.5508774518966675
+   },
+   {
+    "epoch": 9,
+    "loss": 0.1326351361349225,
+    "dev_eer": 0.13834539743571073,
+    "dev_auc": 0.9304651354723448,
+    "minutes": 0.5546765963236491
+   },
+   {
+    "epoch": 10,
+    "loss": 0.13007776509039104,
+    "dev_eer": 0.13070933038163343,
+    "dev_auc": 0.9328798978556483,
+    "minutes": 0.557720673084259
+   },
+   {
+    "epoch": 11,
+    "loss": 0.131538872490637,
+    "dev_eer": 0.13070933038163343,
+    "dev_auc": 0.9301709364365021,
+    "minutes": 0.5769144852956136
+   },
+   {
+    "epoch": 12,
+    "loss": 0.1302391013596207,
+    "dev_eer": 0.13332022545549876,
+    "dev_auc": 0.92972623954404,
+    "minutes": 0.553985591729482
+   }
+  ],
+  "face": [
+   {
+    "epoch": 1,
+    "loss": 0.5139258964918554,
+    "dev_eer": 0.16288140283421448,
+    "dev_auc": 0.9099566469077546,
+    "minutes": 0.5614089727401733
+   },
+   {
+    "epoch": 2,
+    "loss": 0.20023436774499714,
+    "dev_eer": 0.1106086424607856,
+    "dev_auc": 0.9537728841700529,
+    "minutes": 0.5666022857030233
+   },
+   {
+    "epoch": 3,
+    "loss": 0.16458289418369532,
+    "dev_eer": 0.11119849696334164,
+    "dev_auc": 0.9631678342387479,
+    "minutes": 0.5596274058024089
+   },
+   {
+    "epoch": 4,
+    "loss": 0.1522618301678449,
+    "dev_eer": 0.09873387609657108,
+    "dev_auc": 0.9575013471985552,
+    "minutes": 0.5645884434382121
+   },
+   {
+    "epoch": 5,
+    "loss": 0.15225766121875495,
+    "dev_eer": 0.0939053222838778,
+    "dev_auc": 0.967857541641786,
+    "minutes": 0.5562224666277568
+   },
+   {
+    "epoch": 6,
+    "loss": 0.1413712528301403,
+    "dev_eer": 0.12849167164280548,
+    "dev_auc": 0.9473859493259152,
+    "minutes": 0.563496728738149
+   },
+   {
+    "epoch": 7,
+    "loss": 0.13489799038507044,
+    "dev_eer": 0.08888015030366583,
+    "dev_auc": 0.9768369234354292,
+    "minutes": 0.5478959480921427
+   },
+   {
+    "epoch": 8,
+    "loss": 0.1317462109727785,
+    "dev_eer": 0.0939053222838778,
+    "dev_auc": 0.97109470198997,
+    "minutes": 0.5563350637753804
+   },
+   {
+    "epoch": 9,
+    "loss": 0.13019731384702027,
+    "dev_eer": 0.09129442721001248,
+    "dev_auc": 0.9752678619109344,
+    "minutes": 0.5465466340382894
+   },
+   {
+    "epoch": 10,
+    "loss": 0.12817066558636725,
+    "dev_eer": 0.08888015030366583,
+    "dev_auc": 0.9775447488384964,
+    "minutes": 0.5517918427785238
+   },
+   {
+    "epoch": 11,
+    "loss": 0.1278228253358975,
+    "dev_eer": 0.08626925522980051,
+    "dev_auc": 0.9775826160411296,
+    "minutes": 0.5457818667093913
+   },
+   {
+    "epoch": 12,
+    "loss": 0.1272405228810385,
+    "dev_eer": 0.08385497832345387,
+    "dev_auc": 0.9772884170052868,
+    "minutes": 0.5399420658747355
+   }
+  ]
+ },
+ "onnx_parity_max_diff": 1.5497207641601562e-06,
+ "onnx_score_max_diff": 0.001324772834777832,
+ "size_mb": 8.03,
+ "latency_ms_1_thread": 1.9,
+ "int8": {
+  "status": "ok",
+  "file": "liveness_int8.onnx",
+  "size_mb": 2.64,
+  "apcer": 0.0275,
+  "bpcer": 0.9618,
+  "apcer_change": -0.0032,
+  "bpcer_change": 0.7771,
+  "usable": false
+ },
+ "release_checks": [
+  {
+   "name": "test APCER, all data",
+   "value": 0.0307,
+   "target": "<= 0.02",
+   "passed": false,
+   "required": true
+  },
+  {
+   "name": "test BPCER, all data",
+   "value": 0.1847,
+   "target": "<= 0.05",
+   "passed": false,
+   "required": true
+  },
+  {
+   "name": "test APCER, 95 % upper bound",
+   "value": 0.0349,
+   "target": "<= 0.04",
+   "passed": true,
+   "required": false
+  },
+  {
+   "name": "enough test attacks",
+   "value": 7266,
+   "target": ">= 200",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "enough test real faces",
+   "value": 314,
+   "target": ">= 200",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "lcc_fasd: APCER",
+   "value": 0.0307,
+   "target": "<= 0.02",
+   "passed": false,
+   "required": true
+  },
+  {
+   "name": "lcc_fasd: BPCER",
+   "value": 0.1847,
+   "target": "<= 0.05",
+   "passed": false,
+   "required": true
+  },
+  {
+   "name": "robustness dark: APCER",
+   "value": 0.0151,
+   "target": "<= 0.05",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "robustness dark: BPCER",
+   "value": 0.7357,
+   "target": "<= 0.1",
+   "passed": false,
+   "required": true
+  },
+  {
+   "name": "robustness low_res: APCER",
+   "value": 0.0211,
+   "target": "<= 0.05",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "robustness low_res: BPCER",
+   "value": 0.2357,
+   "target": "<= 0.1",
+   "passed": false,
+   "required": true
+  },
+  {
+   "name": "robustness motion_blur: APCER",
+   "value": 0.0246,
+   "target": "<= 0.05",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "robustness motion_blur: BPCER",
+   "value": 0.2197,
+   "target": "<= 0.1",
+   "passed": false,
+   "required": true
+  },
+  {
+   "name": "robustness jpeg_q30: APCER",
+   "value": 0.0228,
+   "target": "<= 0.05",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "robustness jpeg_q30: BPCER",
+   "value": 0.2675,
+   "target": "<= 0.1",
+   "passed": false,
+   "required": true
+  },
+  {
+   "name": "robustness colour_cast: APCER",
+   "value": 0.0875,
+   "target": "<= 0.05",
+   "passed": false,
+   "required": true
+  },
+  {
+   "name": "robustness colour_cast: BPCER",
+   "value": 0.0732,
+   "target": "<= 0.1",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "ONNX matches PyTorch (CPU fp32)",
+   "value": 1.5e-06,
+   "target": "< 1e-4",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "ONNX scores match the evaluated scores",
+   "value": 0.001325,
+   "target": "< 1e-3",
+   "passed": false,
+   "required": true
+  },
+  {
+   "name": "model size (MB)",
+   "value": 8.03,
+   "target": "<= 10",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "latency, 1 face, 1 CPU thread (ms)",
+   "value": 1.9,
+   "target": "<= 60",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "int8 decides like fp32",
+   "value": false,
+   "target": "report",
+   "passed": false,
+   "required": false
+  },
+  {
+   "name": "challenge: turn right and back passes",
+   "value": true,
+   "target": "pass",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "challenge: turn left and back passes",
+   "value": true,
+   "target": "pass",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "challenge: wrong way fails",
+   "value": true,
+   "target": "pass",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "challenge: still photo (never turns) fails",
+   "value": true,
+   "target": "pass",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "challenge: no face fails",
+   "value": true,
+   "target": "pass",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "challenge: turn without coming back does not pass",
+   "value": true,
+   "target": "pass",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "challenge: still real photo held to the camera is rejected",
+   "value": true,
+   "target": "pass",
+   "passed": true,
+   "required": true
+  }
+ ],
+ "release_ready": false,
+ "files_sha256": {
+  "face_detector_yunet.onnx": "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4",
+  "liveness.onnx": "b031bfaa86abd86d727584552d4506dd4f46bff2c7ab79374c74c57f00b50435",
+  "liveness_models.pt": "fc84a3ae9ccbd3dfde07395192a0a813f2164f1553a49b0d382facbd59143d73"
+ }
+}

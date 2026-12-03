@@ -30,3 +30,11 @@ jobs:
           APP_DB_PASSWORD: ${{ secrets.CI_APP_DB_PASSWORD }}
           JWT_ACCESS_SECRET: ${{ secrets.CI_JWT_ACCESS_SECRET }}
           SEED_USER_PASSWORD: ${{ secrets.CI_SEED_USER_PASSWORD }}
+          STATION_SECRETS_KEY: ${{ secrets.CI_STATION_SECRETS_KEY }}
+          OUTBOX_RELAY: "off"
+          NODE_ENV: test
+          # receipt PDFs + order files (phase 4/5): Supabase Storage of the CI project; Chrome is preinstalled on ubuntu runners
+          SUPABASE_URL: ${{ secrets.CI_SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.CI_SUPABASE_SECRET_KEY }}
+          CHROME_PATH: /usr/bin/google-chrome
+          CHROME_NO_SANDBOX: "1"

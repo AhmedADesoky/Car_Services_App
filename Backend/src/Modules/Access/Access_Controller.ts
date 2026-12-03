@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Put } from '@nestjs/common';
 import { PoolClient } from 'pg';
 import { z } from 'zod';
+import { Station_Audit } from '../../Common/Audit/Station_Audit';
 import { Requires } from '../../Common/Auth/Access_Decorators';
 import { Db_Client } from '../../Common/Database/Db_Client';
 import { Api_Error } from '../../Common/Errors/Problem_Json_Filter';
@@ -22,11 +23,11 @@ interface Role_Row { id: string; name: string; is_system: boolean; description: 
 /**
  * Roles & permissions (screens 21 and S12) + account controls owners use on other people.
  * Anti-escalation rule: you can only grant permissions you hold yourself.
- * TODO(#4): write every change to the station audit log once Audit_Service exists.
+ * Every change is written to the station audit log in the same transaction (#4).
  */
 @Controller()
 export class Access_Controller {
-  constructor(private readonly db: Db_Client, private readonly auth: Auth_Service) {}
+  constructor(private readonly db: Db_Client, private readonly auth: Auth_Service, private readonly audit: Station_Audit) {}
 
   /** GET /v1/permissions - the catalogue of permission codes. */
   @Get('permissions') @Requires('roles.manage')
@@ -56,6 +57,8 @@ export class Access_Controller {
         [ctx.tenantId, input.name, input.description ?? null]);
       await db.query(`INSERT INTO app.role_permissions (tenant_id, role_id, permission_code) SELECT $1, $2, unnest($3::text[])`,
         [ctx.tenantId, role.id, [...new Set(input.permissions)]]);
+      await this.audit.record(db, ctx.tenantId, { action: 'role.create', targetType: 'role', targetId: role.id,
+        details: { name: input.name, permissions: [...new Set(input.permissions)].sort() } });
       return (await this.listRoles(db, role.id))[0];
     });
   }
@@ -73,6 +76,8 @@ export class Access_Controller {
       await db.query(`INSERT INTO app.role_permissions (tenant_id, role_id, permission_code) SELECT $1, $2, unnest($3::text[])`,
         [ctx.tenantId, id, [...new Set(input.permissions)]]);
       await db.query(`UPDATE app.users SET perm_version = perm_version + 1 WHERE id IN (SELECT user_id FROM app.user_roles WHERE role_id = $1)`, [id]);
+      await this.audit.record(db, ctx.tenantId, { action: 'role.permissions_update', targetType: 'role', targetId: id,
+        details: { permissions: [...new Set(input.permissions)].sort() } });
       return (await this.listRoles(db, id))[0];
     });
   }
@@ -80,11 +85,13 @@ export class Access_Controller {
   /** DELETE /v1/roles/{id} - only custom roles that nobody holds. */
   @Delete('roles/:id') @Requires('roles.manage') @HttpCode(204)
   async remove(@Param('id', ParseUUIDPipe) id: string) {
+    const ctx = currentTenant();
     await this.db.inCurrentTenant(async (db) => {
       const role = await this.findRole(db, id);
       if (role.is_system) throw new Api_Error(HttpStatus.FORBIDDEN, 'SYSTEM_ROLE', 'Built-in roles cannot be deleted');
       if (role.users > 0) throw new Api_Error(HttpStatus.CONFLICT, 'ROLE_IN_USE', 'Move the people in this role to another role first');
       await db.query(`DELETE FROM app.roles WHERE id = $1`, [id]);
+      await this.audit.record(db, ctx.tenantId, { action: 'role.delete', targetType: 'role', targetId: id, details: { name: role.name } });
     });
   }
 
@@ -116,6 +123,8 @@ export class Access_Controller {
       await db.query(`DELETE FROM app.user_roles WHERE user_id = $1`, [userId]);
       await db.query(`INSERT INTO app.user_roles (tenant_id, user_id, role_id) SELECT $1, $2, unnest($3::uuid[])`, [ctx.tenantId, userId, roleIds]);
       await db.query(`UPDATE app.users SET perm_version = perm_version + 1 WHERE id = $1`, [userId]);
+      await this.audit.record(db, ctx.tenantId, { action: 'user.roles_update', targetType: 'user', targetId: userId,
+        details: { roles: roles.rows.map((r) => r.name).sort() } });
       return { userId, roles: roles.rows.map((r) => r.name).sort() };
     });
   }
@@ -131,7 +140,29 @@ export class Access_Controller {
       if (!target.rowCount) throw new Api_Error(HttpStatus.NOT_FOUND, 'NOT_FOUND', 'User not found');
       if (target.rows[0].is_owner && !ctx.roles.includes('owner')) throw new Api_Error(HttpStatus.FORBIDDEN, 'OWNER_ONLY', 'Only an owner can sign out an owner');
       await this.auth.endAllSessions(db, userId);
+      await this.audit.record(db, ctx.tenantId, { action: 'user.sign_out', targetType: 'user', targetId: userId });
       return { signedOut: true };
+    });
+  }
+
+  /**
+   * POST /v1/users/{id}/unlock - end a lock-out after too many wrong passwords (#6), without waiting 15 minutes.
+   * Only an owner can unlock an owner.
+   */
+  @Post('users/:id/unlock') @Requires('workers.update') @HttpCode(200)
+  unlockUser(@Param('id', ParseUUIDPipe) userId: string) {
+    const ctx = currentTenant();
+    return this.db.inCurrentTenant(async (db) => {
+      const target = await db.query<{ username: string; is_owner: boolean }>(
+        `SELECT u.username, EXISTS (SELECT 1 FROM app.user_roles ur JOIN app.roles r ON r.id = ur.role_id
+                                      WHERE ur.user_id = u.id AND r.is_system AND r.name = 'owner') AS is_owner
+           FROM app.users u WHERE u.id = $1`, [userId]);
+      if (!target.rowCount) throw new Api_Error(HttpStatus.NOT_FOUND, 'NOT_FOUND', 'User not found');
+      if (target.rows[0].is_owner && !ctx.roles.includes('owner')) throw new Api_Error(HttpStatus.FORBIDDEN, 'OWNER_ONLY', 'Only an owner can unlock an owner');
+      // the lock counts failures since the last success, so one success row ends it
+      await this.auth.recordAttempt(db, ctx.tenantId, target.rows[0].username, ctx.deviceId, ctx.ip, true, `unlocked_by:${ctx.userId}`);
+      await this.audit.record(db, ctx.tenantId, { action: 'user.unlock', targetType: 'user', targetId: userId });
+      return { unlocked: true };
     });
   }
 

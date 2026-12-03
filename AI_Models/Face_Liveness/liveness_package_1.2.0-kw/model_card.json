@@ -1,0 +1,713 @@
+{
+ "name": "face_liveness",
+ "version": "1.2.0-kw",
+ "created": "2026-11-30 22:48",
+ "architecture": "2 x MobileNetV3-Small (context + face crop) with Fourier auxiliary loss, weighted score",
+ "fusion": {
+  "face_weight": 0.9,
+  "context_weight": 0.1,
+  "rule": "spoof_score = context_weight x view_scores[0] + face_weight x view_scores[1]",
+  "how_chosen": "lowest development EER over face weights 0.3-0.9"
+ },
+ "brightness_gate": {
+  "min_face_luma": 45.0,
+  "signal": "mean grey (0-255) of the 1.2 x face-box square crop (BGR->grey, resized to 48 px)",
+  "action": "below the gate: do not run liveness, ask the worker to move to better light and retry",
+  "clean_real_retry": 0.0
+ },
+ "labels": "spoof_score: 0 = real (bona fide), 1 = attack",
+ "input_size": 112,
+ "crop_scales": {
+  "context": 2.2,
+  "face": 1.2
+ },
+ "inputs": {
+  "context_rgb": "N x 3 x 112 x 112, RGB 0-255, square crop 2.2 x face box",
+  "face_rgb": "N x 3 x 112 x 112, RGB 0-255, square crop 1.2 x face box",
+  "crop": "centre = YuNet box centre, side = scale x max(box w, box h), border replicated"
+ },
+ "outputs": {
+  "spoof_score": "N x 1, 0 = real, 1 = attack",
+  "view_scores": "N x 2 (context, face)"
+ },
+ "decision": {
+  "threshold": 0.1665,
+  "rule": "attack if spoof_score >= threshold",
+  "how_chosen": "APCER <= 2 % on development",
+  "combine_with": "brightness gate first, then the head-turn challenge must also pass"
+ },
+ "active_challenge": {
+  "signal": "(nose x - eye centre x) / eye distance, image coordinates",
+  "frontal_max": 0.1745,
+  "turn_min": 0.4362,
+  "max_frames": 90,
+  "need_return": true
+ },
+ "detector": {
+  "file": "face_detector_yunet.onnx",
+  "source": "https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx",
+  "licence": "MIT"
+ },
+ "training_data": {
+  "lcc_fasd": "/root/.cache/kagglehub/datasets/faber24/lcc-fasd/versions/1"
+ },
+ "training_data_note": "check each dataset's licence before commercial use (CelebA-Spoof: non-commercial research only)",
+ "training": {
+  "config": {
+   "size": 112,
+   "epochs": 12,
+   "batch": 128,
+   "lr": 0.001,
+   "workers": null,
+   "max_per_group": 15000,
+   "pretrained": true
+  },
+  "init_weights": null
+ },
+ "metrics": {
+  "threshold": 0.1665,
+  "threshold_rule": "APCER <= 2 % on development",
+  "dev_eer": 0.0593,
+  "test_all": {
+   "apcer": 0.0308,
+   "apcer_95ci": [
+    0.0271,
+    0.0351
+   ],
+   "bpcer": 0.1592,
+   "bpcer_95ci": [
+    0.1229,
+    0.2038
+   ],
+   "acer": 0.095,
+   "auc": 0.9786,
+   "attacks": 7266,
+   "real": 314
+  },
+  "per_dataset": {
+   "lcc_fasd": {
+    "apcer": 0.0308,
+    "apcer_95ci": [
+     0.0271,
+     0.0351
+    ],
+    "bpcer": 0.1592,
+    "bpcer_95ci": [
+     0.1229,
+     0.2038
+    ],
+    "acer": 0.095,
+    "auc": 0.9786,
+    "attacks": 7266,
+    "real": 314
+   }
+  },
+  "views": {
+   "context": {
+    "apcer": 0.0306,
+    "apcer_95ci": [
+     0.0268,
+     0.0348
+    ],
+    "bpcer": 0.242,
+    "bpcer_95ci": [
+     0.198,
+     0.2923
+    ],
+    "acer": 0.1363,
+    "auc": 0.9485,
+    "attacks": 7266,
+    "real": 314
+   },
+   "face": {
+    "apcer": 0.0326,
+    "apcer_95ci": [
+     0.0288,
+     0.037
+    ],
+    "bpcer": 0.1497,
+    "bpcer_95ci": [
+     0.1145,
+     0.1934
+    ],
+    "acer": 0.0911,
+    "auc": 0.9779,
+    "attacks": 7266,
+    "real": 314
+   }
+  },
+  "fused_at_dev_eer_threshold": {
+   "apcer": 0.0601,
+   "bpcer": 0.1051,
+   "acer": 0.0826
+  },
+  "meets_spec": false,
+  "run_mode": "quick",
+  "robustness": {
+   "clean": {
+    "retry_real": 0.0,
+    "retry_attacks": 0.0111,
+    "apcer": 0.031,
+    "apcer_95ci": [
+     0.0273,
+     0.0353
+    ],
+    "bpcer": 0.1592,
+    "bpcer_95ci": [
+     0.1229,
+     0.2038
+    ],
+    "acer": 0.0951,
+    "auc": 0.9787,
+    "attacks": 7185,
+    "real": 314,
+    "judged": true
+   },
+   "dark": {
+    "retry_real": 0.7006,
+    "retry_attacks": 0.653,
+    "apcer": 0.0702,
+    "apcer_95ci": [
+     0.0609,
+     0.0809
+    ],
+    "bpcer": 0.1383,
+    "bpcer_95ci": [
+     0.0826,
+     0.2224
+    ],
+    "acer": 0.1043,
+    "auc": 0.9668,
+    "attacks": 2521,
+    "real": 94,
+    "judged": true,
+    "ungated": {
+     "apcer": 0.0802,
+     "bpcer": 0.1083,
+     "auc": 0.968
+    }
+   },
+   "low_res": {
+    "retry_real": 0.0,
+    "retry_attacks": 0.0111,
+    "apcer": 0.0235,
+    "apcer_95ci": [
+     0.0203,
+     0.0273
+    ],
+    "bpcer": 0.1815,
+    "bpcer_95ci": [
+     0.1428,
+     0.2279
+    ],
+    "acer": 0.1025,
+    "auc": 0.971,
+    "attacks": 7185,
+    "real": 314,
+    "judged": true,
+    "ungated": {
+     "apcer": 0.0234,
+     "bpcer": 0.1815,
+     "auc": 0.9708
+    }
+   },
+   "motion_blur": {
+    "retry_real": 0.0,
+    "retry_attacks": 0.011,
+    "apcer": 0.0291,
+    "apcer_95ci": [
+     0.0254,
+     0.0332
+    ],
+    "bpcer": 0.1592,
+    "bpcer_95ci": [
+     0.1229,
+     0.2038
+    ],
+    "acer": 0.0942,
+    "auc": 0.9741,
+    "attacks": 7186,
+    "real": 314,
+    "judged": true,
+    "ungated": {
+     "apcer": 0.0289,
+     "bpcer": 0.1592,
+     "auc": 0.974
+    }
+   },
+   "jpeg_q30": {
+    "retry_real": 0.0,
+    "retry_attacks": 0.0111,
+    "apcer": 0.0238,
+    "apcer_95ci": [
+     0.0205,
+     0.0276
+    ],
+    "bpcer": 0.1879,
+    "bpcer_95ci": [
+     0.1486,
+     0.2348
+    ],
+    "acer": 0.1058,
+    "auc": 0.973,
+    "attacks": 7185,
+    "real": 314,
+    "judged": true,
+    "ungated": {
+     "apcer": 0.0238,
+     "bpcer": 0.1879,
+     "auc": 0.9727
+    }
+   },
+   "colour_cast": {
+    "retry_real": 0.0,
+    "retry_attacks": 0.0088,
+    "apcer": 0.0418,
+    "apcer_95ci": [
+     0.0374,
+     0.0467
+    ],
+    "bpcer": 0.1274,
+    "bpcer_95ci": [
+     0.095,
+     0.1688
+    ],
+    "acer": 0.0846,
+    "auc": 0.9714,
+    "attacks": 7202,
+    "real": 314,
+    "judged": true,
+    "ungated": {
+     "apcer": 0.0416,
+     "bpcer": 0.1274,
+     "auc": 0.9714
+    }
+   }
+  },
+  "brightness_gate": {
+   "min_face_luma": 45.0,
+   "clean_real_retry": 0.0
+  }
+ },
+ "history": {
+  "context": [
+   {
+    "epoch": 1,
+    "loss": 0.6500455979257822,
+    "dev_eer": 0.1673167203118704,
+    "dev_auc": 0.9040163508639062,
+    "minutes": 0.7887370030085246
+   },
+   {
+    "epoch": 2,
+    "loss": 0.3081853094045073,
+    "dev_eer": 0.14819912322861595,
+    "dev_auc": 0.9274716845564925,
+    "minutes": 0.7665151476860046
+   },
+   {
+    "epoch": 3,
+    "loss": 0.23343196464702487,
+    "dev_eer": 0.1654922979080798,
+    "dev_auc": 0.9043746328580514,
+    "minutes": 0.7673841675122579
+   },
+   {
+    "epoch": 4,
+    "loss": 0.21194122545421124,
+    "dev_eer": 0.14558822815475064,
+    "dev_auc": 0.9155095323400475,
+    "minutes": 0.7545394738515218
+   },
+   {
+    "epoch": 5,
+    "loss": 0.20229887799359858,
+    "dev_eer": 0.12849167164280548,
+    "dev_auc": 0.9350470669909653,
+    "minutes": 0.7648842056592305
+   },
+   {
+    "epoch": 6,
+    "loss": 0.1753069411497563,
+    "dev_eer": 0.11361277386968827,
+    "dev_auc": 0.9418748149119102,
+    "minutes": 0.7755852460861206
+   },
+   {
+    "epoch": 7,
+    "loss": 0.1653120389673859,
+    "dev_eer": 0.12588077656894014,
+    "dev_auc": 0.9491385211400941,
+    "minutes": 0.7644133329391479
+   },
+   {
+    "epoch": 8,
+    "loss": 0.16597444820217788,
+    "dev_eer": 0.09612298102270575,
+    "dev_auc": 0.9617793701421962,
+    "minutes": 0.7611430843671163
+   },
+   {
+    "epoch": 9,
+    "loss": 0.15571140591055155,
+    "dev_eer": 0.10878422005699499,
+    "dev_auc": 0.9473471111693683,
+    "minutes": 0.7910692731539408
+   },
+   {
+    "epoch": 10,
+    "loss": 0.1495359658729285,
+    "dev_eer": 0.10676317948568571,
+    "dev_auc": 0.9526106523353869,
+    "minutes": 0.7550371130307515
+   },
+   {
+    "epoch": 11,
+    "loss": 0.14753741770982742,
+    "dev_eer": 0.10395566624430172,
+    "dev_auc": 0.9546020788123292,
+    "minutes": 0.7597292582194011
+   },
+   {
+    "epoch": 12,
+    "loss": 0.14671231375541538,
+    "dev_eer": 0.10375904807678303,
+    "dev_auc": 0.95462343979843,
+    "minutes": 0.7609407782554627
+   }
+  ],
+  "face": [
+   {
+    "epoch": 1,
+    "loss": 0.5425768818240613,
+    "dev_eer": 0.2342717602908978,
+    "dev_auc": 0.878619109343975,
+    "minutes": 0.7613052169481913
+   },
+   {
+    "epoch": 2,
+    "loss": 0.25254659610800445,
+    "dev_eer": 0.15022016379992525,
+    "dev_auc": 0.9472004971284038,
+    "minutes": 0.7825755993525187
+   },
+   {
+    "epoch": 3,
+    "loss": 0.2102120805066079,
+    "dev_eer": 0.13332022545549876,
+    "dev_auc": 0.9380745012937961,
+    "minutes": 0.7743461767832438
+   },
+   {
+    "epoch": 4,
+    "loss": 0.19676689454354346,
+    "dev_eer": 0.1309059485491521,
+    "dev_auc": 0.9408873547817053,
+    "minutes": 0.7629939556121826
+   },
+   {
+    "epoch": 5,
+    "loss": 0.1792986411601305,
+    "dev_eer": 0.10839098372195763,
+    "dev_auc": 0.9692790181714025,
+    "minutes": 0.7553242683410645
+   },
+   {
+    "epoch": 6,
+    "loss": 0.1619567850138992,
+    "dev_eer": 0.0939053222838778,
+    "dev_auc": 0.9690916240660638,
+    "minutes": 0.7746926307678222
+   },
+   {
+    "epoch": 7,
+    "loss": 0.1606513257138431,
+    "dev_eer": 0.06917269871785536,
+    "dev_auc": 0.9789147648106883,
+    "minutes": 0.7574925343195598
+   },
+   {
+    "epoch": 8,
+    "loss": 0.15180625359062105,
+    "dev_eer": 0.061340013496259393,
+    "dev_auc": 0.9818383070447562,
+    "minutes": 0.7499956289927164
+   },
+   {
+    "epoch": 9,
+    "loss": 0.1495107978116721,
+    "dev_eer": 0.0669550399790274,
+    "dev_auc": 0.9792070219387037,
+    "minutes": 0.7649556835492451
+   },
+   {
+    "epoch": 10,
+    "loss": 0.14517297223210335,
+    "dev_eer": 0.061536631663778076,
+    "dev_auc": 0.9821393027579945,
+    "minutes": 0.7630975604057312
+   },
+   {
+    "epoch": 11,
+    "loss": 0.1406848505139351,
+    "dev_eer": 0.06675842181150872,
+    "dev_auc": 0.9829451945063428,
+    "minutes": 0.7631335854530334
+   },
+   {
+    "epoch": 12,
+    "loss": 0.1392530999146402,
+    "dev_eer": 0.06656180364399003,
+    "dev_auc": 0.9832607545282863,
+    "minutes": 0.76217200756073
+   }
+  ]
+ },
+ "onnx_parity_max_diff": 2.562999725341797e-06,
+ "onnx_score_max_diff": 9.03010368347168e-06,
+ "onnx_decision_changes": 0,
+ "size_mb": 8.03,
+ "latency_ms_1_thread": 2.0,
+ "int8": {
+  "status": "ok",
+  "file": "liveness_int8.onnx",
+  "size_mb": 2.64,
+  "apcer": 0.0096,
+  "bpcer": 0.9936,
+  "apcer_change": -0.0212,
+  "bpcer_change": 0.8344,
+  "usable": false
+ },
+ "release_checks": [
+  {
+   "name": "test APCER, all data",
+   "value": 0.0308,
+   "target": "<= 0.02",
+   "passed": false,
+   "required": true
+  },
+  {
+   "name": "test BPCER, all data",
+   "value": 0.1592,
+   "target": "<= 0.05",
+   "passed": false,
+   "required": true
+  },
+  {
+   "name": "test APCER, 95 % upper bound",
+   "value": 0.0351,
+   "target": "<= 0.04",
+   "passed": true,
+   "required": false
+  },
+  {
+   "name": "enough test attacks",
+   "value": 7266,
+   "target": ">= 200",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "enough test real faces",
+   "value": 314,
+   "target": ">= 200",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "lcc_fasd: APCER",
+   "value": 0.0308,
+   "target": "<= 0.02",
+   "passed": false,
+   "required": true
+  },
+  {
+   "name": "lcc_fasd: BPCER",
+   "value": 0.1592,
+   "target": "<= 0.05",
+   "passed": false,
+   "required": true
+  },
+  {
+   "name": "normal light: real faces asked to retry (brightness gate)",
+   "value": 0.0,
+   "target": "<= 0.03",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "robustness dark: APCER",
+   "value": 0.0702,
+   "target": "<= 0.05",
+   "passed": false,
+   "required": true
+  },
+  {
+   "name": "robustness dark: BPCER",
+   "value": 0.1383,
+   "target": "<= 0.1",
+   "passed": false,
+   "required": true
+  },
+  {
+   "name": "robustness dark: real faces asked to retry",
+   "value": 0.7006,
+   "target": "report",
+   "passed": true,
+   "required": false
+  },
+  {
+   "name": "robustness low_res: APCER",
+   "value": 0.0235,
+   "target": "<= 0.05",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "robustness low_res: BPCER",
+   "value": 0.1815,
+   "target": "<= 0.1",
+   "passed": false,
+   "required": true
+  },
+  {
+   "name": "robustness motion_blur: APCER",
+   "value": 0.0291,
+   "target": "<= 0.05",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "robustness motion_blur: BPCER",
+   "value": 0.1592,
+   "target": "<= 0.1",
+   "passed": false,
+   "required": true
+  },
+  {
+   "name": "robustness jpeg_q30: APCER",
+   "value": 0.0238,
+   "target": "<= 0.05",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "robustness jpeg_q30: BPCER",
+   "value": 0.1879,
+   "target": "<= 0.1",
+   "passed": false,
+   "required": true
+  },
+  {
+   "name": "robustness colour_cast: APCER",
+   "value": 0.0418,
+   "target": "<= 0.05",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "robustness colour_cast: BPCER",
+   "value": 0.1274,
+   "target": "<= 0.1",
+   "passed": false,
+   "required": true
+  },
+  {
+   "name": "ONNX matches PyTorch (CPU fp32)",
+   "value": 2.6e-06,
+   "target": "< 1e-4",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "ONNX decides like the evaluated scores",
+   "value": 0,
+   "target": "0 changes",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "ONNX scores vs the evaluated (GPU) scores",
+   "value": 9e-06,
+   "target": "< 5e-3",
+   "passed": true,
+   "required": false
+  },
+  {
+   "name": "model size (MB)",
+   "value": 8.03,
+   "target": "<= 10",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "latency, 1 face, 1 CPU thread (ms)",
+   "value": 2.0,
+   "target": "<= 60",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "int8 decides like fp32",
+   "value": false,
+   "target": "report",
+   "passed": false,
+   "required": false
+  },
+  {
+   "name": "challenge: turn right and back passes",
+   "value": true,
+   "target": "pass",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "challenge: turn left and back passes",
+   "value": true,
+   "target": "pass",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "challenge: wrong way fails",
+   "value": true,
+   "target": "pass",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "challenge: still photo (never turns) fails",
+   "value": true,
+   "target": "pass",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "challenge: no face fails",
+   "value": true,
+   "target": "pass",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "challenge: turn without coming back does not pass",
+   "value": true,
+   "target": "pass",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "challenge: still real photo held to the camera is rejected",
+   "value": true,
+   "target": "pass",
+   "passed": true,
+   "required": true
+  }
+ ],
+ "release_ready": false,
+ "files_sha256": {
+  "face_detector_yunet.onnx": "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4",
+  "liveness.onnx": "6dedcfc40c5e68c7c70c79e380cc9161fa10892e0440dbc12d29d883f581ee23",
+  "liveness_models.pt": "2e742c1f33017593513d0bcddfa61088d196ea22b391665684da74395cf461b1"
+ }
+}

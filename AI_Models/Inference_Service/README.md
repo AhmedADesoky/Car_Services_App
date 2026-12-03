@@ -1,13 +1,27 @@
-# Inference_Service (phase P4+)
+# Inference_Service (phase 4)
 
-FastAPI + ONNX Runtime service used by the backend for:
-- `POST /plate/recognize`: server fallback (PARSeq) when the phone's confidence is below 0.85
-- `POST /face/verify`: 1:1 embedding match against one worker's templates, inside one tenant
-- `POST /liveness/check`: server ViT liveness on one frame
+FastAPI + ONNX Runtime service. **Private**: only the Core API calls it, over the private network, with a shared key.
+It is never exposed to phones or the internet.
 
-Planned files: `Inference_Main.py` (FastAPI app) and `Model_Router.py`, which maps `(tenant_id, kind)` to the
-station's active model version from `tenant_ai_models`.
+| Route | What |
+|---|---|
+| `POST /plate/recognize` | body = JPEG / PNG bytes (max 5 MB). Headers: `X-Inference-Key`, `X-Tenant-Id`, optional `X-Model-Version`. Answers `{found, plateKey, confidence, layout, rawText, corners, modelVersion, ms}` |
+| `GET /health` | loaded plate model version |
+| `POST /face/verify`, `POST /liveness/check` | phase 6 |
 
-Rules from spec section 3.6:
-- Inference logs keep only the confidence and the latency, never the images.
-- Frames are deleted after the decision.
+Files:
+- `Plate_Reader.py`: the plate pipeline (same as the Kaggle notebook and the Android `Plate_Model.kt`): detector ONNX → 4 corners → layout → one text line → reader ONNX → strict `code-number`.
+- `Model_Router.py`: which package serves which station (platform package today; per-station packages in phase 9, never another station's).
+- `Inference_Main.py`: the HTTP app (key check, 5 MB + JPEG/PNG check by content, nothing written to disk, logs keep only confidence + latency).
+- `Evaluate_Plates.py`: exact match + latency on a folder of photos named `...<CODE>-<NUMBER>.jpg`.
+
+Run locally (from this folder):
+
+```powershell
+python -m venv .venv; .venv\Scripts\pip install -r Requirements.txt
+$env:INFERENCE_KEY = "<same value as INFERENCE_KEY in Backend/.env>"
+.venv\Scripts\python -m uvicorn Inference_Main:app --host 127.0.0.1 --port 8090
+```
+
+The plate package defaults to `../Plate_Recognition/plate_package_2.0.1-kw` (override with `PLATE_PACKAGE_DIR`).
+Measured on 50 real Kuwaiti photos (CPU): 44/50 = 88 % exact, median 45 ms per photo.

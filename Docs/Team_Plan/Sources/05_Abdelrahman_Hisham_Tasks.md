@@ -55,13 +55,13 @@ interface LivenessEngine {
 ## 2. Screen 07 — Scan plate (VEH-01..04, PERF-02 < 1.5 s)
 1. CameraX `Preview` + `ImageAnalysis` (720p, `STRATEGY_KEEP_ONLY_LATEST`), torch toggle, scan-line animation from the design (respect reduced motion).
 2. Sample a frame every **150 ms** → `PlateReader.read` → keep the 3 sharpest crops (Laplacian variance) of the same plate → majority vote on `normalized`.
-3. Confidence ≥ 0.85 → show the result card (Kuwaiti plate chip; Arabic and English rows must agree) for confirmation. Below 0.85 → upload the best crop to `POST /v1/plates/recognize` (Mostafa) with a 2 s timeout → show the server result. If it is still low, or the AI service is down (`AI_UNAVAILABLE`), open **manual entry** with the Egyptian plate keyboard (17 letters + Arabic-Indic digits). REL-04: scanning must never block creating an order.
+3. Confidence ≥ 0.85 → show the result card (Kuwaiti plate chip, `code-number`) for confirmation. Below 0.85 → upload the best crop to `POST /v1/plates/recognize` (Mostafa) with a 2 s timeout → show the server result. If it is still low, or the AI service is down (`AI_UNAVAILABLE`), open **manual entry** with the Kuwaiti plate keypad (code + number; Arabic-Indic digits accepted). REL-04: scanning must never block creating an order.
 4. On confirm: `POST /v1/plates/scans {predictedText, finalText, confidence, modelVersion, ranOn}`; if the worker corrected the text → also upload the crop through the signed URL (`/v1/uploads/plate-image`) so it can become a training sample for **this station only**.
 5. Then navigate: known plate → screen 09 (Mongi), new plate → 08 (Mongi) with the plate prefilled. Hand over to Mongi's screens through a navigation contract (`ScanResult(plateText, plateScanId, vehicleId?)`).
 6. Camera permission flow with rationale; images are never saved to the gallery.
 
 ## 3. Screen W4 — Face enrollment (spec 11.2, 7.3)
-1. Front camera, oval guide, live quality feedback from `FaceEngine.analyze`: exactly one face, eye distance > 80 px, sharpness, exposure, yaw/pitch < 20° (same thresholds as `07_Face_Enrollment_Quality_Gates.ipynb`).
+1. Front camera, oval guide, live quality feedback from `FaceEngine.analyze`: one dominant face (background faces under half its width are ignored), eye distance > 80 px, sharpness, exposure, yaw/pitch < 20° (same thresholds as `07_Face_Enrollment_Quality_Gates.ipynb`).
 2. Capture 3–5 frames at different angles (front, slight left, slight right); passive liveness must pass on each; one active prompt (blink).
 3. Show the **consent screen first** (PRV-01): text from the owner, worker taps "I agree"; the consent id is sent with the enrollment.
 4. Upload `POST /v1/workers/{id}/face/enrollments` (Omar's endpoint, multipart, `@Idempotent`): aligned 112×112 face crops + per-frame liveness scores. The **server** computes the embeddings and stores encrypted templates; the phone deletes the frames right after the upload succeeds.

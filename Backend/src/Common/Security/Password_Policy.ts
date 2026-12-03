@@ -5,7 +5,7 @@
 const COMMON = new Set([
   'password', 'password1', 'password12', 'password123', '123456', '12345678', '123456789', '1234567890',
   'qwerty', 'qwerty123', 'admin', 'admin123', 'welcome', 'welcome1', 'letmein', 'iloveyou', 'abc123',
-  '11111111', '00000000', 'p@ssw0rd', 'passw0rd', 'changeme', 'test1234', 'egypt123', 'cairo123',
+  '11111111', '00000000', 'p@ssw0rd', 'passw0rd', 'changeme', 'test1234', 'egypt123', 'cairo123', 'kuwait123', 'kuwait2026', 'q8q8q8q8',
 ]);
 
 export type Password_Problem = 'TOO_SHORT' | 'TOO_LONG' | 'TOO_COMMON' | 'CONTAINS_USERNAME' | 'NEEDS_VARIETY';
