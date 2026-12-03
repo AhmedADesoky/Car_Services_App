@@ -110,3 +110,9 @@ The focused run covered four suites for Worker schedules, runtime ACL, Access an
 OpenAPI now describes five existing Station Access operations for permissions and roles and the existing `POST /v1/public/station-requests` intake. The tests validate real responses for role and permission reads, scope/tenant denial, conflicts, and role deletion with an empty 204 response. The public endpoint's acknowledgement contains only `received`, including the suppressed form submission. These are contract and test changes. Runtime controllers are unchanged.
 
 The integrated Access, onboarding, Worker schedule and runtime ACL run passed 40/40 tests. Strict ACL/RLS and all four Backend quality checks passed. [Shared OpenAPI](../../Api_Contract/Open_Api.yaml)
+
+## Accounting month locks
+
+The migration adds a private, tenant-scoped month lock around the journal's existing `entry_date`. Posting, header edits, date moves and line edits serialize with month closure. The losing write either sees the closed period or receives a PostgreSQL serialization error on an older snapshot. Existing journal reads and per-entry locks remain. Runtime roles receive no table or function access. The future close API needs Finance authorization, an audit event and a mapping from `journal_period_locked` to `409 PERIOD_LOCKED`. A single tenant-month row coordinates these writes, so volume acceptance belongs with the eventual posting integration. [Period lock migration](../../Backend/Database/Migrations/202612022000_Accounting_Period_Locks.sql)
+
+Five focused suites passed 48/48 tests with strict ACL/RLS. The cases include rejected closed-month changes, rollback, authorization, drift, and both close/post orderings at `READ COMMITTED` and `REPEATABLE READ`. Lint, formatting, typecheck and build exited 0.
