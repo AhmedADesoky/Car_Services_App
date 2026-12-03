@@ -126,3 +126,18 @@ The exchange, migration and runtime ACL focused run passed 25/25 tests across th
 ## Final local Docker regression
 
 The same 267/267 tests passed across 32 suites with zero skipped, strict ACL/RLS and 91.32% selected-module line coverage on the cached, pinned PostgreSQL 16/pgvector Docker image. The standalone Redis test passed 1/1 using its pinned Docker image. Both used the local Unix socket and disposable loopback containers and exited 0. The local image cache lacked `node:22.23.5-alpine`, so the production image rebuild and non-root smoke were not run. Hosted CI and managed database checks remain pending.
+
+## Current production image rebuild
+
+The local Docker build used the committed Backend inputs at `7428c56` on Linux ARM64. `node:22.23.5-alpine` resolved to `sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a`. The first build exited 1 during `npm ci` after a registry connection reset. An identical retry exited 0. The image declares `USER node`.
+
+From `Backend`, use the same check as Backend CI:
+
+```sh
+docker build --tag vehicle-service-backend:local .
+docker run --rm --interactive --network none --read-only --cap-drop ALL \
+  --security-opt no-new-privileges --entrypoint node vehicle-service-backend:local - 22.23.5 \
+  < Tooling/Container/Production_Smoke.js
+```
+
+The smoke exited 0 with Node `v22.23.5`, UID and GID 1000, `NODE_ENV=production`, two valid compiled entrypoints, excluded development tools and a native Argon2 hash and verification. `actionlint` passed the changed workflow. The check runs without starting either HTTP application. Hosted GitHub Actions, Trivy and managed connectivity still require separate evidence.

@@ -17,7 +17,7 @@ The assignment PDF describes the intended system. The technical specification, S
 | Audit | In-transaction Access and Admin append-only chains | New tenant action types, approved before/after detail fields, scheduled verification and external evidence of final chain heads. |
 | Side effects | Provider interface in `Messaging.ts`, private integration storage and a read-only notification inbox | Shared outbox, job schema and authorized writers for inbox events, retry/replay, bounded leases and provider credentials. |
 | Data protection | Auth-only Station Secret Box and Admin Crypto use separate configured keys | Tenant key lifecycle, encryption context, tenant object storage and signed links are missing Core interfaces. |
-| CI and deployments | Pinned Node, native and Docker PostgreSQL regression suites, and disposable Docker Redis passed locally in the current sprint. | Current image build and smoke, hosted CI, managed TLS/pooler and the image scan still need evidence. |
+| CI and deployments | Pinned Node, native and Docker PostgreSQL regression suites, and disposable Docker Redis passed locally. The production image builds and passes the non-root smoke with the pinned Node version. | Hosted CI, managed TLS/pooler and the image scan still need evidence. |
 
 ## Confirmed gaps and decisions
 
