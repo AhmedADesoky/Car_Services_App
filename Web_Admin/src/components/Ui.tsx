@@ -15,6 +15,11 @@ const STATUS_STYLE: Record<string, string> = {
   rejected: 'bg-white/5 text-mist border-line',
   spam: 'bg-white/5 text-mist border-line',
   deactivated: 'bg-white/5 text-mist border-line',
+  queued: 'bg-glow/15 text-glow border-glow/50',
+  exported: 'bg-amber/10 text-amber border-amber/40',
+  succeeded: 'bg-teal/15 text-glow border-teal/40',
+  failed: 'bg-danger/10 text-danger border-danger/40',
+  cancelled: 'bg-white/5 text-mist border-line',
 };
 
 export function Status_Badge({ status }: { status: string }) {

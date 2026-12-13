@@ -8,6 +8,8 @@ export interface Station {
   display_name: string;
   default_locale: string;
   status: string;
+  logo_uri: string | null;
+  logo_updated_at: Date | null;
 }
 
 /** Resolves a station code to its tenant. Unknown or blocked stations look the same: 404. */
@@ -17,7 +19,7 @@ export class Station_Lookup {
 
   async findActive(stationCode: string): Promise<Station> {
     const rows = await this.db.platformQuery<Station>(
-      `SELECT id, station_code, display_name, default_locale, status
+      `SELECT id, station_code, display_name, default_locale, status, logo_uri, logo_updated_at
          FROM app.tenants WHERE station_code = $1`,
       [stationCode.trim()],
     );

@@ -12,6 +12,7 @@ import * as argon2 from 'argon2';
 import { randomBytes } from 'crypto';
 import { Client } from 'pg';
 import request from 'supertest';
+import { testMessageSink, type Outgoing_Message } from '../../src/Common/Messaging/Messaging';
 import { totpCode, currentStep } from '../../src/Common/Security/Totp';
 
 const ready = ['DATABASE_URL', 'MIGRATION_DATABASE_URL', 'PLATFORM_DATABASE_URL', 'PLATFORM_JWT_SECRET']
@@ -117,21 +118,37 @@ describeDb('Platform onboarding chain', () => {
   });
 
   it('public request -> Super Admin creates the station -> owner activates -> owner signs in', async () => {
-    await S().post('/v1/public/station-requests').send({
-      planCode: 'pro', businessName: `Test Garage ${RUN}`, contactName: 'Mona Test', contactPhone: '+20 100 000 0000',
-      branchesCount: 2, workersCount: 12, locale: 'en',
-    }).expect(202);
+    const base = { planCode: 'pro', businessName: `Test Garage ${RUN}`, contactName: 'Mona Test', contactPhone: '+20 100 000 0000',
+      branchesCount: 2, workersCount: 12, locale: 'en' };
+    // the email is required now (the activation link goes there) and features must exist in the catalogue
+    await S().post('/v1/public/station-requests').send(base).expect(400);
+    await S().post('/v1/public/station-requests').send({ ...base, contactEmail: `mona.${RUN.toLowerCase()}@example.test`, features: ['teleport'] }).expect(422);
+    await S().post('/v1/public/station-requests')
+      .send({ ...base, contactEmail: `mona.${RUN.toLowerCase()}@example.test`, features: ['plate_scan', 'whatsapp_receipts'] }).expect(202);
     const list = await P().get('/platform/v1/station-requests?status=new').set('Authorization', `Bearer ${saToken}`).expect(200);
     requestId = list.body.find((r: { business_name: string }) => r.business_name === `Test Garage ${RUN}`).id;
+    const req = await P().get(`/platform/v1/station-requests/${requestId}`).set('Authorization', `Bearer ${saToken}`).expect(200);
+    expect(req.body.features).toEqual(['plate_scan', 'whatsapp_receipts']);
 
+    const sent: Outgoing_Message[] = [];
+    testMessageSink.capture = (m) => sent.push(m);
     const created = await P().post('/platform/v1/stations').set('Authorization', `Bearer ${saToken}`).send({
-      stationCode: STATION_CODE, legalName: `Test Garage ${RUN} LLC`, displayName: `Test Garage ${RUN}`, planCode: 'pro',
-      contact: { name: 'Mona Test', phone: '+20 100 000 0000' }, owner: { fullName: 'Mona Test', username: 'mona', phone: '+20 100 000 0000' },
+      stationCode: STATION_CODE, legalName: `Test Garage ${RUN} LLC`, displayName: `Test Garage ${RUN}`, planCode: 'pro', defaultLocale: 'en',
+      features: ['plate_scan', 'whatsapp_receipts'],
+      contact: { name: 'Mona Test', phone: '+20 100 000 0000', email: `mona.${RUN.toLowerCase()}@example.test` },
+      owner: { fullName: 'Mona Test', username: 'mona', phone: '+20 100 000 0000' },
       requestId,
     }).expect(201);
+    testMessageSink.capture = undefined;
     stationId = created.body.stationId;
+    expect(created.body.invitationSentBy).toBe('email');
     expect(created.body.devActivationLink).toContain('/activate?token=');
     const token = new URL(created.body.devActivationLink).searchParams.get('token')!;
+    // the owner got the link by EMAIL, automatically
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ channel: 'email', to: `mona.${RUN.toLowerCase()}@example.test`, template: 'owner_invitation' });
+    expect(sent[0].text).toContain(created.body.devActivationLink);
+    expect(sent[0].html).toContain(STATION_CODE);
 
     // same request cannot be approved twice
     await P().post('/platform/v1/stations').set('Authorization', `Bearer ${saToken}`).send({
@@ -155,6 +172,54 @@ describeDb('Platform onboarding chain', () => {
     // Regression: counts must be THIS station's only (SECURITY DEFINER functions bypass RLS on Supabase)
     expect(detail.body.counts).toMatchObject({ active_users: 1, invited_users: 0, devices: 1 });
     expect(detail.body.station.kms_key_ref).toBeUndefined();
+    expect(detail.body.station.features).toEqual(['plate_scan', 'whatsapp_receipts']);
+
+    // the station gets ONLY the features it subscribed to
+    // owners must set up 2-step verification before anything else (restricted token until then)
+    const setupAuth = { Authorization: `Bearer ${login.body.accessToken}` };
+    const mfa = await S().post('/v1/auth/mfa/setup').set(setupAuth).expect(200);
+    const full = (await S().post('/v1/auth/mfa/enable').set(setupAuth).send({ code: totpCode(mfa.body.secret, currentStep()) }).expect(200)).body.accessToken;
+    const S_ = (path: string) => S().get(path).set('Authorization', `Bearer ${full}`);
+    const me = await S_('/v1/auth/me').expect(200);
+    expect(me.body.features).toEqual(['plate_scan', 'whatsapp_receipts']);
+    expect(me.body.permissions).toEqual(expect.arrayContaining(['feature.plate_scan', 'feature.whatsapp_receipts', 'orders.create']));
+    for (const gone of ['attendance.view', 'attendance.checkin', 'reports.finance', 'data.export', 'feature.face_attendance']) expect(me.body.permissions).not.toContain(gone);
+    const off = await S_('/v1/attendance/board').expect(402);
+    expect(off.body.code).toBe('FEATURE_NOT_IN_PLAN');
+    await S_('/v1/dashboard/finance?from=2026-12-01&to=2026-12-07').expect(402);
+    await S_('/v1/exports/customers?from=2026-12-01&to=2026-12-07').expect(402);
+    const plan = await S_('/v1/station/plan').expect(200);
+    expect(plan.body.features.map((f: { code: string }) => f.code)).toEqual(['plate_scan', 'whatsapp_receipts']);
+
+    // the company adds a feature -> it works at once (no new sign-in)
+    await P().patch(`/platform/v1/stations/${stationId}`).set('Authorization', `Bearer ${saToken}`)
+      .send({ features: ['plate_scan', 'whatsapp_receipts', 'face_attendance'] }).expect(200);
+    await S_('/v1/attendance/board').expect(200);
+    await P().patch(`/platform/v1/stations/${stationId}`).set('Authorization', `Bearer ${saToken}`).send({ features: ['nope'] }).expect(422);
+  });
+
+  it('plans and features edited in the Admin Console are what the public website shows', async () => {
+    const before = await S().get('/v1/public/catalog').expect(200);
+    const pro = before.body.plans.find((p: { code: string }) => p.code === 'pro');
+    expect(pro).toMatchObject({ nameEn: expect.any(String), limits: { workers: expect.any(Number) } });
+    expect(before.body.features.map((f: { code: string }) => f.code)).toEqual(expect.arrayContaining(['plate_scan', 'face_attendance', 'own_ai_model']));
+
+    const tagline = `Edited ${RUN}`;
+    const oldTagline = pro.taglineEn;
+    try {
+      await P().patch('/platform/v1/plans/pro').set('Authorization', `Bearer ${saToken}`).send({ taglineEn: tagline, limits: { workers: 51 } }).expect(200);
+      const after = await S().get('/v1/public/catalog').expect(200);
+      expect(after.body.plans.find((p: { code: string }) => p.code === 'pro')).toMatchObject({ taglineEn: tagline, limits: { workers: 51 } });
+      // a hidden plan disappears from the website
+      await P().patch('/platform/v1/plans/pro').set('Authorization', `Bearer ${saToken}`).send({ isPublic: false }).expect(200);
+      const hidden = await S().get('/v1/public/catalog').expect(200);
+      expect(hidden.body.plans.some((p: { code: string }) => p.code === 'pro')).toBe(false);
+    } finally {
+      await P().patch('/platform/v1/plans/pro').set('Authorization', `Bearer ${saToken}`)
+        .send({ taglineEn: oldTagline, limits: { workers: pro.limits.workers }, isPublic: true }).expect(200);
+    }
+    const features = await P().get('/platform/v1/plan-features').set('Authorization', `Bearer ${saToken}`).expect(200);
+    expect(features.body.length).toBeGreaterThanOrEqual(6);
   });
 
   it('company RBAC: Support can view stations but cannot create them or manage the team', async () => {

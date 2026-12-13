@@ -90,12 +90,14 @@ fun money(fils: Int) = kwd(fils, isAr())
 fun WorkerHomeScreen(nav: StationNav, userName: String, stationName: String, repo: StationRepository) {
     val board = viewModel(key = "orders-board") { OrdersViewModel(repo, mine = false) }
     val counts = board.state.collectAsStateWithLifecycle().value.counts
+    val canCheckIn = LocalAccess.current.can("attendance.checkin")
     CarPage(
         title = listOf(l("Good morning", "صباح الخير"), userName.substringBefore(' ')).filter { it.isNotBlank() }.joinToString(", "),
         subtitle = stationName.ifBlank { l("Your station", "محطتك") },
         actions = { GlassIconButton(Icons.Outlined.Notifications, l("Notifications", "الإشعارات"), { nav.open(Screen.Notifications) }, badge = true) },
     ) {
-        item { ShiftCard(onCheckIn = { nav.open(Screen.CheckIn) }) }
+        // face check-in is a subscription feature (the server drops attendance permissions without it)
+        if (canCheckIn) item { ShiftCard(onCheckIn = { nav.open(Screen.CheckIn) }) }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 StatTile(((counts["open"] ?: 0) + (counts["in_progress"] ?: 0) + (counts["ready"] ?: 0)).toString(), l("Active orders", "طلبات نشطة"), Icons.Outlined.Timer, Modifier.weight(1f))
@@ -215,7 +217,7 @@ fun MoreScreen(nav: StationNav, userName: String, stationName: String, onSignOut
                 horizontalArrangement = Arrangement.Center,
             ) { CarRow(l("Sign out", "تسجيل الخروج"), icon = Icons.AutoMirrored.Outlined.Logout, onClick = onSignOut) {} }
         }
-        item { Text("GarageOS · v0.1.0", style = MaterialTheme.typography.labelMedium, color = CarColors.Outline, modifier = Modifier.fillMaxWidth().padding(8.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
+        item { Text("Warshtek · v0.1.0", style = MaterialTheme.typography.labelMedium, color = CarColors.Outline, modifier = Modifier.fillMaxWidth().padding(8.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
     }
 }
 

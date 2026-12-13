@@ -1,9 +1,11 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as argon2 from 'argon2';
-import { randomBytes, randomUUID } from 'crypto';
+import { createHmac, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'crypto';
 import { PoolClient } from 'pg';
 import { Api_Error } from '../../Common/Errors/Problem_Json_Filter';
+import { loginCodeEmail } from '../../Common/Messaging/Login_Code_Email';
+import { maskEmail, sendMessage } from '../../Common/Messaging/Messaging';
 import { checkPassword } from '../../Common/Security/Password_Policy';
 import { newTotpSecret, otpauthUri, verifyTotp } from '../../Common/Security/Totp';
 import { Platform_Audit } from '../Common/Platform_Audit';
@@ -15,7 +17,15 @@ import { Platform_Db } from '../Common/Platform_Db';
 
 const MAX_FAILED = 5;
 const LOCK_MINUTES = 15;
-export const ISSUER_NAME = 'GarageOS Admin';
+export const ISSUER_NAME = 'Warshtek Admin';
+/** 2-step by email: code life, wait before another code, codes per hour, wrong tries per code. */
+const EMAIL_CODE_MINUTES = 10;
+const EMAIL_RESEND_SECONDS = 60;
+const EMAIL_MAX_PER_HOUR = 5;
+const EMAIL_MAX_TRIES = 5;
+/** The "mfa" step token lives as long as an email code, so a slow email still works. */
+export const MFA_STEP_SECONDS = EMAIL_CODE_MINUTES * 60;
+export type Mfa_Method = 'email' | 'totp';
 
 interface Staff_Row {
   id: string; email: string; full_name: string; password_hash: string; status: string; must_change_password: boolean;
@@ -24,7 +34,7 @@ interface Staff_Row {
 
 export type Login_Result =
   | { next: 'setup'; setupToken: string; mustChangePassword: boolean; mfaEnabled: boolean }
-  | { next: 'mfa'; mfaToken: string }
+  | { next: 'mfa'; mfaToken: string; methods: Mfa_Method[]; emailHint: string }
   | { next: 'done'; accessToken: string; refreshToken: string; expiresIn: number };
 
 @Injectable()
@@ -54,13 +64,50 @@ export class Platform_Auth_Service {
     if (user.must_change_password || !user.mfa_enabled) {
       return { next: 'setup', setupToken: await this.sign(user, 'setup', 15 * 60), mustChangePassword: user.must_change_password, mfaEnabled: user.mfa_enabled };
     }
-    return { next: 'mfa', mfaToken: await this.sign(user, 'mfa', 5 * 60) };
+    return this.mfaStep(user);
   }
 
-  // ------------------------------------------------------------------ step 2: TOTP
-  async verifyMfa(actor: Platform_Actor, code: string, userAgent: string): Promise<Login_Result> {
+  // ------------------------------------------------------------------ step 2a: code by email
+  /** Emails a fresh 6-digit code to the staff member's own address (replaces any earlier code). */
+  async sendEmailCode(actor: Platform_Actor): Promise<{ sentTo: string; resendInSeconds: number; expiresInSeconds: number }> {
     const user = await this.staff(actor.id);
     await this.assertNotLocked(user.email);
+    if (!['active', 'invited'].includes(user.status)) throw new Api_Error(HttpStatus.UNAUTHORIZED, 'USER_INACTIVE', 'Account is not active');
+    const code = randomInt(0, 1_000_000).toString().padStart(6, '0');
+    await this.db.tx(async (tx) => {
+      const { rows: [prev] } = await tx.query<{ wait: number; recent: number }>(
+        `SELECT ceil(extract(epoch FROM sent_at + make_interval(secs => $2) - now()))::int AS wait,
+                CASE WHEN window_start > now() - interval '1 hour' THEN sends_in_window ELSE 0 END AS recent
+           FROM app.platform_email_codes WHERE user_id = $1 FOR UPDATE`, [user.id, EMAIL_RESEND_SECONDS]);
+      if (prev && prev.wait > 0) {
+        throw new Api_Error(HttpStatus.TOO_MANY_REQUESTS, 'CODE_RECENTLY_SENT', `Wait ${prev.wait} seconds before asking for a new code`, [{ retryInSeconds: prev.wait }]);
+      }
+      if (prev && prev.recent >= EMAIL_MAX_PER_HOUR) {
+        throw new Api_Error(HttpStatus.TOO_MANY_REQUESTS, 'TOO_MANY_CODES', 'Too many codes asked. Try again in an hour or use your authenticator app.');
+      }
+      await tx.query(
+        `INSERT INTO app.platform_email_codes (user_id, code_hash, expires_at)
+         VALUES ($1, $2, now() + make_interval(mins => $3))
+         ON CONFLICT (user_id) DO UPDATE SET code_hash = EXCLUDED.code_hash, expires_at = EXCLUDED.expires_at, attempts = 0, sent_at = now(),
+           window_start = CASE WHEN app.platform_email_codes.window_start > now() - interval '1 hour' THEN app.platform_email_codes.window_start ELSE now() END,
+           sends_in_window = CASE WHEN app.platform_email_codes.window_start > now() - interval '1 hour' THEN app.platform_email_codes.sends_in_window + 1 ELSE 1 END`,
+        [user.id, this.codeHash(user.id, code), EMAIL_CODE_MINUTES]);
+    });
+    const mail = loginCodeEmail({ name: user.full_name, code, minutes: EMAIL_CODE_MINUTES, ip: actor.ip, at: new Date() });
+    try {
+      await sendMessage({ channel: 'email', to: user.email, template: 'otp', locale: 'en', subject: mail.subject, text: mail.text, html: mail.html, inlineImages: mail.inlineImages });
+    } catch {
+      await this.db.query(`DELETE FROM app.platform_email_codes WHERE user_id = $1`, [user.id]);
+      throw new Api_Error(HttpStatus.BAD_GATEWAY, 'EMAIL_NOT_SENT', 'The code email could not be sent. Try again or use your authenticator app.');
+    }
+    return { sentTo: maskEmail(user.email), resendInSeconds: EMAIL_RESEND_SECONDS, expiresInSeconds: EMAIL_CODE_MINUTES * 60 };
+  }
+
+  // ------------------------------------------------------------------ step 2b: check the code (email or authenticator)
+  async verifyMfa(actor: Platform_Actor, code: string, userAgent: string, method: Mfa_Method = 'totp'): Promise<Login_Result> {
+    const user = await this.staff(actor.id);
+    await this.assertNotLocked(user.email);
+    if (method === 'email') return this.verifyEmailCode(user, actor, code, userAgent);
     if (!user.mfa_enabled || !user.mfa_secret) throw new Api_Error(HttpStatus.CONFLICT, 'MFA_NOT_ENABLED', 'Set up 2FA first');
     const step = verifyTotp(this.crypto.decrypt(user.mfa_secret, `mfa:${user.id}`), code);
     if (step === null || (user.mfa_last_step && step <= Number(user.mfa_last_step))) {
@@ -98,7 +145,7 @@ export class Platform_Auth_Service {
         return { next: 'setup', setupToken: await this.sign(updated, 'setup', 15 * 60), mustChangePassword: false, mfaEnabled: false } as Login_Result;
       }
       // 2FA already on: the new password alone is not enough, ask for the code again
-      return { next: 'mfa', mfaToken: await this.sign(updated, 'mfa', 5 * 60) } as Login_Result;
+      return this.mfaStep(updated);
     });
   }
 
@@ -180,6 +227,35 @@ export class Platform_Auth_Service {
   }
 
   // ------------------------------------------------------------------ helpers
+  private async verifyEmailCode(user: Staff_Row, actor: Platform_Actor, code: string, userAgent: string): Promise<Login_Result> {
+    // Count the try first (its own statement, so a wrong code is counted even though we then throw).
+    const [row] = await this.db.query<{ code_hash: string }>(
+      `UPDATE app.platform_email_codes SET attempts = attempts + 1
+        WHERE user_id = $1 AND expires_at > now() AND attempts < $2 RETURNING code_hash`, [user.id, EMAIL_MAX_TRIES]);
+    const expected = Buffer.from(row?.code_hash ?? '', 'hex');
+    const given = Buffer.from(this.codeHash(user.id, code), 'hex');
+    if (!row || expected.length !== given.length || !timingSafeEqual(expected, given)) {
+      await this.recordAttempt(user.email, false, 'bad_email_code', actor.ip);
+      throw new Api_Error(HttpStatus.UNAUTHORIZED, 'INVALID_CODE', row ? 'The code is wrong' : 'The code is wrong or expired. Ask for a new one.');
+    }
+    await this.recordAttempt(user.email, true, 'mfa_ok', actor.ip);
+    return this.db.tx(async (tx) => {
+      const { rowCount } = await tx.query(`DELETE FROM app.platform_email_codes WHERE user_id = $1 AND code_hash = $2`, [user.id, row.code_hash]);
+      if (!rowCount) throw new Api_Error(HttpStatus.UNAUTHORIZED, 'INVALID_CODE', 'The code was already used');
+      await tx.query(`UPDATE app.platform_users SET last_login_at = now() WHERE id = $1`, [user.id]);
+      await this.audit.record(tx, { actorId: user.id, actorEmail: user.email, action: 'session.login', targetType: 'session', ip: actor.ip });
+      return this.issue(tx, user, actor.ip, userAgent, randomUUID());
+    });
+  }
+
+  private codeHash(userId: string, code: string): string {
+    return createHmac('sha256', this.config.PLATFORM_JWT_SECRET).update(`email-code:${userId}:${code}`).digest('hex');
+  }
+
+  private async mfaStep(user: Staff_Row): Promise<Login_Result> {
+    return { next: 'mfa', mfaToken: await this.sign(user, 'mfa', MFA_STEP_SECONDS), methods: ['email', 'totp'], emailHint: maskEmail(user.email) };
+  }
+
   private async staff(id: string): Promise<Staff_Row> {
     const [user] = await this.db.query<Staff_Row>(`SELECT * FROM app.platform_users WHERE id = $1`, [id]);
     if (!user) throw new Api_Error(HttpStatus.UNAUTHORIZED, 'USER_INACTIVE', 'Account is not active');

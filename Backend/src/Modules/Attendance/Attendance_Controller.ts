@@ -8,7 +8,9 @@ import { MAX_FACE_FRAME } from '../../Common/Face/Face_Analyzer';
 import { Idempotent } from '../../Common/Idempotency/Idempotency_Interceptor';
 import { parseBody } from '../../Common/Validation/Zod_Body';
 import { Workers_Module } from '../Workers/Workers_Module';
+import { Plates_Module } from '../Plates/Plates_Controller';
 import { Attendance_Service, Kind } from './Attendance_Service';
+import { Feature } from '../../Common/Plans/Plan_Features';
 
 const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const Iso = z.string().datetime({ offset: true });
@@ -54,6 +56,7 @@ interface Uploaded { buffer: Buffer; size: number }
  * memory only, sent to the private Inference Service and dropped.
  */
 @Controller('attendance')
+@Feature('face_attendance')
 export class Attendance_Controller {
   constructor(private readonly attendance: Attendance_Service) {}
 
@@ -124,5 +127,5 @@ export class Attendance_Controller {
   }
 }
 
-@Module({ imports: [Workers_Module], controllers: [Attendance_Controller], providers: [Attendance_Service], exports: [Attendance_Service] })
+@Module({ imports: [Workers_Module, Plates_Module], controllers: [Attendance_Controller], providers: [Attendance_Service], exports: [Attendance_Service] })
 export class Attendance_Module {}

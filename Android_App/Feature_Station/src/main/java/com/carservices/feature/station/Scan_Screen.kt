@@ -80,6 +80,8 @@ import kotlin.math.max
 
 @Composable
 fun ScanPlateScreen(nav: StationNav, repo: StationRepository) {
+    // AI plate reading is a subscription feature; without it the worker types the plate (always included)
+    if (!LocalAccess.current.can("feature.plate_scan")) { TypedPlateScreen(nav, repo); return }
     val context = LocalContext.current
     val model = remember { PlateModel.get(context) }
     val vm = viewModel(key = "scan") { ScanViewModel(repo, model) }
@@ -158,6 +160,16 @@ fun ScanPlateScreen(nav: StationNav, repo: StationRepository) {
         }
         if (s.candidate == null && s.error != null) item { ErrorNote(s.error) }
         if (typing && s.candidate == null) item { PlateEntryPanel(nav, repo, code, number, { code = it }, { number = it }) }
+    }
+}
+
+/** The station's subscription has no AI plate scanning: the same screen, typed entry only, no camera. */
+@Composable
+private fun TypedPlateScreen(nav: StationNav, repo: StationRepository) {
+    var code by remember { mutableStateOf("") }
+    var number by remember { mutableStateOf("") }
+    CarPage(title = Screen.Scan.title(), subtitle = l("Type the plate", "اكتب اللوحة"), onBack = nav::back) {
+        item { PlateEntryPanel(nav, repo, code, number, { code = it }, { number = it }, dark = false) }
     }
 }
 

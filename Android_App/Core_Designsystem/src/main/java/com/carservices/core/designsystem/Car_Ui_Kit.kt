@@ -83,7 +83,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /* ============================================================================================
- * GarageOS mobile UI kit - same language as the public website:
+ * Warshtek mobile UI kit - same language as the public website:
  * paper background with soft teal / amber glows, glass cards with hairline borders,
  * "invisible" icons (thin glyph in a hairline ring), floating capsule navigation.
  * ========================================================================================== */

@@ -41,6 +41,17 @@ interface Car_Services_Api {
     @POST("auth/mfa/enable")
     suspend fun enableMfa(@Header("Authorization") bearer: String, @Body body: MfaEnableRequest): SessionResponse
 
+    /** 2-step by email instead of an authenticator app: sends a code to the account's email. */
+    @POST("auth/mfa/email/start")
+    suspend fun startEmailMfa(@Header("Authorization") bearer: String): EmailCodeSent
+
+    @POST("auth/mfa/email/enable")
+    suspend fun enableEmailMfa(@Header("Authorization") bearer: String, @Body body: MfaEnableRequest): SessionResponse
+
+    /** A new sign-in code by email (second sign-in step). */
+    @POST("auth/mfa/email/resend")
+    suspend fun resendSigninCode(@Body body: MfaTokenRequest): EmailCodeSent
+
     /** Sign out on this phone (the server ends the session at once). */
     @POST("auth/logout")
     suspend fun logout(): Unit
@@ -264,6 +275,27 @@ interface Car_Services_Api {
     @PUT("station/ai-consent")
     suspend fun setAiConsent(@Body body: AiConsentRequest): AiConsent
 
+    /* ------------------------------------------------------------- S8 the station's own plate model */
+
+    @GET("station/ai")
+    suspend fun stationAi(): StationAi
+
+    /** Idempotency-Key added by IdempotencyInterceptor (the server requires one: a retry never queues two jobs). */
+    @POST("station/ai/training")
+    suspend fun requestTraining(): StationAi
+
+    @POST("station/ai/training/{id}/cancel")
+    suspend fun cancelTraining(@Path("id") id: String): StationAi
+
+    @POST("station/ai/models/{id}/promote")
+    suspend fun promoteModel(@Path("id") id: String): StationAi
+
+    @POST("station/ai/models/{id}/reject")
+    suspend fun rejectModel(@Path("id") id: String): StationAi
+
+    @POST("station/ai/rollback")
+    suspend fun rollbackModel(): StationAi
+
     /* ----------------------------------------------------------------- 13-15 checkout + receipts */
 
     /** Idempotency-Key: one per "Confirm payment" screen, so a retry never charges twice. */
@@ -290,6 +322,12 @@ interface Car_Services_Api {
 
     @GET("attendance/me")
     suspend fun attendanceMe(): AttendanceMe
+
+    @GET("attendance/face-data-consent")
+    suspend fun faceDataConsent(): FaceDataConsent
+
+    @PUT("attendance/face-data-consent")
+    suspend fun setFaceDataConsent(@Body body: FaceDataConsentRequest): FaceDataConsent
 
     @POST("attendance/challenges")
     suspend fun attendanceChallenge(@Body body: ChallengeRequest): AttendanceChallenge
@@ -354,6 +392,20 @@ interface Car_Services_Api {
 
     @GET("station/settings")
     suspend fun stationSettings(): StationSettings
+
+    /** Public (before sign-in): the bound station's name and a short-lived logo link. */
+    @GET("devices/branding")
+    suspend fun stationBranding(@Query("stationCode") stationCode: String): StationBranding
+
+    @GET("station/logo")
+    suspend fun stationLogo(): StationLogo
+
+    /** Raw PNG/JPEG body, 1 MB max (settings.manage). */
+    @PUT("station/logo")
+    suspend fun uploadStationLogo(@Body png: okhttp3.RequestBody): StationLogo
+
+    @DELETE("station/logo")
+    suspend fun removeStationLogo(): StationLogo
 
     @PATCH("station/settings")
     suspend fun updateStationSettings(@Body body: SettingsPatch): StationSettings

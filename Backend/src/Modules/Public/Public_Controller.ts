@@ -1,5 +1,5 @@
 import { Public } from '../../Common/Auth/Access_Decorators';
-import { Body, Controller, Get, HttpCode, HttpStatus, Ip, Param, Post } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, HttpStatus, Ip, Param, Post } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import * as argon2 from 'argon2';
 import { createHash, createHmac, randomUUID } from 'crypto';
@@ -23,12 +23,13 @@ function ipHashSecret(): string {
 }
 
 const Request_Schema = z.object({
-  planCode: z.enum(['basic', 'pro', 'enterprise']),
+  planCode: z.string().trim().toLowerCase().regex(/^[a-z][a-z0-9_]{1,29}$/),
+  features: z.array(z.string().regex(/^[a-z][a-z0-9_]{1,39}$/)).max(40).default([]),
   businessName: z.string().trim().min(2).max(120),
   businessNameAr: z.string().trim().max(120).optional(),
   contactName: z.string().trim().min(2).max(120),
   contactPhone: z.string().trim().regex(/^\+?[0-9 ]{8,20}$/),
-  contactEmail: z.string().trim().email().max(200).optional().or(z.literal('').transform(() => undefined)),
+  contactEmail: z.string().trim().toLowerCase().email().max(200),   // the activation link is emailed here
   city: z.string().trim().max(80).optional(),
   branchesCount: z.number().int().min(1).max(500),
   workersCount: z.number().int().min(1).max(5000),
@@ -53,13 +54,52 @@ export class Public_Controller {
     const input = parseBody(Request_Schema, body);
     if (input.website) return { received: true };   // bot: pretend success, store nothing
     const ipHash = createHmac('sha256', ipHashSecret()).update(ip).digest('hex').slice(0, 32);
+    // plan and features must exist in the live catalogue (the same one the website shows)
+    const catalog = await this.catalogRows();
+    if (!catalog.plans.some((p) => p.code === input.planCode)) throw new Api_Error(HttpStatus.UNPROCESSABLE_ENTITY, 'PLAN_NOT_FOUND', 'Unknown plan');
+    const features = [...new Set(input.features)];
+    const unknown = features.filter((f) => !catalog.features.some((x) => x.code === f));
+    if (unknown.length) throw new Api_Error(HttpStatus.UNPROCESSABLE_ENTITY, 'FEATURE_NOT_FOUND', 'Unknown feature');
     await this.db.platformQuery(
       `INSERT INTO app.station_requests (id, plan_code, business_name, business_name_ar, contact_name, contact_phone, contact_email,
-                                         city, branches_count, workers_count, message, locale, source_ip_hash)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+                                         city, branches_count, workers_count, message, locale, source_ip_hash, features)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
       [randomUUID(), input.planCode, input.businessName, input.businessNameAr ?? null, input.contactName, input.contactPhone,
-        input.contactEmail ?? null, input.city ?? null, input.branchesCount, input.workersCount, input.message ?? null, input.locale, ipHash]);
+        input.contactEmail, input.city ?? null, input.branchesCount, input.workersCount, input.message ?? null, input.locale, ipHash, features]);
     return { received: true };
+  }
+
+  /**
+   * Plans + features, exactly as the company maintains them in the Admin Console (the website shows these, never a copy).
+   * Only active, public plans and active features. Short cache: an admin edit shows on the website within a minute.
+   */
+  @Get('catalog') @Header('Cache-Control', 'public, max-age=30') @Throttle({ default: { ttl: 60_000, limit: 120 } })
+  async catalog() {
+    const { plans, features } = await this.catalogRows();
+    const n = (v: unknown) => (v == null || v === 'null' ? null : Number(v));
+    return {
+      currency: plans[0]?.currency ?? 'KWD',
+      plans: plans.map((p) => ({
+        code: p.code, nameEn: p.name, nameAr: p.name_ar ?? p.name, taglineEn: p.tagline_en ?? '', taglineAr: p.tagline_ar ?? p.tagline_en ?? '',
+        priceMonthly: Number(p.price_monthly), highlight: p.highlight,
+        limits: { workers: n(p.limits.workers), branches: n(p.limits.branches), plateScansMonth: n(p.limits.plate_scans_month),
+          fineTune: typeof p.limits.fine_tune === 'string' ? p.limits.fine_tune : null, customRoles: p.limits.custom_roles === true },
+      })),
+      features: features.map((f) => ({ code: f.code, nameEn: f.name_en, nameAr: f.name_ar, descriptionEn: f.description_en, descriptionAr: f.description_ar,
+        priceMonthly: Number(f.price_monthly), needsLimit: f.needs_limit })),
+    };
+  }
+
+  private async catalogRows() {
+    const [plans, features] = await Promise.all([
+      this.db.platformQuery<{ code: string; name: string; name_ar: string | null; tagline_en: string | null; tagline_ar: string | null; price_monthly: string;
+        currency: string; highlight: boolean; limits: Record<string, unknown> }>(
+        `SELECT code, name, name_ar, tagline_en, tagline_ar, price_monthly, currency, highlight, limits
+           FROM app.plans WHERE is_active AND is_public ORDER BY sort_order, price_monthly, code`),
+      this.db.platformQuery<{ code: string; name_en: string; name_ar: string; description_en: string; description_ar: string; price_monthly: string; needs_limit: string | null }>(
+        `SELECT code, name_en, name_ar, description_en, description_ar, price_monthly, needs_limit FROM app.plan_features WHERE is_active ORDER BY sort_order, code`),
+    ]);
+    return { plans, features };
   }
 
   /** Activation page: shows which station / username the link is for (proves possession of the link only). */

@@ -11,7 +11,7 @@ import com.carservices.core.network.apiCall
  * Phase 2 data access for the station screens (S3, S4, W1-W7). Every call returns ApiResult - the screens show the
  * server's answer, they never guess. Ids from another station are simply "not found" (the server enforces it).
  */
-class StationRepository(val api: Car_Services_Api) {
+class StationRepository(val api: Car_Services_Api, val logo: com.carservices.core.network.StationLogoCache? = null) {
     suspend fun <T> call(block: suspend Car_Services_Api.() -> T): ApiResult<T> = apiCall { api.block() }
 }
 
@@ -37,8 +37,18 @@ fun UiError.text(): String = when (code) {
     "OWNER_ONLY" -> l("Only an owner can make someone an owner.", "فقط المالك يمكنه تعيين مالك.")
     "ROLE_IN_USE" -> l("Move the people in this role to another role first.", "انقل أصحاب هذا الدور إلى دور آخر أولاً.")
     "ROLE_EXISTS" -> l("A role with this name already exists.", "يوجد دور بنفس الاسم.")
+    "CONSENT_OFF" -> l("Switch on plate photo sharing first.", "فعّل مشاركة صور اللوحات أولاً.")
+    "PLAN_NO_FINE_TUNE" -> l("Your own plate model is part of the Pro and Enterprise plans.", "نموذج اللوحات الخاص بك ضمن باقتي Pro و Enterprise.")
+    "NOT_ENOUGH_SAMPLES" -> l("At least 300 new confirmed plate photos are needed.", "يلزم ٣٠٠ صورة لوحة مؤكدة جديدة على الأقل.")
+    "JOB_OPEN" -> l("A training request is already in progress.", "يوجد طلب تدريب قيد التنفيذ.")
+    "TOO_SOON" -> l("Your plan allows one training per period. Try again later.", "باقتك تسمح بتدريب واحد في كل فترة. حاول لاحقاً.")
+    "JOB_STARTED" -> l("Training has already started and cannot be cancelled.", "بدأ التدريب ولا يمكن إلغاؤه.")
+    "NOT_ELIGIBLE" -> l("This model is not better than the current one.", "هذا النموذج ليس أفضل من الحالي.")
+    "NOT_CANDIDATE" -> l("This model is no longer waiting for a decision.", "هذا النموذج لم يعد بانتظار قرار.")
+    "NOTHING_TO_ROLL_BACK" -> l("The station already uses the platform model.", "المحطة تستخدم نموذج المنصة بالفعل.")
     "NETWORK" -> l("No connection. Check the internet and try again.", "لا يوجد اتصال. تحقق من الإنترنت وحاول مرة أخرى.")
     "PLAN_LIMIT_REACHED" -> l("Your plan is full. Upgrade the plan or deactivate someone first.", "باقتك ممتلئة. قم بترقية الباقة أو إيقاف أحد الموظفين أولاً.")
+    "FEATURE_NOT_IN_PLAN" -> l("This feature is not part of your station's subscription. Ask Warshtek to add it.", "هذه الميزة ليست ضمن اشتراك محطتك. اطلب إضافتها من ورشتك.")
     "USERNAME_TAKEN" -> l("This username is already used. Try another one.", "اسم المستخدم مستخدم بالفعل. جرّب اسماً آخر.")
     "VERSION_CONFLICT" -> l("Someone else changed this just now. It was reloaded - check and save again.", "قام شخص آخر بتعديل هذا للتو. تم التحديث - راجع واحفظ مرة أخرى.")
     "FACE_BELONGS_TO_OTHER_WORKER" -> l("This face is already enrolled for another worker.", "هذا الوجه مسجل بالفعل لعامل آخر.")

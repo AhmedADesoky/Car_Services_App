@@ -88,7 +88,7 @@ export class Checkout_Service {
     if (lines.reduce((s, l) => s + l.lineFils + l.taxFils, 0) !== total) {
       throw new Api_Error(HttpStatus.CONFLICT, 'TOTAL_CHANGED', 'The order lines changed. Reload the bill.', [{ totalFils: total }]);
     }
-    const whatsapp = input.sendWhatsapp !== false ? await this.whatsappTarget(db, ctx.tenantId, o.customer_id) : null;
+    const whatsapp = input.sendWhatsapp !== false && ctx.features.includes('whatsapp_receipts') ? await this.whatsappTarget(db, ctx.tenantId, o.customer_id) : null;
 
     const seq = await this.nextNumber(db, ctx.tenantId, o.branch_id, 'receipt', meta.y);
     const number = `${o.prefix ?? 'A'}-${meta.y}-${String(seq).padStart(6, '0')}`;

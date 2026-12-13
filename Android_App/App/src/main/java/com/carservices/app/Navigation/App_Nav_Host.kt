@@ -69,7 +69,7 @@ fun AppNavHost(container: AppContainer, session: Session, nav: NavHostController
             // Name and station come from the real signed-in user.
             val vm = viewModel { HomeViewModel(container.api, container.sessions) }
             val state by vm.state.collectAsStateWithLifecycle()
-            val repository = remember { com.carservices.feature.station.StationRepository(container.api) }
+            val repository = remember { com.carservices.feature.station.StationRepository(container.api, container.stationLogo) }
             StationApp(
                 repository = repository,
                 userName = state.me?.displayName ?: "",

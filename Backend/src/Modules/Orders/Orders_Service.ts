@@ -4,7 +4,7 @@ import { Station_Audit } from '../../Common/Audit/Station_Audit';
 import { Notifier } from '../../Common/Notify/Notifier';
 import { Api_Error } from '../../Common/Errors/Problem_Json_Filter';
 import { currentTenant } from '../../Common/Tenant_Context/Tenant_Store';
-import { CAR_PARTS, Catalog_Service } from '../Catalog/Catalog_Service';
+import { CAR_PARTS, Catalog_Service, splitTax } from '../Catalog/Catalog_Service';
 import { Customers_Service } from '../Customers/Customers_Service';
 import { expectedVersion } from '../Workers/Versioning';
 
@@ -26,7 +26,7 @@ interface Order_Row {
 }
 interface Item_Row {
   id: string; order_id: string; service_id: string; name_en: string; name_ar: string | null; qty: number; unit_price_fils: string;
-  price_source: string; tax_code: string; tax_rate_pct: string; tax_fils: string; line_total_fils: string; part_ids: string[];
+  price_source: string; tax_code: string; tax_rate_pct: string; tax_fils: string; line_total_fils: string; tax_included: boolean; part_ids: string[];
   status: string; assignee_user_id: string | null; assignee_name: string | null; running_since: Date | null; worked_seconds: number;
   started_at: Date | null; done_at: Date | null; note: string | null; version: number;
 }
@@ -301,8 +301,12 @@ export class Orders_Service {
     if (input.assigneeId) await this.assertAssignee(db, input.assigneeId);
     await db.query(
       `UPDATE app.order_items SET qty = coalesce($2, qty),
-              line_total_fils = unit_price_fils * coalesce($2, qty),
-              tax_fils = round(unit_price_fils * coalesce($2, qty) * tax_rate_pct / 100)::bigint,
+              -- net line + tax, the same split as splitTax() (line totals are always before tax)
+              line_total_fils = unit_price_fils * coalesce($2, qty) - CASE WHEN tax_included
+                THEN round(unit_price_fils * coalesce($2, qty) * tax_rate_pct / (100 + tax_rate_pct))::bigint ELSE 0 END,
+              tax_fils = CASE WHEN tax_included
+                THEN round(unit_price_fils * coalesce($2, qty) * tax_rate_pct / (100 + tax_rate_pct))::bigint
+                ELSE round(unit_price_fils * coalesce($2, qty) * tax_rate_pct / 100)::bigint END,
               assignee_user_id = CASE WHEN $3::boolean THEN $4::uuid ELSE assignee_user_id END,
               note = CASE WHEN $5::boolean THEN $6 ELSE note END, version = version + 1
         WHERE id = $1`,
@@ -466,7 +470,7 @@ export class Orders_Service {
   private itemDto(i: Item_Row, now: Date) {
     return {
       id: i.id, serviceId: i.service_id, nameEn: i.name_en, nameAr: i.name_ar, qty: i.qty, unitPriceFils: Number(i.unit_price_fils),
-      lineTotalFils: Number(i.line_total_fils), taxFils: Number(i.tax_fils), taxRatePct: Number(i.tax_rate_pct), priceSource: i.price_source,
+      lineTotalFils: Number(i.line_total_fils), taxFils: Number(i.tax_fils), taxRatePct: Number(i.tax_rate_pct), taxIncluded: i.tax_included, priceSource: i.price_source,
       partIds: i.part_ids, status: i.status, paused: i.status === 'pending' && i.worked_seconds > 0,
       assignee: i.assignee_user_id ? { id: i.assignee_user_id, name: i.assignee_name } : null,
       workedSeconds: i.worked_seconds + (i.running_since ? secondsBetween(i.running_since, now) : 0), running: !!i.running_since,
@@ -480,12 +484,13 @@ export class Orders_Service {
     const price = await this.catalog.priceAt(db, input.serviceId, order.branch_id);
     const service = await this.catalog.get(db, input.serviceId);
     const qty = input.qty ?? 1;
+    const line = splitTax(price.priceFils * qty, { ratePct: price.taxRatePct, included: price.taxIncluded });
     const { rows: [i] } = await db.query<{ id: string }>(
       `INSERT INTO app.order_items (tenant_id, order_id, service_id, name_en, name_ar, qty, unit_price_fils, price_source, tax_code, tax_rate_pct,
-                                    tax_fils, line_total_fils, part_ids, assignee_user_id, added_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
+                                    tax_fils, line_total_fils, tax_included, part_ids, assignee_user_id, added_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING id`,
       [ctx.tenantId, order.id, input.serviceId, service.nameEn, service.nameAr, qty, price.priceFils, price.source, price.taxCode, price.taxRatePct,
-        price.taxFils * qty, price.priceFils * qty, service.partIds, input.assigneeId ?? defaultAssignee, ctx.userId]);
+        line.taxFils, line.netFils, price.taxIncluded, service.partIds, input.assigneeId ?? defaultAssignee, ctx.userId]);
     return i.id;
   }
 

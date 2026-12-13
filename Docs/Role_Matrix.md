@@ -47,7 +47,7 @@ Legend: ✅ allowed · — hidden in the app and refused by the server (403) · 
 | W5 Account & security, 19 Role & branches | workers.update | ✅ | ✅ | — | — | — |
 | W4 Face enrolment | workers.face.enroll | ✅ | — | — | — | — |
 | W6 Deactivate | workers.deactivate | ✅ | — | — | — | — |
-| S3 Setup, S6 Settings, S7 Plan, S8 AI | settings.manage | ✅ | — | — | — | — |
+| S3 Setup, S6 Settings, S7 Plan, S8 AI (consent, own plate model: train / use / roll back) | settings.manage | ✅ | — | — | — | — |
 | S4 Branches | branches.manage | ✅ | — | — | — | — |
 | 20 Services & prices | catalog.manage | ✅ | — | — | — | — |
 | 21 Tax & permissions | tax.manage | ✅ | — | — | — | — |
@@ -79,6 +79,8 @@ Exported customer phones are shown in full only to users with `settings.manage` 
 | Late check-in | Users with attendance.view (station-wide or that branch) | lateCheckIn |
 | Refund | Users with reports.finance, not the person who refunded | refunds |
 | Cash drawer not closed yesterday | Users with cash.close for that branch (once per branch per day) | drawerReminder |
+| Own plate model ready (phase 9) | Users with settings.manage | aiModels |
+| Plate reading accuracy fell 5+ points in a week (phase 9) | Users with settings.manage (once a day) | aiModels |
 
 Each notification is stored in the in-app inbox (S5). Push (FCM / APNs) is sent through the outbox **only when the server has provider keys**. Until then, notifications are in-app only.
 

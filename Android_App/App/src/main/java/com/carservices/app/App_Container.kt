@@ -37,5 +37,7 @@ class AppContainer(context: Context) {
         debug = BuildConfig.DEBUG,
     )
 
-    val authRepository = AuthRepository(api, sessions, BuildConfig.VERSION_NAME)
+    val stationLogo = com.carservices.core.network.StationLogoCache(context.applicationContext.filesDir, api)
+
+    val authRepository = AuthRepository(api, sessions, BuildConfig.VERSION_NAME, stationLogo)
 }

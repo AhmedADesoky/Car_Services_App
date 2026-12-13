@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Garajoo logo</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&amp;family=Reem+Kufi:wght@600;700&amp;family=Inter:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#F2B544}a:hover{color:#ffffff}
+@keyframes gjRoof{0%{stroke-dashoffset:160;opacity:0}4%{opacity:1}18%,90%{stroke-dashoffset:0;opacity:1}100%{opacity:0}}
+@keyframes gjDoor{0%,20%{transform:translateY(0)}42%,80%{transform:translateY(-64px)}92%,100%{transform:translateY(0)}}
+@keyframes gjLamp{0%,40%{fill:#3A3F47;filter:none}44%{fill:#FFE7A8;filter:drop-shadow(0 0 6px #F2B544)}47%{fill:#3A3F47;filter:none}50%,86%{fill:#FFD36B;filter:drop-shadow(0 0 10px #F2B544)}92%,100%{fill:#3A3F47;filter:none}}
+@keyframes gjOo{0%,40%{color:#4A505A;text-shadow:none}44%{color:#FFE7A8;text-shadow:0 0 18px #F2B544}47%{color:#4A505A;text-shadow:none}50%,86%{color:#FFC44D;text-shadow:0 0 24px rgba(242,181,68,.8)}92%,100%{color:#4A505A;text-shadow:none}}
+@keyframes gjIn{0%,10%{opacity:0;transform:translateX(-24px)}24%,90%{opacity:1;transform:translateX(0)}100%{opacity:0}}
+@keyframes gjFade{0%,50%{opacity:0}60%,90%{opacity:1}100%{opacity:0}}
+.gj-roof{fill:none;stroke:#E8833A;stroke-width:9;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:160;animation:gjRoof 7s ease infinite}
+.gj-door{animation:gjDoor 7s cubic-bezier(.6,0,.3,1) infinite;clip-path:url(#gjClip)}
+.gj-lamp{animation:gjLamp 7s linear infinite}
+.gj-oo{animation:gjOo 7s linear infinite}
+.gj-in{animation:gjIn 7s cubic-bezier(.2,.9,.3,1) infinite}
+.gj-f{animation:gjFade 7s ease infinite}
+</style>
+</helmet>
+<div style="width: 880px; height: 560px; box-sizing: border-box; padding: 56px 64px; background: #15171B; display: flex; flex-direction: column; justify-content: space-between; font-family: Inter, system-ui, sans-serif; color: #ffffff; overflow: hidden">
+<div style="display: flex; justify-content: space-between; align-items: center; font-size: 13px; letter-spacing: 0.14em; text-transform: uppercase; color: #A7ADB7">
+<span>Concept 02 · Garajoo</span>
+<span>“Garage” + the glow · جراجو</span>
+</div>
+<div style="display: flex; align-items: center; gap: 40px">
+<svg width="168" height="150" viewBox="0 0 140 124" role="img" aria-label="Garajoo mark: a garage door rolls up to reveal a car whose headlights switch on">
+<defs><clipPath id="gjClip"><rect x="24" y="52" width="92" height="64"></rect></clipPath></defs>
+<path class="gj-roof" d="M10 52 L70 12 L130 52"></path>
+<rect x="24" y="52" width="92" height="64" fill="#22262C"></rect>
+<rect x="36" y="78" width="68" height="30" rx="10" fill="#E8833A"></rect>
+<path d="M46 78 L54 64 L86 64 L94 78 Z" fill="#C96A25"></path>
+<circle class="gj-lamp" cx="50" cy="92" r="7"></circle>
+<circle class="gj-lamp" cx="90" cy="92" r="7"></circle>
+<rect x="60" y="96" width="20" height="4" rx="2" fill="#15171B"></rect>
+<g class="gj-door">
+<rect x="24" y="52" width="92" height="64" fill="#2E333B"></rect>
+<rect x="28" y="60" width="84" height="5" rx="2.5" fill="#3D434C"></rect>
+<rect x="28" y="72" width="84" height="5" rx="2.5" fill="#3D434C"></rect>
+<rect x="28" y="84" width="84" height="5" rx="2.5" fill="#3D434C"></rect>
+<rect x="28" y="96" width="84" height="5" rx="2.5" fill="#3D434C"></rect>
+<rect x="62" y="106" width="16" height="4" rx="2" fill="#E8833A"></rect>
+</g>
+</svg>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<div class="gj-in" style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 104px; line-height: 1; letter-spacing: -0.03em">Garaj<span class="gj-oo">oo</span></div>
+<div class="gj-f" lang="ar" dir="rtl" style="font-family: 'Reem Kufi', sans-serif; font-weight: 700; font-size: 52px; line-height: 1.2; color: #E8833A; text-align: left">جراجو</div>
+</div>
+</div>
+<div class="gj-f" style="display: flex; justify-content: space-between; align-items: flex-end; gap: 24px">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<p style="margin: 0; font-size: 22px; font-weight: 500">Your garage, switched on.</p>
+<p lang="ar" dir="rtl" style="margin: 0; font-family: 'Reem Kufi', sans-serif; font-size: 20px; color: #A7ADB7; text-align: left">جراجك… شغّال بذكاء</p>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 6px; max-width: 300px; justify-content: flex-end; font-size: 12px; font-weight: 600">
+<span style="padding: 5px 10px; border-radius: 999px; border: 1px solid #5B616B; color: #A7ADB7; text-decoration: line-through">.com taken</span>
+<span style="padding: 5px 10px; border-radius: 999px; background: #B85F1E">.app free</span>
+<span style="padding: 5px 10px; border-radius: 999px; background: #B85F1E">.ai free</span>
+<span style="padding: 5px 10px; border-radius: 999px; background: #B85F1E">.io free</span>
+<span style="padding: 5px 10px; border-radius: 999px; background: #B85F1E">.co free</span>
+<span style="padding: 5px 10px; border-radius: 999px; background: #B85F1E">.com.kw free*</span>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":880,"height":560}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

@@ -127,6 +127,7 @@ fun SetupWizardScreen(nav: StationNav, repo: StationRepository) {
     var address by remember(setup?.profile) { mutableStateOf(setup?.profile?.address ?: "") }
     var taxOn by remember(setup?.tax) { mutableStateOf(setup?.tax?.enabled ?: false) }
     var rate by remember(setup?.tax) { mutableStateOf(setup?.tax?.ratePct?.takeIf { it > 0 }?.toString() ?: "5") }
+    var included by remember(setup?.tax) { mutableStateOf(setup?.tax?.pricesIncludeTax ?: false) }
     var branchName by remember { mutableStateOf("") }
     var branchAddress by remember { mutableStateOf("") }
     // advance when the server confirms a step
@@ -141,7 +142,7 @@ fun SetupWizardScreen(nav: StationNav, repo: StationRepository) {
                 val busy = s.busy || s.loading
                 when (shown) {
                     0 -> CarButton(l("Save & continue", "حفظ ومتابعة"), { vm.saveProfile(nameAr, phone, governorate, address) }, enabled = !busy && nameAr.trim().length >= 2 && phone.length >= 8)
-                    1 -> CarButton(l("Save & continue", "حفظ ومتابعة"), { vm.saveTax(taxOn, rate.toDoubleOrNull() ?: 0.0) }, enabled = !busy && (!taxOn || (rate.toDoubleOrNull() ?: -1.0) in 0.0..25.0))
+                    1 -> CarButton(l("Save & continue", "حفظ ومتابعة"), { vm.saveTax(taxOn, rate.toDoubleOrNull() ?: 0.0, included) }, enabled = !busy && (!taxOn || (rate.toDoubleOrNull() ?: -1.0) in 0.01..25.0))
                     2 -> if (setup?.steps?.branch == true) CarButton(l("Continue", "متابعة"), { step = 3 })
                          else CarButton(l("Create branch", "إنشاء الفرع"), { vm.createBranch(branchName, branchAddress, BranchesViewModel.KUWAIT_CITY.lat, BranchesViewModel.KUWAIT_CITY.lng) }, enabled = !busy && branchName.trim().length >= 2)
                     else -> CarButton(if (setup?.completedAt != null) l("Open branches", "فتح الفروع") else l("Finish setup", "إنهاء الإعداد"),
@@ -171,7 +172,11 @@ fun SetupWizardScreen(nav: StationNav, repo: StationRepository) {
                                     StatusPill(if (taxOn) l("On", "مفعّلة") else l("Off", "متوقفة"), if (taxOn) CarColors.Orange else CarColors.Teal)
                                 }
                             }
-                            if (taxOn) SoftField(l("Rate %", "النسبة %"), rate, { rate = it.filter { c -> c.isDigit() || c == '.' }.take(5) }, keyboardType = KeyboardType.Decimal)
+                            if (taxOn) {
+                                SoftField(l("Rate %", "النسبة %"), rate, { rate = it.filter { c -> c.isDigit() || c == '.' }.take(5) }, keyboardType = KeyboardType.Decimal)
+                                TaxModePicker(included) { included = it }
+                                TaxExample(rate.toDoubleOrNull() ?: 0.0, included)
+                            }
                         }
                         2 -> {
                             Text(l("First branch", "الفرع الأول"), style = MaterialTheme.typography.headlineSmall, color = CarColors.Navy)
@@ -186,7 +191,7 @@ fun SetupWizardScreen(nav: StationNav, repo: StationRepository) {
                             Text(if (setup?.completedAt != null) l("Set-up is complete", "اكتمل الإعداد") else l("Ready", "جاهز"), style = MaterialTheme.typography.headlineSmall, color = CarColors.Navy)
                             GlassCard {
                                 KeyValue(l("Details", "البيانات"), if (setup?.steps?.details == true) "✓" else "—", valueColor = CarColors.Teal)
-                                KeyValue(l("Tax", "الضريبة"), if (setup?.tax?.enabled == true) "${setup.tax.ratePct}%" else l("No VAT", "بدون ضريبة"), valueColor = CarColors.Teal)
+                                KeyValue(l("Tax", "الضريبة"), if (setup?.tax?.enabled == true) "${pctText(setup.tax.ratePct)}% · ${taxModeText(setup.tax.pricesIncludeTax)}" else l("No VAT", "بدون ضريبة"), valueColor = CarColors.Teal)
                                 KeyValue(l("Branch with check-in area", "فرع بنطاق حضور"), if (setup?.steps?.branch == true) "✓" else "—", valueColor = CarColors.Teal)
                             }
                             Text(l("Next: adjust the check-in area, then add your team.", "التالي: اضبط نطاق الحضور ثم أضف فريقك."), color = CarColors.TextSecondary)
@@ -483,7 +488,42 @@ fun ServicesScreen(nav: StationNav, repo: StationRepository) {
 
 /* ========================================================================= 21 tax & permissions */
 
-/** 21 - VAT rate (Kuwait: 0 % today; a new rate applies to new orders from now) and a read-out of who may do what. */
+internal fun pctText(p: Double) = "%.2f".format(java.util.Locale.US, p).trimEnd('0').trimEnd('.')
+
+@Composable
+internal fun taxModeText(included: Boolean) = if (included) l("included in prices", "ضمن السعر") else l("added on top", "تضاف على السعر")
+
+/** How the rate applies: the price already includes the tax, or the tax is added on top (the receipt shows both). */
+@Composable
+internal fun TaxModePicker(included: Boolean, onChange: (Boolean) -> Unit) {
+    GlassCard(padding = 8.dp) {
+        listOf(false to l("Add tax on top of my prices", "أضف الضريبة فوق أسعاري"), true to l("My prices already include tax", "أسعاري تشمل الضريبة")).forEach { (value, label) ->
+            CarRow(label, if (value) l("The customer pays the listed price", "العميل يدفع السعر المعروض") else l("The customer pays price + tax", "العميل يدفع السعر + الضريبة"),
+                icon = Icons.Outlined.Percent, onClick = { onChange(value) }) {
+                Box(Modifier.size(24.dp).clip(CircleShape).background(if (included == value) CarColors.Teal else CarColors.Navy.copy(alpha = 0.06f)), contentAlignment = Alignment.Center) {
+                    if (included == value) Icon(Icons.Outlined.Check, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                }
+            }
+        }
+    }
+}
+
+/** A worked example on a 10.000 KWD service, with the same rounding as the server. */
+@Composable
+internal fun TaxExample(ratePct: Double, included: Boolean) {
+    val price = 10_000L
+    val tax = if (ratePct <= 0) 0L else if (included) Math.round(price * ratePct / (100 + ratePct)) else Math.round(price * ratePct / 100)
+    val pays = if (included) price else price + tax
+    GlassCard {
+        Text(l("Example: a service priced ${money(price)}", "مثال: خدمة سعرها ${money(price)}"), color = CarColors.TextSecondary, fontSize = 13.sp)
+        KeyValue(l("Before tax", "قبل الضريبة"), money(pays - tax))
+        KeyValue(l("Tax ${pctText(ratePct)}%", "الضريبة ${pctText(ratePct)}%"), money(tax))
+        KeyValue(l("Customer pays", "يدفع العميل"), money(pays), strong = true)
+    }
+}
+
+/** 21 - tax (Kuwait: 0 % today). The owner turns tax on / off, sets the rate and whether prices include it; a change
+ *  applies to new orders from now (open orders keep their tax) and is kept in the history and the activity log. */
 @Composable
 fun TaxPermissionsScreen(nav: StationNav, repo: StationRepository) {
     val access = LocalAccess.current
@@ -492,37 +532,73 @@ fun TaxPermissionsScreen(nav: StationNav, repo: StationRepository) {
     var roles by remember { mutableStateOf<List<com.carservices.core.network.StationRole>>(emptyList()) }
     var error by remember { mutableStateOf<UiError?>(null) }
     var busy by remember { mutableStateOf(false) }
-    var input by remember { mutableStateOf("") }
+    var saved by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         val r = repo.call { taxRates() }
         (r as? ApiResult.Success)?.value?.let { rates = it }
         error = r.error()
         if (access.can("roles.manage")) (repo.call { roles() } as? ApiResult.Success)?.value?.let { roles = it }
     }
-    val current = rates.firstOrNull { it.taxCode == "standard" && it.effectiveTo == null } ?: rates.firstOrNull { it.effectiveTo == null }
+    val history = rates.filter { it.taxCode == "standard" }
+    val current = history.firstOrNull { it.effectiveTo == null }
     val pct = current?.ratePct ?: 0.0
+    var taxOn by remember(current) { mutableStateOf(pct > 0) }
+    var input by remember(current) { mutableStateOf(if (pct > 0) pctText(pct) else "5") }
+    var included by remember(current) { mutableStateOf(current?.pricesIncludeTax ?: false) }
     val typed = input.replace(',', '.').toDoubleOrNull()
+    val newRate = if (taxOn) typed else 0.0
+    val valid = newRate != null && (!taxOn || newRate in 0.01..25.0)
+    val changed = valid && (newRate != pct || (taxOn && included != (current?.pricesIncludeTax ?: false)))
 
     CarPage(title = Screen.Tax.title(), onBack = nav::back) {
         item { ErrorNote(error) }
         item {
             GlassCard {
-                KeyValue(l("VAT", "الضريبة"), "${"%.2f".format(pct).trimEnd('0').trimEnd('.')}%", strong = true)
-                KeyValue(l("Status", "الحالة"), if (pct == 0.0) l("Not applied in Kuwait", "غير مطبقة في الكويت") else l("Applied since ${shortDate(current?.effectiveFrom)}", "مطبقة منذ ${shortDate(current?.effectiveFrom)}"))
-                if (access.can("tax.manage")) {
-                    Spacer(Modifier.height(10.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        SoftField(l("New rate %", "النسبة الجديدة %"), input, { input = it.take(6) }, Modifier.weight(1f), keyboardType = KeyboardType.Decimal, placeholder = "5")
-                        CarButton(l("Apply", "تطبيق"), {
-                            busy = true
-                            scope.launch {
-                                val r = repo.call { setTaxRate(current?.taxCode ?: "standard", com.carservices.core.network.TaxRateRequest(typed ?: 0.0)) }
-                                (r as? ApiResult.Success)?.value?.let { rates = it; input = "" }
-                                error = r.error(); busy = false
-                            }
-                        }, enabled = !busy && typed != null && typed in 0.0..100.0 && typed != pct)
+                KeyValue(l("Tax now", "الضريبة الآن"), if (pct == 0.0) l("Off", "متوقفة") else "${pctText(pct)}%", strong = true)
+                KeyValue(l("How it applies", "طريقة التطبيق"), if (pct == 0.0) l("Not applied (Kuwait has no VAT today)", "غير مطبقة (لا ضريبة في الكويت حالياً)") else taxModeText(current?.pricesIncludeTax == true))
+                if (current != null) KeyValue(l("Since", "منذ"), shortDate(current.effectiveFrom))
+            }
+        }
+        if (access.can("tax.manage")) {
+            item { SectionTitle(l("Change tax", "تغيير الضريبة")) }
+            item {
+                GlassCard(padding = 8.dp) {
+                    CarRow(l("Charge tax on receipts", "إضافة ضريبة على الإيصالات"), if (taxOn) l("On", "مفعّلة") else l("Off", "متوقفة"), icon = Icons.Outlined.Percent,
+                        onClick = { taxOn = !taxOn; saved = false }) {
+                        StatusPill(if (taxOn) l("On", "مفعّلة") else l("Off", "متوقفة"), if (taxOn) CarColors.Orange else CarColors.Teal)
                     }
-                    Text(l("Applies to new orders from now. Open orders keep their tax.", "تطبق على الطلبات الجديدة من الآن. الطلبات المفتوحة تحتفظ بضريبتها."), color = CarColors.TextSecondary, fontSize = 13.sp)
+                }
+            }
+            if (taxOn) {
+                item { SoftField(l("Rate %", "النسبة %"), input, { input = it.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(5); saved = false }, keyboardType = KeyboardType.Decimal, placeholder = "5") }
+                item { TaxModePicker(included) { included = it; saved = false } }
+                item { TaxExample(typed ?: 0.0, included) }
+            }
+            item {
+                CarButton(l("Apply from now", "تطبيق من الآن"), {
+                    busy = true
+                    scope.launch {
+                        val r = repo.call { setTaxRate("standard", com.carservices.core.network.TaxRateRequest(newRate ?: 0.0, taxOn && included)) }
+                        (r as? ApiResult.Success)?.value?.let { rates = it; saved = true }
+                        error = r.error(); busy = false
+                    }
+                }, enabled = !busy && changed)
+            }
+            item {
+                Text(if (saved) l("Saved. New orders use it from now.", "تم الحفظ. الطلبات الجديدة تستخدمها من الآن.")
+                     else l("Applies to new orders from now. Open and paid orders keep their tax. Ask your accountant before changing it.",
+                            "تطبق على الطلبات الجديدة من الآن. الطلبات المفتوحة والمدفوعة تحتفظ بضريبتها. استشر محاسبك قبل التغيير."),
+                    color = if (saved) CarColors.Teal else CarColors.TextSecondary, fontSize = 13.sp)
+            }
+        }
+        if (history.size > 1) {
+            item { SectionTitle(l("History", "السجل")) }
+            item {
+                GlassCard {
+                    history.forEach { r ->
+                        KeyValue("${shortDate(r.effectiveFrom)} → ${r.effectiveTo?.let { shortDate(it) } ?: l("now", "الآن")}",
+                            if (r.ratePct == 0.0) l("Off", "متوقفة") else "${pctText(r.ratePct)}% · ${taxModeText(r.pricesIncludeTax)}")
+                    }
                 }
             }
         }

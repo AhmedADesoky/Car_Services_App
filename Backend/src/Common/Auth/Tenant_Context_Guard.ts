@@ -5,6 +5,7 @@ import { Request } from 'express';
 import { Db_Client } from '../Database/Db_Client';
 import { Api_Error } from '../Errors/Problem_Json_Filter';
 import { setCurrentTenant } from '../Tenant_Context/Tenant_Store';
+import { ACCESS_FEATURE, effectivePermissions } from '../Plans/Plan_Features';
 import { ACCESS_ALLOW_SETUP, ACCESS_ANY_USER, ACCESS_PUBLIC, ACCESS_REQUIRES } from './Access_Decorators';
 
 export interface Access_Claims {
@@ -24,6 +25,7 @@ interface Session_Row {
   device_ok: boolean;
   roles: string[];
   permissions: string[];
+  features: string[];
 }
 
 /**
@@ -73,7 +75,7 @@ export class Station_Access_Guard implements CanActivate {
     try {
       row = await this.db.withTenant(claims.tid, async (db) => {
         const { rows } = await db.query<Session_Row>(
-          `SELECT t.status::text AS tenant_status, u.status::text AS user_status, u.perm_version,
+          `SELECT t.status::text AS tenant_status, t.features, u.status::text AS user_status, u.perm_version,
                   EXISTS (SELECT 1 FROM app.devices d WHERE d.id = $2 AND d.revoked_at IS NULL AND d.user_id = u.id) AS device_ok,
                   ARRAY(SELECT r.name FROM app.user_roles ur JOIN app.roles r ON r.tenant_id = ur.tenant_id AND r.id = ur.role_id
                          WHERE ur.user_id = u.id ORDER BY r.name) AS roles,
@@ -104,8 +106,15 @@ export class Station_Access_Guard implements CanActivate {
     if (restricted && !this.reflector.getAllAndOverride<boolean>(ACCESS_ALLOW_SETUP, targets)) {
       throw new Api_Error(HttpStatus.FORBIDDEN, 'SETUP_REQUIRED', 'Finish setting up your account first');
     }
+    const features = this.reflector.getAllAndOverride<string[]>(ACCESS_FEATURE, targets);
+    const missingFeature = features?.find((f) => !row!.features.includes(f));
+    if (missingFeature) {
+      throw new Api_Error(HttpStatus.PAYMENT_REQUIRED, 'FEATURE_NOT_IN_PLAN', 'This feature is not part of your station subscription', [{ feature: missingFeature }]);
+    }
+    // permissions of features the station does not have are dropped; enabled features become "feature.<code>"
+    const permissions = effectivePermissions(row.permissions, row.features);
     if (required?.length) {
-      const held = new Set(row.permissions);
+      const held = new Set(permissions);
       const missing = required.filter((p) => !held.has(p));
       if (missing.length) throw new Api_Error(HttpStatus.FORBIDDEN, 'FORBIDDEN', 'You do not have permission for this action');
     }
@@ -115,7 +124,8 @@ export class Station_Access_Guard implements CanActivate {
       userId: claims.sub,
       deviceId: claims.dev,
       roles: row.roles,
-      permissions: row.permissions,
+      permissions,
+      features: row.features,
       permVersion: claims.perm_v,
       restricted,
       ip: request.ip,

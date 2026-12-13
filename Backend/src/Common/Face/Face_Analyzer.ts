@@ -20,11 +20,13 @@ export interface Face_Frame_Result {
   live_gates_ok: boolean;
   spoof_score: number | null;
   embedding?: number[] | null;
+  /** 256 px face crop (base64 JPEG), only when asked for a worker who agreed to donate training data. */
+  crop?: string | null;
 }
 export interface Face_Analysis {
   frames: Face_Frame_Result[];
   liveness: { outcome: 'accept' | 'retry' | 'reject'; reason: string | null; spoofScore?: number; framesScored?: number };
-  versions: { face: string; liveness: string; livenessReleaseReady: boolean };
+  versions: { face: string; liveness: string; livenessReleaseReady: boolean; livenessProductionReady?: boolean };
   thresholds: { faceMatch: number; livenessAcceptBelow: number; livenessRejectAt: number; frontalMax: number; turnMin: number };
   ms: number;
 }
@@ -32,7 +34,7 @@ export interface Face_Analysis {
 export const FACE_ANALYZER = Symbol('FACE_ANALYZER');
 export interface Face_Analyzer_Port {
   readonly enabled: boolean;
-  analyze(frames: Buffer[], tenantId: string): Promise<Face_Analysis>;
+  analyze(frames: Buffer[], tenantId: string, opts?: { crops?: boolean }): Promise<Face_Analysis>;
 }
 
 const JPEG = Buffer.from([0xff, 0xd8, 0xff]);
@@ -63,14 +65,14 @@ export class Face_Analyzer implements Face_Analyzer_Port {
 
   get enabled() { return !!this.config.INFERENCE_URL && !!this.config.INFERENCE_KEY; }
 
-  async analyze(frames: Buffer[], tenantId: string): Promise<Face_Analysis> {
+  async analyze(frames: Buffer[], tenantId: string, opts?: { crops?: boolean }): Promise<Face_Analysis> {
     if (!this.enabled) throw new Api_Error(HttpStatus.SERVICE_UNAVAILABLE, 'FACE_SERVICE_UNAVAILABLE', 'Face check is not available right now. Ask your manager to check you in.');
     let res: Response;
     try {
       res = await fetch(`${this.config.INFERENCE_URL}/face/analyze`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-inference-key': this.config.INFERENCE_KEY!, 'x-tenant-id': tenantId },
-        body: JSON.stringify({ frames: frames.map((f) => f.toString('base64')), embeddings: true }),
+        body: JSON.stringify({ frames: frames.map((f) => f.toString('base64')), embeddings: true, crops: opts?.crops === true }),
         signal: AbortSignal.timeout(this.config.FACE_TIMEOUT_MS),
       });
     } catch {

@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mahatty logo</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&amp;family=Reem+Kufi:wght@600;700&amp;family=Inter:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#F2B544}a:hover{color:#ffffff}
+@keyframes mtDrop{0%{transform:translateY(-70px);opacity:0}10%{transform:translateY(0);opacity:1}14%{transform:translateY(-10px)}18%{transform:translateY(0)}90%{opacity:1}100%{opacity:0}}
+@keyframes mtScan{0%,20%{transform:translateY(0);opacity:0}24%{opacity:1}40%{transform:translateY(24px)}56%{transform:translateY(0)}70%,100%{opacity:0}}
+@keyframes mtPlate{0%,20%{opacity:0;transform:scale(.6)}28%,90%{opacity:1;transform:scale(1)}100%{opacity:0}}
+@keyframes mtTick{0%,58%{stroke-dashoffset:40;opacity:0}60%{opacity:1}70%,90%{stroke-dashoffset:0;opacity:1}100%{opacity:0}}
+@keyframes mtUp{0%,22%{transform:translateY(40px);opacity:0}32%,90%{transform:translateY(0);opacity:1}100%{opacity:0}}
+@keyframes mtFade{0%,48%{opacity:0;transform:translateY(10px)}58%,90%{opacity:1;transform:translateY(0)}100%{opacity:0}}
+.mt-pin{animation:mtDrop 7s cubic-bezier(.3,1.4,.5,1) infinite}
+.mt-plate{animation:mtPlate 7s ease infinite;transform-box:fill-box;transform-origin:center}
+.mt-scan{animation:mtScan 7s ease-in-out infinite}
+.mt-tick{fill:none;stroke:#0B2545;stroke-width:5;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:40;animation:mtTick 7s ease infinite}
+.mt-l{display:inline-block;animation:mtUp 7s cubic-bezier(.2,.9,.3,1.2) infinite}
+.mt-f{animation:mtFade 7s ease infinite}
+</style>
+</helmet>
+<div style="width: 880px; height: 560px; box-sizing: border-box; padding: 56px 64px; background: #0B2545; display: flex; flex-direction: column; justify-content: space-between; font-family: Inter, system-ui, sans-serif; color: #ffffff; overflow: hidden">
+<div style="display: flex; justify-content: space-between; align-items: center; font-size: 13px; letter-spacing: 0.14em; text-transform: uppercase; color: #A9BCD6">
+<span>Concept 01 · Mahatty</span>
+<span>“My station” · محطّتي</span>
+</div>
+<div style="display: flex; align-items: center; gap: 40px">
+<svg width="150" height="176" viewBox="0 0 120 140" role="img" aria-label="Mahatty mark: a location pin holding a scanned licence plate">
+<g class="mt-pin">
+<path d="M60 6 C32 6 12 27 12 54 C12 88 60 132 60 132 C60 132 108 88 108 54 C108 27 88 6 60 6 Z" fill="#0E8A86"></path>
+<rect class="mt-plate" x="30" y="38" width="60" height="34" rx="6" fill="#F3F6FA"></rect>
+<rect class="mt-plate" x="30" y="38" width="12" height="34" rx="3" fill="#F2B544"></rect>
+<rect class="mt-scan" x="26" y="42" width="68" height="3" rx="1.5" fill="#F2B544"></rect>
+<path class="mt-tick" d="M52 56 L59 63 L72 48"></path>
+</g>
+</svg>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<div style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 104px; line-height: 1; letter-spacing: -0.03em">
+<span class="mt-l" style="animation-delay: 0s">M</span><span class="mt-l" style="animation-delay: .08s">a</span><span class="mt-l" style="animation-delay: .16s">h</span><span class="mt-l" style="animation-delay: .24s">a</span><span class="mt-l" style="animation-delay: .32s; color: #3FC1BC">t</span><span class="mt-l" style="animation-delay: .4s; color: #3FC1BC">t</span><span class="mt-l" style="animation-delay: .48s; color: #F2B544">y</span>
+</div>
+<div class="mt-f" lang="ar" dir="rtl" style="font-family: 'Reem Kufi', sans-serif; font-weight: 700; font-size: 52px; line-height: 1.2; color: #F2B544; text-align: left">محطّتي</div>
+</div>
+</div>
+<div class="mt-f" style="display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; animation-delay: .4s">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<p style="margin: 0; font-size: 22px; font-weight: 500">Your whole station, in one smart app.</p>
+<p lang="ar" dir="rtl" style="margin: 0; font-family: 'Reem Kufi', sans-serif; font-size: 20px; color: #A9BCD6; text-align: left">محطتك كلها… في تطبيق ذكي واحد</p>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 6px; max-width: 300px; justify-content: flex-end; font-size: 12px; font-weight: 600">
+<span style="padding: 5px 10px; border-radius: 999px; border: 1px solid #5A6F8F; color: #A9BCD6; text-decoration: line-through">.com taken</span>
+<span style="padding: 5px 10px; border-radius: 999px; background: #0E8A86">.app free</span>
+<span style="padding: 5px 10px; border-radius: 999px; background: #0E8A86">.ai free</span>
+<span style="padding: 5px 10px; border-radius: 999px; background: #0E8A86">.io free</span>
+<span style="padding: 5px 10px; border-radius: 999px; background: #0E8A86">.co free</span>
+<span style="padding: 5px 10px; border-radius: 999px; background: #0E8A86">.com.kw free*</span>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":880,"height":560}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

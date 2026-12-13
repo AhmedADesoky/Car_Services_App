@@ -255,9 +255,12 @@ class ReceiptViewModel(private val repo: StationRepository, private val orderId:
 
 /* ============================================================================ S8 station AI */
 
-data class AiUi(val loading: Boolean = true, val consent: AiConsent = AiConsent(), val busy: Boolean = false, val error: UiError? = null)
+data class AiUi(
+    val loading: Boolean = true, val consent: AiConsent = AiConsent(), val busy: Boolean = false, val error: UiError? = null,
+    val ai: com.carservices.core.network.StationAi? = null,      // phase 9: the station's own plate model (owner only)
+)
 
-class AiViewModel(private val repo: StationRepository) : ViewModel() {
+class AiViewModel(private val repo: StationRepository, private val owner: Boolean = true) : ViewModel() {
     private val _state = MutableStateFlow(AiUi())
     val state: StateFlow<AiUi> = _state.asStateFlow()
 
@@ -267,7 +270,12 @@ class AiViewModel(private val repo: StationRepository) : ViewModel() {
                 is ApiResult.Success -> _state.update { it.copy(loading = false, consent = r.value) }
                 else -> _state.update { it.copy(loading = false, error = r.error()) }
             }
+            if (owner) refresh()
         }
+    }
+
+    suspend fun refresh() {
+        (repo.call { stationAi() } as? ApiResult.Success)?.value?.let { v -> _state.update { it.copy(ai = v) } }
     }
 
     fun set(on: Boolean) {
@@ -275,7 +283,32 @@ class AiViewModel(private val repo: StationRepository) : ViewModel() {
         viewModelScope.launch {
             val body = AiConsentRequest(on, if (on) _state.value.consent.textVersion else null)
             when (val r = repo.call { setAiConsent(body) }) {
+                is ApiResult.Success -> { _state.update { it.copy(busy = false, consent = r.value) }; if (owner) refresh() }
+                else -> _state.update { it.copy(busy = false, error = r.error()) }
+            }
+        }
+    }
+
+    /** Owner switch: donate to Warshtek's anonymised training pool. Off deletes what was not used yet. */
+    fun setDonation(on: Boolean) {
+        val c = _state.value.consent
+        _state.update { it.copy(busy = true, error = null) }
+        viewModelScope.launch {
+            val body = AiConsentRequest(c.plateTraining, dataDonation = on, acceptDonationText = if (on) c.donationTextVersion else null)
+            when (val r = repo.call { setAiConsent(body) }) {
                 is ApiResult.Success -> _state.update { it.copy(busy = false, consent = r.value) }
+                else -> _state.update { it.copy(busy = false, error = r.error()) }
+            }
+        }
+    }
+
+    /** Request training, cancel, use a model, set it aside, go back: every answer is the fresh S8 state. */
+    fun act(block: suspend com.carservices.core.network.Car_Services_Api.() -> com.carservices.core.network.StationAi) {
+        if (_state.value.busy) return
+        _state.update { it.copy(busy = true, error = null) }
+        viewModelScope.launch {
+            when (val r = repo.call(block)) {
+                is ApiResult.Success -> _state.update { it.copy(busy = false, ai = r.value) }
                 else -> _state.update { it.copy(busy = false, error = r.error()) }
             }
         }

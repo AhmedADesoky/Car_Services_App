@@ -1,0 +1,13 @@
+Plate_01_Day_12-83471.jpg	12-83471	Day	long	Cars67
+Plate_02_Day_5-12345.jpg	5-12345	Day	long	Cars255
+Plate_03_Day_11-96648.jpg	11-96648	Day	standard	Cars322
+Plate_04_Day_10-44191.jpg	10-44191	Day	long	Cars225
+Plate_05_Day_13-54818.jpg	13-54818	Day	standard	Cars175
+Plate_06_Day_1-99.jpg	1-99	Day	long	Cars77
+Plate_07_Night_7-30562.jpg	7-30562	Night	long	Cars73
+Plate_08_Night_15-4567.jpg	15-4567	Night	standard	Cars314
+Plate_09_Angled_16-72904.jpg	16-72904	Angled	long	Cars289
+Plate_10_LowRes_9-61238.jpg	9-61238	LowRes	long	Cars46
+Plate_11_Blurry_3-47710.jpg	3-47710	Blurry	long	Cars203
+Plate_12_Dirty_14-25093.jpg	14-25093	Dirty	standard	Cars62
+Plate_13_No_Plate.jpg	-	NoPlate	-	Cars322

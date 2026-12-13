@@ -23,6 +23,9 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.MarkEmailRead
+import androidx.compose.material.icons.outlined.PhoneAndroid
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Pin
 import androidx.compose.material.icons.outlined.Shield
@@ -31,6 +34,7 @@ import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -89,7 +93,9 @@ fun AccountSetupScreen(viewModel: SetupViewModel, onDone: () -> Unit, onCancel: 
                 when (state.step) {
                     SetupStep.Password -> CarButton(l("Save password", "حفظ كلمة المرور"), viewModel::savePassword, icon = Icons.Outlined.Lock,
                         enabled = !state.loading && state.currentPassword.isNotEmpty() && state.newPassword.length >= viewModel.minLength && state.confirmPassword.isNotEmpty())
-                    SetupStep.TwoStepIntro -> CarButton(l("Turn on 2-step verification", "تفعيل التحقق بخطوتين"), viewModel::startTwoStep, icon = Icons.Outlined.Shield, enabled = !state.loading)
+                    SetupStep.TwoStepIntro -> if (state.method == "email")
+                        CarButton(l("Email me a code", "أرسل الرمز إلى بريدي"), viewModel::startTwoStep, icon = Icons.Outlined.MarkEmailRead, enabled = !state.loading)
+                    else CarButton(l("Turn on 2-step verification", "تفعيل التحقق بخطوتين"), viewModel::startTwoStep, icon = Icons.Outlined.Shield, enabled = !state.loading)
                     SetupStep.TwoStepCode -> CarButton(l("Verify and turn on", "تحقق وفعّل"), viewModel::enableTwoStep, icon = Icons.Outlined.CheckCircle, enabled = !state.loading && state.code.length == 6)
                     SetupStep.RecoveryCodes -> CarButton(l("I saved them, continue", "حفظتها، متابعة"), viewModel::finish, enabled = state.savedCodes, tone = CarColors.Teal)
                     SetupStep.Done -> Unit
@@ -103,8 +109,8 @@ fun AccountSetupScreen(viewModel: SetupViewModel, onDone: () -> Unit, onCancel: 
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     when (step) {
                         SetupStep.Password -> PasswordStep(viewModel, state.currentPassword, state.newPassword, state.confirmPassword)
-                        SetupStep.TwoStepIntro -> TwoStepIntro()
-                        SetupStep.TwoStepCode -> TwoStepCode(viewModel, state)
+                        SetupStep.TwoStepIntro -> TwoStepIntro(viewModel, state)
+                        SetupStep.TwoStepCode -> if (state.method == "email") EmailCodeStep(viewModel, state) else TwoStepCode(viewModel, state)
                         SetupStep.RecoveryCodes -> RecoveryStep(viewModel, state)
                         SetupStep.Done -> Unit
                     }
@@ -127,9 +133,12 @@ private fun PasswordStep(vm: SetupViewModel, current: String, new: String, confi
     )
     Text(l("Choose your own password", "اختر كلمة مرور خاصة بك"), style = MaterialTheme.typography.headlineSmall, color = CarColors.Navy)
     Text(l("Replace the temporary password you were given. Your other phones will be signed out.", "استبدل كلمة المرور المؤقتة. سيتم تسجيل خروجك من الهواتف الأخرى."), color = CarColors.TextSecondary)
-    SoftField(l("Current (temporary) password", "كلمة المرور الحالية (المؤقتة)"), current, vm::onCurrent, icon = Icons.Outlined.Key, isPassword = true)
-    SoftField(l("New password", "كلمة المرور الجديدة"), new, vm::onNew, icon = Icons.Outlined.Lock, isPassword = true)
-    SoftField(l("Confirm new password", "تأكيد كلمة المرور"), confirm, vm::onConfirm, icon = Icons.Outlined.Lock, isPassword = true)
+    SoftField(l("Current (temporary) password", "كلمة المرور الحالية (المؤقتة)"), current, vm::onCurrent, icon = Icons.Outlined.Key, isPassword = true,
+        placeholder = l("The password you were given", "كلمة المرور التي استلمتها"))
+    SoftField(l("New password", "كلمة المرور الجديدة"), new, vm::onNew, icon = Icons.Outlined.Lock, isPassword = true,
+        placeholder = l("Create a strong password", "أنشئ كلمة مرور قوية"))
+    SoftField(l("Confirm new password", "تأكيد كلمة المرور"), confirm, vm::onConfirm, icon = Icons.Outlined.Lock, isPassword = true,
+        placeholder = l("Type the same password again", "اكتب كلمة المرور نفسها مرة أخرى"))
     GlassCard(padding = 14.dp) {
         rules.forEach { (text, met) ->
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
@@ -144,15 +153,44 @@ private fun PasswordStep(vm: SetupViewModel, current: String, new: String, confi
 }
 
 @Composable
-private fun TwoStepIntro() {
+private fun TwoStepIntro(vm: SetupViewModel, state: SetupUiState) {
+    val email = state.method == "email"
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Glyph(Icons.Outlined.Shield, size = 88.dp, active = true)
+        Glyph(if (email) Icons.Outlined.MarkEmailRead else Icons.Outlined.Shield, size = 88.dp, active = true)
         Spacer(Modifier.height(16.dp))
         Text(l("Protect your station", "احمِ محطتك"), style = MaterialTheme.typography.headlineSmall, color = CarColors.Navy, textAlign = TextAlign.Center)
         Spacer(Modifier.height(6.dp))
-        Text(l("Your account can see money and manage people, so signing in also needs a 6-digit code from an authenticator app (Google Authenticator, Microsoft Authenticator or Authy).",
-            "حسابك يرى الأموال ويدير الأشخاص، لذلك يحتاج الدخول أيضاً رمزاً من ٦ أرقام من تطبيق مصادقة (Google Authenticator أو Microsoft Authenticator أو Authy)."),
+        Text(
+            if (email) l("Your account can see money and manage people, so each sign-in also needs a 6-digit code. We'll email it to ${vm.emailHint}.",
+                "حسابك يرى الأموال ويدير الأشخاص، لذلك يحتاج كل دخول رمزاً من ٦ أرقام نرسله إلى ${vm.emailHint}.")
+            else l("Your account can see money and manage people, so signing in also needs a 6-digit code from an authenticator app (Google Authenticator, Microsoft Authenticator or Authy).",
+                "حسابك يرى الأموال ويدير الأشخاص، لذلك يحتاج الدخول أيضاً رمزاً من ٦ أرقام من تطبيق مصادقة (Google Authenticator أو Microsoft Authenticator أو Authy)."),
             color = CarColors.TextSecondary, textAlign = TextAlign.Center)
+        if (vm.emailHint != null) {
+            Spacer(Modifier.height(10.dp))
+            TextButton(onClick = { vm.useMethod(if (email) "totp" else "email") }) {
+                Icon(if (email) Icons.Outlined.PhoneAndroid else Icons.Outlined.MarkEmailRead, null, tint = CarColors.Teal, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(if (email) l("Use an authenticator app instead", "استخدم تطبيق مصادقة بدلاً من ذلك") else l("Get codes by email instead", "استلم الرموز عبر البريد بدلاً من ذلك"), color = CarColors.Teal)
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmailCodeStep(vm: SetupViewModel, state: SetupUiState) {
+    Text(l("Check your email", "تحقق من بريدك"), style = MaterialTheme.typography.headlineSmall, color = CarColors.Navy)
+    Text(l("We sent a 6-digit code to ${state.codeSentTo ?: vm.emailHint}. It expires in 10 minutes. Check Spam if you don't see it.",
+        "أرسلنا رمزاً من ٦ أرقام إلى ${state.codeSentTo ?: vm.emailHint}. ينتهي خلال ١٠ دقائق. تحقق من مجلد الرسائل غير المرغوبة إن لم تجده."),
+        color = CarColors.TextSecondary)
+    SoftField(l("6-digit code", "رمز من ٦ أرقام"), state.code, vm::onCode, icon = Icons.Outlined.Pin, keyboardType = KeyboardType.NumberPassword,
+        placeholder = l("From the email we sent", "من البريد الذي أرسلناه"))
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        TextButton(onClick = vm::sendEmailCode, enabled = state.resendIn == 0 && !state.loading) {
+            Icon(Icons.Outlined.Refresh, null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(if (state.resendIn > 0) l("Send a new code in ${state.resendIn}s", "إرسال رمز جديد بعد ${state.resendIn} ث") else l("Send a new code", "إرسال رمز جديد"))
+        }
     }
 }
 
@@ -161,7 +199,7 @@ private fun TwoStepCode(vm: SetupViewModel, state: SetupUiState) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     var noApp by remember { mutableStateOf(false) }
-    Text(l("1. Add GarageOS to your authenticator", "١. أضف GarageOS إلى تطبيق المصادقة"), style = MaterialTheme.typography.titleMedium, color = CarColors.Navy)
+    Text(l("1. Add Warshtek to your authenticator", "١. أضف Warshtek إلى تطبيق المصادقة"), style = MaterialTheme.typography.titleMedium, color = CarColors.Navy)
     GhostButton(l("Open authenticator app", "افتح تطبيق المصادقة"), {
         try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(state.otpauthUri))) } catch (_: ActivityNotFoundException) { noApp = true }
     }, Modifier.fillMaxWidth(), icon = Icons.Outlined.OpenInNew, color = CarColors.Teal)
@@ -175,7 +213,8 @@ private fun TwoStepCode(vm: SetupViewModel, state: SetupUiState) {
         }
     }
     Text(l("2. Type the 6-digit code it shows", "٢. اكتب الرمز المكوّن من ٦ أرقام"), style = MaterialTheme.typography.titleMedium, color = CarColors.Navy)
-    SoftField(l("6-digit code", "رمز من ٦ أرقام"), state.code, vm::onCode, icon = Icons.Outlined.Pin, keyboardType = KeyboardType.NumberPassword)
+    SoftField(l("6-digit code", "رمز من ٦ أرقام"), state.code, vm::onCode, icon = Icons.Outlined.Pin, keyboardType = KeyboardType.NumberPassword,
+        placeholder = l("From your authenticator app", "من تطبيق المصادقة"))
 }
 
 @Composable

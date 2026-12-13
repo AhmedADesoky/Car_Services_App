@@ -11,10 +11,60 @@ export interface Outgoing_Message {
   template: 'owner_invitation' | 'otp' | 'password_reset' | 'receipt';
   locale?: string;
   text: string;
+  subject?: string;    // email only
+  html?: string;       // email only (text is always sent too, for mail apps that show plain text)
+  inlineImages?: Inline_Image[];   // email only: pictures the HTML shows with <img src="cid:...">
   outboxId?: string;   // set by the outbox relay: providers use it as their own duplicate-protection key
 }
 
+/** An image attached to the email and shown inside it (cid:), so it displays without loading anything from the web. */
+export interface Inline_Image { cid: string; filename: string; type: string; contentBase64: string }
+
 const logger = new Logger('Messaging');
+
+export function maskEmail(email: string): string {
+  const [user, domain = ''] = email.split('@');
+  return `${user.slice(0, 2)}***@${domain}`;
+}
+
+function emailFrom(): string {
+  const from = process.env.EMAIL_FROM ?? '';
+  if (!from) throw new Error('EMAIL_FROM missing (for example: Warshtek <no-reply@your-domain.com>)');
+  return from;
+}
+
+/** Resend (resend.com): EMAIL_PROVIDER=resend + RESEND_API_KEY + EMAIL_FROM (a sender on a domain verified in Resend). */
+async function sendResend(message: Outgoing_Message): Promise<void> {
+  const key = process.env.RESEND_API_KEY;
+  if (!key) throw new Error('RESEND_API_KEY missing');
+  const res = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json', ...(message.outboxId ? { 'idempotency-key': message.outboxId } : {}) },
+    body: JSON.stringify({ from: emailFrom(), to: [message.to], subject: message.subject ?? 'Warshtek', text: message.text, html: message.html,
+      ...(message.inlineImages?.length ? { attachments: message.inlineImages.map((a) => ({ filename: a.filename, content: a.contentBase64, content_type: a.type, content_id: a.cid })) } : {}) }),
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!res.ok) throw new Error(`Resend ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  logger.log(`[email] ${message.template} to ${maskEmail(message.to)} accepted`);
+}
+
+/** SendGrid: EMAIL_PROVIDER=sendgrid + SENDGRID_API_KEY + EMAIL_FROM (a verified sender). */
+async function sendSendgrid(message: Outgoing_Message): Promise<void> {
+  const key = process.env.SENDGRID_API_KEY;
+  if (!key) throw new Error('SENDGRID_API_KEY missing');
+  const raw = emailFrom();
+  const m = /^(.*)<([^>]+)>\s*$/.exec(raw);
+  const from = m ? { name: m[1].trim(), email: m[2].trim() } : { email: raw.trim() };
+  const content = [{ type: 'text/plain', value: message.text }, ...(message.html ? [{ type: 'text/html', value: message.html }] : [])];
+  const res = await fetch('https://api.sendgrid.com/v3/mail/send', {
+    method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ personalizations: [{ to: [{ email: message.to }] }], from, subject: message.subject ?? 'Warshtek', content,
+      ...(message.inlineImages?.length ? { attachments: message.inlineImages.map((a) => ({ content: a.contentBase64, type: a.type, filename: a.filename, disposition: 'inline', content_id: a.cid })) } : {}) }),
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!res.ok) throw new Error(`SendGrid ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  logger.log(`[email] ${message.template} to ${maskEmail(message.to)} accepted`);
+}
 
 export function maskPhone(phone: string): string {
   const digits = phone.replace(/\D/g, '');
@@ -30,6 +80,15 @@ export async function sendMessage(message: Outgoing_Message): Promise<void> {
     return;
   }
   if (message.channel === 'whatsapp' && process.env.MESSAGING_PROVIDER === 'whatsapp_cloud') return sendWhatsappCloud(message);
+  if (message.channel === 'email') {
+    const provider = process.env.EMAIL_PROVIDER ?? 'console';
+    if (provider === 'resend') return sendResend(message);
+    if (provider === 'sendgrid') return sendSendgrid(message);
+    if (process.env.NODE_ENV === 'production') throw new Error('No email provider configured for production (EMAIL_PROVIDER)');
+    if (process.env.NODE_ENV === 'test') return;
+    logger.log(`[console email] to ${maskEmail(message.to)} (${message.template}) "${message.subject ?? ''}": ${message.text}`);
+    return;
+  }
   if (process.env.NODE_ENV === 'production' && (process.env.MESSAGING_PROVIDER ?? 'console') === 'console') {
     throw new Error('No real messaging provider configured for production (MESSAGING_PROVIDER)');
   }

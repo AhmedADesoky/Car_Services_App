@@ -37,6 +37,7 @@ data class NotifyPrefs(
     val lateCheckIn: Boolean = true,
     val refunds: Boolean = true,
     val drawerReminder: Boolean = true,
+    val aiModels: Boolean = true,
 )
 
 @Serializable
@@ -76,8 +77,15 @@ data class UsageCount(val used: Int = 0, val limit: Int? = null)
 @Serializable
 data class PlanUsage(val workers: UsageCount = UsageCount(), val branches: UsageCount = UsageCount(), val plateScansThisMonth: UsageCount = UsageCount())
 
+/** A subscribed feature (plate scan, face check-in, ...): the station's app shows only these. */
 @Serializable
-data class StationPlan(val plan: PlanInfo, val status: String = "active", val customRoles: Boolean = false, val usage: PlanUsage = PlanUsage())
+data class PlanFeature(val code: String, val nameEn: String, val nameAr: String, val priceMonthly: Double = 0.0)
+
+@Serializable
+data class StationPlan(
+    val plan: PlanInfo, val status: String = "active", val customRoles: Boolean = false, val usage: PlanUsage = PlanUsage(),
+    val features: List<PlanFeature> = emptyList(), val totalMonthly: Double = 0.0,
+)
 
 @Serializable
 data class SupportGrant(
@@ -134,10 +142,10 @@ data class RolePermissionsRequest(val permissions: List<String>)
 data class UserRolesRequest(val roleIds: List<String>)
 
 @Serializable
-data class TaxRate(val taxCode: String, val ratePct: Double, val effectiveFrom: String, val effectiveTo: String? = null)
+data class TaxRate(val taxCode: String, val ratePct: Double, val effectiveFrom: String, val effectiveTo: String? = null, val pricesIncludeTax: Boolean = false)
 
 @Serializable
-data class TaxRateRequest(val ratePct: Double)
+data class TaxRateRequest(val ratePct: Double, val pricesIncludeTax: Boolean? = null)
 
 @Serializable
 data class WorkerBranchesRequest(val branchIds: List<String>, val primaryBranchId: String)

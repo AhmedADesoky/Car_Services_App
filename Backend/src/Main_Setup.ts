@@ -1,3 +1,4 @@
+import { logoBodyParser } from './Common/Storage/Station_Logo';
 import { INestApplication } from '@nestjs/common';
 import helmet from 'helmet';
 import { tenantStoreMiddleware } from './Common/Tenant_Context/Tenant_Store';
@@ -10,6 +11,8 @@ export function configureApp(app: INestApplication): void {
   http.disable('x-powered-by');
   app.use(helmet());
   app.use(tenantStoreMiddleware);
+  // Station logo uploads arrive as raw PNG/JPEG bytes; every other body stays JSON (100 kB).
+  app.use(logoBodyParser());
   // CORS only for the public website (request form, owner activation). Mobile apps send no Origin header.
   const origins = (process.env.PUBLIC_SITE_ORIGIN ?? '').split(',').map((o) => o.trim()).filter(Boolean);
   if (origins.length) app.enableCors({ origin: origins, methods: ['GET', 'POST'], allowedHeaders: ['Content-Type'], maxAge: 600 });

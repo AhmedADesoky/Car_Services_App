@@ -6,36 +6,51 @@ import type { Locale } from '@/config/Brand_Config';
 import type { Dictionary } from '@/i18n/Dictionary';
 import { GOVERNORATES } from '@/i18n/Governorates';
 import { Fancy_Select } from './Fancy_Select';
+import { type Catalog, featureAllowed, formatPrice, monthlyTotal, suggestPlan } from '@/lib/Catalog';
 
 const API = process.env.NEXT_PUBLIC_STATION_API_URL ?? 'http://localhost:3000/v1';
 const ease = [0.2, 0, 0, 1] as const;
 const STEP_ICONS = [Building2, Users, Phone];
 
-export function Request_Form({ t, locale }: { t: Dictionary; locale: Locale }) {
+export function Request_Form({ t, locale, catalog }: { t: Dictionary; locale: Locale; catalog: Catalog | null }) {
   const [step, setStep] = useState(0);
   const [dir, setDir] = useState(1);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [f, setF] = useState({
-    businessName: '', businessNameAr: '', city: '', branchesCount: 1, workersCount: 5, planCode: 'pro',
+    businessName: '', businessNameAr: '', city: '', branchesCount: 1, workersCount: 5, planCode: catalog?.plans[0]?.code ?? '',
     contactName: '', contactPhone: '', contactEmail: '', message: '', website: '',
   });
+  const [features, setFeatures] = useState<string[]>(['plate_scan']);
+  const [planTouched, setPlanTouched] = useState(false);
 
   useEffect(() => {
-    const onPlan = (e: Event) => setF((x) => ({ ...x, planCode: (e as CustomEvent<string>).detail }));
+    const onPlan = (e: Event) => { setPlanTouched(true); setF((x) => ({ ...x, planCode: (e as CustomEvent<string>).detail })); };
     window.addEventListener('choose-plan', onPlan);
     return () => window.removeEventListener('choose-plan', onPlan);
   }, []);
 
   const set = (k: keyof typeof f, v: string | number) => setF((x) => ({ ...x, [k]: v }));
+  const plans = catalog?.plans ?? [];
+  const fit = suggestPlan(plans, f.workersCount, f.branchesCount);
+  // until the visitor picks a plan themselves, follow their size: the smallest plan that fits their workers and branches
+  useEffect(() => { if (!planTouched && fit && fit.code !== f.planCode) setF((x) => ({ ...x, planCode: fit.code })); }, [fit, planTouched, f.planCode]);
+  const ar = locale === 'ar';
+  const chosenPlan = plans.find((p) => p.code === f.planCode);
+  const offered = catalog?.features ?? [];
+  const picked = features.filter((c) => offered.some((x) => x.code === c && featureAllowed(x, chosenPlan)));
+  const total = monthlyTotal(chosenPlan, offered, picked);
+  const tooSmall = !!chosenPlan && ((chosenPlan.limits.workers !== null && chosenPlan.limits.workers < f.workersCount)
+    || (chosenPlan.limits.branches !== null && chosenPlan.limits.branches < f.branchesCount));
+  const toggleFeature = (code: string) => setFeatures((x) => (x.includes(code) ? x.filter((c) => c !== code) : [...x, code]));
   const valid = [
     f.businessName.trim().length >= 2,
-    f.branchesCount >= 1 && f.workersCount >= 1,
-    f.contactName.trim().length >= 2 && /^\+?[0-9 ]{8,20}$/.test(f.contactPhone.trim()),
+    f.branchesCount >= 1 && f.workersCount >= 1 && !!f.planCode,
+    f.contactName.trim().length >= 2 && /^\+?[0-9 ]{8,20}$/.test(f.contactPhone.trim()) && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.contactEmail.trim()),
   ];
   const go = (to: number) => { setDir(to > step ? 1 : -1); setStep(to); };
-  const plan = t.plans.items.find((p) => p.code === f.planCode);
+  const planName = chosenPlan ? (ar ? chosenPlan.nameAr : chosenPlan.nameEn) : '';
   const cityLabel = GOVERNORATES.find(([en]) => en === f.city)?.[locale === 'ar' ? 1 : 0] ?? '';
 
   async function submit(e: FormEvent) {
@@ -47,8 +62,8 @@ export function Request_Form({ t, locale }: { t: Dictionary; locale: Locale }) {
       const response = await fetch(`${API}/public/station-requests`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          planCode: f.planCode, businessName: f.businessName.trim(), businessNameAr: f.businessNameAr.trim() || undefined, contactName: f.contactName.trim(),
-          contactPhone: f.contactPhone.trim(), contactEmail: f.contactEmail.trim() || undefined, city: f.city.trim() || undefined,
+          planCode: f.planCode, features: picked, businessName: f.businessName.trim(), businessNameAr: f.businessNameAr.trim() || undefined, contactName: f.contactName.trim(),
+          contactPhone: f.contactPhone.trim(), contactEmail: f.contactEmail.trim(), city: f.city.trim() || undefined,
           branchesCount: Number(f.branchesCount), workersCount: Number(f.workersCount), message: f.message.trim() || undefined, locale, website: f.website || undefined,
         }),
       });
@@ -104,7 +119,7 @@ export function Request_Form({ t, locale }: { t: Dictionary; locale: Locale }) {
             })}
           </ol>
 
-          <Request_Ticket t={t} f={f} city={cityLabel} planName={plan?.name ?? ''} done={done} />
+          <Request_Ticket t={t} f={f} city={cityLabel} planName={planName} done={done} />
         </div>
 
         {/* ------------------------------------------------------------ form card with travelling edge light */}
@@ -150,8 +165,8 @@ export function Request_Form({ t, locale }: { t: Dictionary; locale: Locale }) {
                   {/* honeypot: invisible to people, bots fill it */}
                   <input type="text" name="website" tabIndex={-1} autoComplete="off" value={f.website} onChange={(e) => set('website', e.target.value)} className="absolute -left-[9999px] h-0 w-0 opacity-0" aria-hidden="true" />
                   {step === 0 && (<>
-                    <Light_Field label={t.form.businessName} icon={Building2} value={f.businessName} onChange={(v) => set('businessName', v)} dir="ltr" autoFocus />
-                    <Light_Field label={t.form.businessNameAr} icon={Building2} value={f.businessNameAr} onChange={(v) => set('businessNameAr', v)} dir="rtl" />
+                    <Light_Field label={t.form.businessName} icon={Building2} value={f.businessName} onChange={(v) => set('businessName', v)} dir="ltr" autoFocus placeholder={t.form.ph.businessName} />
+                    <Light_Field label={t.form.businessNameAr} icon={Building2} value={f.businessNameAr} onChange={(v) => set('businessNameAr', v)} dir="rtl" placeholder={t.form.ph.businessNameAr} />
                     <div>
                       <span className="mb-1.5 flex items-center gap-1.5 text-sm font-semibold text-navy"><MapPin size={14} className="text-teal" />{t.form.city}</span>
                       <Fancy_Select label={t.form.city} value={f.city} onChange={(v) => set('city', v)} placeholder="—"
@@ -164,29 +179,58 @@ export function Request_Form({ t, locale }: { t: Dictionary; locale: Locale }) {
                       <Stepper label={t.form.workers} icon={Users} value={f.workersCount} min={1} max={5000} step={5} onChange={(v) => set('workersCount', v)} />
                     </div>
                     <fieldset><legend className="mb-2 text-sm font-semibold text-navy">{t.form.plan}</legend>
-                      <div className="grid gap-2.5 sm:grid-cols-3">
-                        {t.plans.items.map((p) => {
+                      {!plans.length ? <p className="rounded-2xl bg-paper p-3 text-sm text-mist">{t.plans.unavailable}</p> : (
+                      <div className={`grid gap-2.5 ${plans.length >= 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
+                        {plans.map((p) => {
                           const on = f.planCode === p.code;
                           return (
-                            <motion.button key={p.code} type="button" onClick={() => set('planCode', p.code)} aria-pressed={on} whileHover={{ y: -3 }} whileTap={{ scale: 0.97 }}
+                            <motion.button key={p.code} type="button" onClick={() => { setPlanTouched(true); set('planCode', p.code); }} aria-pressed={on} whileHover={{ y: -3 }} whileTap={{ scale: 0.97 }}
                               className={`relative min-h-[88px] overflow-hidden rounded-2xl px-4 py-3 text-start transition-colors ${on ? 'text-white' : 'bg-paper text-navy hover:bg-[#e8eef5]'}`}>
                               {on && <motion.span layoutId="plan-bg" className="absolute inset-0 bg-gradient-to-br from-navy to-[#164a7a]" transition={{ type: 'spring', stiffness: 400, damping: 32 }} />}
-                              <span className="relative flex items-center justify-between font-display font-bold">{p.name}
+                              <span className="relative flex items-center justify-between font-display font-bold">{ar ? p.nameAr : p.nameEn}
                                 {on && <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} className="flex h-5 w-5 items-center justify-center rounded-full bg-amber text-navy"><Check size={12} strokeWidth={3} /></motion.span>}
                               </span>
-                              <span className={`relative mt-1 block text-xs ${on ? 'text-white/70' : 'text-mist'}`}>{p.who}</span>
-                              <span className={`relative mt-1 block text-[11px] ${on ? 'text-glow' : 'text-teal'}`}>{p.points[0]}</span>
+                              <span className={`relative mt-1 block text-xs ${on ? 'text-white/70' : 'text-mist'}`}>{p.limits.workers === null ? t.plans.workersAll : t.plans.workers.replace('{n}', String(p.limits.workers))}</span>
+                              {fit?.code === p.code && <span className={`relative mt-1 block text-[11px] font-semibold ${on ? 'text-glow' : 'text-teal'}`}>{t.form.suggested}</span>}
                             </motion.button>
                           );
                         })}
-                      </div>
+                      </div>)}
+                      {tooSmall && <p className="mt-2 text-xs font-semibold text-[#8A3D0C]">{t.form.planTooSmall}</p>}
                     </fieldset>
+                    {offered.length > 0 && (
+                      <fieldset><legend className="mb-2 text-sm font-semibold text-navy">{t.form.features}</legend>
+                        <div className="grid gap-2 sm:grid-cols-2">
+                          {offered.map((x) => {
+                            const allowed = featureAllowed(x, chosenPlan);
+                            const on = allowed && features.includes(x.code);
+                            return (
+                              <button key={x.code} type="button" disabled={!allowed} aria-pressed={on} onClick={() => toggleFeature(x.code)}
+                                className={`flex items-start gap-2.5 rounded-2xl px-3 py-2.5 text-start text-sm transition-colors ${on ? 'bg-teal/10 ring-1 ring-teal' : 'bg-paper hover:bg-[#e8eef5]'} disabled:cursor-not-allowed disabled:opacity-45`}>
+                                <span className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md ${on ? 'bg-teal text-white' : 'bg-white ring-1 ring-line'}`}>{on && <Check size={13} strokeWidth={3} />}</span>
+                                <span className="min-w-0 flex-1">
+                                  <span className="flex justify-between gap-2 font-semibold text-navy"><span>{ar ? x.nameAr : x.nameEn}</span>
+                                    {x.priceMonthly > 0 && <span className="shrink-0 text-xs text-teal">{formatPrice(x.priceMonthly, catalog!.currency, locale)}</span>}</span>
+                                  {!allowed && <span className="block text-[11px] text-mist">{t.plans.needsPlan}</span>}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </fieldset>
+                    )}
+                    {chosenPlan && (
+                      <div className="flex items-center justify-between rounded-2xl bg-navy/[0.04] px-4 py-3 text-sm">
+                        <span><span className="font-semibold text-navy">{t.form.estimate}</span><span className="block text-[11px] text-mist">{t.form.estimateNote}</span></span>
+                        <span className="font-display text-lg font-bold text-navy">{total > 0 ? `${formatPrice(total, catalog!.currency, locale)} ${t.plans.perMonth}` : t.plans.priceOnRequest}</span>
+                      </div>
+                    )}
                   </>)}
                   {step === 2 && (<>
-                    <Light_Field label={t.form.contactName} icon={User} value={f.contactName} onChange={(v) => set('contactName', v)} autoFocus />
-                    <Light_Field label={t.form.phone} icon={Phone} value={f.contactPhone} onChange={(v) => set('contactPhone', v)} dir="ltr" inputMode="tel" />
-                    <Light_Field label={t.form.email} icon={Mail} value={f.contactEmail} onChange={(v) => set('contactEmail', v)} dir="ltr" type="email" />
-                    <Light_Field label={t.form.message} icon={MessageSquare} value={f.message} onChange={(v) => set('message', v)} multiline />
+                    <Light_Field label={t.form.contactName} icon={User} value={f.contactName} onChange={(v) => set('contactName', v)} autoFocus placeholder={t.form.ph.contactName} />
+                    <Light_Field label={t.form.phone} icon={Phone} value={f.contactPhone} onChange={(v) => set('contactPhone', v)} dir="ltr" inputMode="tel" placeholder={t.form.ph.phone} />
+                    <Light_Field label={t.form.email} icon={Mail} value={f.contactEmail} onChange={(v) => set('contactEmail', v)} dir="ltr" type="email" placeholder={t.form.ph.email} />
+                    <Light_Field label={t.form.message} icon={MessageSquare} value={f.message} onChange={(v) => set('message', v)} multiline placeholder={t.form.ph.message} />
                   </>)}
 
                   <AnimatePresence>
@@ -276,15 +320,17 @@ function Request_Ticket({ t, f, city, planName, done }: {
 }
 
 /** Floating-label field on the white card. */
-function Light_Field({ label, icon: Icon, value, onChange, dir, type = 'text', inputMode, multiline = false, autoFocus = false }: {
+function Light_Field({ label, icon: Icon, value, onChange, dir, type = 'text', inputMode, multiline = false, autoFocus = false, placeholder }: {
   label: string; icon: typeof User; value: string; onChange: (v: string) => void; dir?: 'ltr' | 'rtl'; type?: string;
-  inputMode?: 'tel' | 'text' | 'email'; multiline?: boolean; autoFocus?: boolean;
+  inputMode?: 'tel' | 'text' | 'email'; multiline?: boolean; autoFocus?: boolean; placeholder?: string;
 }) {
   const [focused, setFocused] = useState(false);
   const lifted = focused || value.length > 0;
   const common = {
     value, dir, 'aria-label': label, onFocus: () => setFocused(true), onBlur: () => setFocused(false),
-    className: 'w-full bg-transparent text-[15px] text-ink outline-none',
+    // the example only shows once the label has moved up, so the two never overlap
+    placeholder: focused ? placeholder : undefined,
+    className: 'bg-transparent text-[15px] text-ink outline-none placeholder:text-mist/60',
   };
   return (
     <motion.div animate={{ boxShadow: focused ? '0 0 0 4px rgba(14,138,134,0.12)' : '0 0 0 0 rgba(14,138,134,0)' }}
@@ -296,8 +342,8 @@ function Light_Field({ label, icon: Icon, value, onChange, dir, type = 'text', i
           {label}
         </motion.label>
         {multiline
-          ? <textarea {...common} maxLength={1000} rows={2} onChange={(e) => onChange(e.target.value)} className={`${common.className} resize-none`} />
-          : <input {...common} type={type} inputMode={inputMode} autoFocus={autoFocus} onChange={(e) => onChange(e.target.value)} className={`${common.className} absolute inset-x-3 bottom-2.5 w-auto`} />}
+          ? <textarea {...common} maxLength={1000} rows={2} onChange={(e) => onChange(e.target.value)} className={`${common.className} w-full resize-none`} />
+          : <input {...common} type={type} inputMode={inputMode} autoFocus={autoFocus} onChange={(e) => onChange(e.target.value)} className={`${common.className} absolute bottom-2.5 left-3 right-3 min-w-0`} />}
       </div>
     </motion.div>
   );

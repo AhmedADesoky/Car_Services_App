@@ -8,6 +8,7 @@ import { Platform_Auth_Service } from './Platform_Auth_Service';
 
 const Login_Schema = z.object({ email: z.string().email().max(200), password: z.string().min(1).max(200) });
 const Code_Schema = z.object({ code: z.string().regex(/^\d{6}$/) });
+const Verify_Schema = Code_Schema.extend({ method: z.enum(['email', 'totp']).default('totp') });
 const Password_Schema = z.object({ currentPassword: z.string().min(1).max(200), newPassword: z.string().min(1).max(200) });
 const Refresh_Schema = z.object({ refreshToken: z.string().min(20).max(200) });
 const Logout_Schema = z.object({ refreshToken: z.string().min(20).max(200).optional() });
@@ -24,7 +25,14 @@ export class Platform_Auth_Controller {
 
   @Post('mfa/verify') @HttpCode(200) @Platform_Scopes('mfa') @Platform_Any_User() @Throttle({ default: { ttl: 60_000, limit: 10 } })
   verify(@Body() body: unknown, @Headers('user-agent') ua = '') {
-    return this.auth.verifyMfa(currentActor(), parseBody(Code_Schema, body).code, ua);
+    const input = parseBody(Verify_Schema, body);
+    return this.auth.verifyMfa(currentActor(), input.code, ua, input.method);
+  }
+
+  /** Emails a 6-digit sign-in code to the staff member's own address (step 2, instead of the authenticator app). */
+  @Post('mfa/email/send') @HttpCode(200) @Platform_Scopes('mfa') @Platform_Any_User() @Throttle({ default: { ttl: 60_000, limit: 10 } })
+  sendEmailCode() {
+    return this.auth.sendEmailCode(currentActor());
   }
 
   @Post('password/change') @HttpCode(200) @Platform_Scopes('setup', 'full') @Platform_Any_User() @Throttle({ default: { ttl: 60_000, limit: 5 } })

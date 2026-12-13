@@ -11,7 +11,7 @@ It is never exposed to phones or the internet.
 
 Files:
 - `Plate_Reader.py`: the plate pipeline (same as the Kaggle notebook and the Android `Plate_Model.kt`): detector ONNX → 4 corners → layout → one text line → reader ONNX → strict `code-number`.
-- `Model_Router.py`: which package serves which station (platform package today; per-station packages in phase 9, never another station's).
+- `Model_Router.py`: which package serves which station. Platform package by default; a station whose owner approved its own fine-tuned reader (phase 9) gets it when the backend sends `X-Model-Version`. Station packages hold only the line reader (detector + layout come from the platform package), are fetched once from the backend (`GET /v1/internal/ai/plate/<tenant>/<version>`, same `X-Inference-Key`) with SHA-256 checks, and are cached under `PLATE_PACKAGES_ROOT/<tenant>/<version>/`. Never another station's package; any failure falls back to the platform model.
 - `Inference_Main.py`: the HTTP app (key check, 5 MB + JPEG/PNG check by content, nothing written to disk, logs keep only confidence + latency).
 - `Evaluate_Plates.py`: exact match + latency on a folder of photos named `...<CODE>-<NUMBER>.jpg`.
 
@@ -23,5 +23,8 @@ $env:INFERENCE_KEY = "<same value as INFERENCE_KEY in Backend/.env>"
 .venv\Scripts\python -m uvicorn Inference_Main:app --host 127.0.0.1 --port 8090
 ```
 
-The plate package defaults to `../Plate_Recognition/plate_package_2.0.1-kw` (override with `PLATE_PACKAGE_DIR`).
+The plate package defaults to `../Plate_Recognition/plate_package_2.1.0-kw` (override with `PLATE_PACKAGE_DIR`).
+
+Per-station models (phase 9): also set `BACKEND_URL` (e.g. `http://127.0.0.1:3000/v1`, private network) and optionally
+`PLATE_PACKAGES_ROOT` (default: a folder in the system temp directory).
 Measured on 50 real Kuwaiti photos (CPU): 44/50 = 88 % exact, median 45 ms per photo.

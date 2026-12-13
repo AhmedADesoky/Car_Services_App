@@ -16,6 +16,7 @@ const Refresh_Schema = z.object({ refreshToken: z.string().min(20).max(400) }).s
 const Mfa_Verify_Schema = z.object({ mfaToken: z.string().min(20).max(2000), code: z.string().trim().min(6).max(12) }).strict();
 const Password_Schema = z.object({ currentPassword: z.string().min(1).max(200), newPassword: z.string().min(1).max(200) }).strict();
 const Mfa_Enable_Schema = z.object({ code: z.string().trim().regex(/^\d{6}$/) }).strict();
+const Mfa_Token_Schema = z.object({ mfaToken: z.string().min(20).max(2000) }).strict();
 const Forgot_Schema = z.object({
   stationCode: z.string().min(4).max(12),
   deviceId: z.string().uuid(),
@@ -81,6 +82,24 @@ export class Auth_Controller {
   @Post('mfa/enable') @Any_User() @Allow_Setup() @HttpCode(200) @Throttle({ default: { ttl: 60_000, limit: 10 } })
   enableMfa(@Body() body: unknown) {
     return this.auth.enableMfa(parseBody(Mfa_Enable_Schema, body).code);
+  }
+
+  /** POST /v1/auth/mfa/email/start - 2-step set-up by email: sends a 6-digit code to the account's email. */
+  @Post('mfa/email/start') @Any_User() @Allow_Setup() @HttpCode(200) @Throttle({ default: { ttl: 60_000, limit: 5 } })
+  startEmailMfa() {
+    return this.auth.startEmailMfa();
+  }
+
+  /** POST /v1/auth/mfa/email/enable - confirm the emailed code; returns recovery codes (shown once) and a full session. */
+  @Post('mfa/email/enable') @Any_User() @Allow_Setup() @HttpCode(200) @Throttle({ default: { ttl: 60_000, limit: 10 } })
+  enableEmailMfa(@Body() body: unknown) {
+    return this.auth.enableEmailMfa(parseBody(Mfa_Enable_Schema, body).code);
+  }
+
+  /** POST /v1/auth/mfa/email/resend - a new sign-in code by email (second sign-in step). */
+  @Post('mfa/email/resend') @Public() @HttpCode(200) @Throttle({ default: { ttl: 60_000, limit: 5 } })
+  resendSigninCode(@Body() body: unknown) {
+    return this.auth.resendSigninCode(parseBody(Mfa_Token_Schema, body).mfaToken);
   }
 
   /** POST /v1/auth/logout - sign out on this phone. */

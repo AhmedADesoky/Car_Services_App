@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpStatus, Param, Patch, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, Patch, Post, Query } from '@nestjs/common';
 import { z } from 'zod';
 import { Api_Error } from '../../Common/Errors/Problem_Json_Filter';
 import { parseBody } from '../../Common/Validation/Zod_Body';
@@ -7,8 +7,15 @@ import { currentActor } from '../Common/Platform_Context';
 import { Platform_Requires } from '../Common/Platform_Decorators';
 import { Platform_Db } from '../Common/Platform_Db';
 
+const text = (max: number) => z.string().trim().max(max);
 const Plan_Schema = z.object({
   name: z.string().trim().min(2).max(60).optional(),
+  nameAr: z.string().trim().min(2).max(60).optional(),
+  taglineEn: text(120).optional(),
+  taglineAr: text(120).optional(),
+  sortOrder: z.number().int().min(0).max(1000).optional(),
+  isPublic: z.boolean().optional(),
+  highlight: z.boolean().optional(),
   priceMonthly: z.number().min(0).max(1_000_000).optional(),
   limits: z.object({
     branches: z.number().int().positive().nullable().optional(),
@@ -20,6 +27,25 @@ const Plan_Schema = z.object({
   }).strict().optional(),
   isActive: z.boolean().optional(),
 }).strict();
+
+const New_Plan_Schema = Plan_Schema.extend({
+  code: z.string().trim().toLowerCase().regex(/^[a-z][a-z0-9_]{1,29}$/, '2-30 lower-case letters, digits or _'),
+  name: z.string().trim().min(2).max(60),
+  nameAr: z.string().trim().min(2).max(60),
+}).strict();
+
+const Feature_Schema = z.object({
+  nameEn: z.string().trim().min(2).max(80).optional(),
+  nameAr: z.string().trim().min(2).max(80).optional(),
+  descriptionEn: text(300).optional(),
+  descriptionAr: text(300).optional(),
+  priceMonthly: z.number().min(0).max(1_000_000).optional(),
+  sortOrder: z.number().int().min(0).max(1000).optional(),
+  isActive: z.boolean().optional(),
+}).strict();
+
+const PLAN_COLUMNS = `p.code, p.name, p.name_ar, p.tagline_en, p.tagline_ar, p.sort_order, p.is_public, p.highlight, p.limits, p.price_monthly,
+              p.currency, p.is_active, p.updated_at`;
 
 /** Dashboard (totals only), plans, audit log. No station business data is ever returned here. */
 @Controller()
@@ -49,9 +75,58 @@ export class Overview_Controller {
   @Get('plans') @Platform_Requires('stations.view')
   plans() {
     return this.db.query(
-      `SELECT p.code, p.name, p.limits, p.price_monthly, p.currency, p.is_active,
+      `SELECT ${PLAN_COLUMNS},
               (SELECT count(*)::int FROM app.tenants t WHERE t.plan_id = p.id AND t.status <> 'deleted') AS stations
-         FROM app.plans p ORDER BY p.price_monthly, p.code`);
+         FROM app.plans p ORDER BY p.sort_order, p.price_monthly, p.code`);
+  }
+
+  /** A new plan (shown on the public website at once if active + public). */
+  @Post('plans') @HttpCode(201) @Platform_Requires('plans.manage')
+  createPlan(@Body() body: unknown) {
+    const input = parseBody(New_Plan_Schema, body);
+    const actor = currentActor();
+    return this.db.tx(async (tx) => {
+      const exists = await tx.query(`SELECT 1 FROM app.plans WHERE code = $1`, [input.code]);
+      if (exists.rowCount) throw new Api_Error(HttpStatus.CONFLICT, 'PLAN_CODE_TAKEN', 'A plan with this code already exists');
+      await tx.query(
+        `INSERT INTO app.plans (code, name, name_ar, tagline_en, tagline_ar, sort_order, is_public, highlight, limits, price_monthly, is_active)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11)`,
+        [input.code, input.name, input.nameAr, input.taglineEn ?? null, input.taglineAr ?? null, input.sortOrder ?? 10, input.isPublic ?? true,
+          input.highlight ?? false, JSON.stringify(input.limits ?? {}), input.priceMonthly ?? 0, input.isActive ?? true]);
+      await this.audit.record(tx, { actorId: actor.id, actorEmail: actor.email, action: 'plan.create', targetType: 'plan',
+        targetId: input.code, details: { plan: input }, ip: actor.ip });
+      return { code: input.code };
+    });
+  }
+
+  @Get('plan-features') @Platform_Requires('stations.view')
+  features() {
+    return this.db.query(
+      `SELECT f.code, f.name_en, f.name_ar, f.description_en, f.description_ar, f.price_monthly, f.needs_limit, f.sort_order, f.is_active, f.updated_at,
+              (SELECT count(*)::int FROM app.tenants t WHERE f.code = ANY(t.features) AND t.status <> 'deleted') AS stations
+         FROM app.plan_features f ORDER BY f.sort_order, f.code`);
+  }
+
+  /** Names, description and price of a feature. The list of features itself is fixed by the code (each one switches real screens). */
+  @Patch('plan-features/:code') @Platform_Requires('plans.manage')
+  updateFeature(@Param('code') code: string, @Body() body: unknown) {
+    const input = parseBody(Feature_Schema, body);
+    const actor = currentActor();
+    return this.db.tx(async (tx) => {
+      const before = (await tx.query(`SELECT name_en, name_ar, description_en, description_ar, price_monthly, sort_order, is_active
+                                        FROM app.plan_features WHERE code = $1 FOR UPDATE`, [code])).rows[0];
+      if (!before) throw new Api_Error(HttpStatus.NOT_FOUND, 'NOT_FOUND', 'Feature not found');
+      await tx.query(
+        `UPDATE app.plan_features SET name_en = coalesce($2, name_en), name_ar = coalesce($3, name_ar), description_en = coalesce($4, description_en),
+                description_ar = coalesce($5, description_ar), price_monthly = coalesce($6, price_monthly), sort_order = coalesce($7, sort_order),
+                is_active = coalesce($8, is_active), updated_at = now()
+          WHERE code = $1`,
+        [code, input.nameEn ?? null, input.nameAr ?? null, input.descriptionEn ?? null, input.descriptionAr ?? null, input.priceMonthly ?? null,
+          input.sortOrder ?? null, input.isActive ?? null]);
+      await this.audit.record(tx, { actorId: actor.id, actorEmail: actor.email, action: 'plan_feature.update', targetType: 'plan_feature',
+        targetId: code, details: { before, change: input }, ip: actor.ip });
+      return { ok: true };
+    });
   }
 
   @Patch('plans/:code') @Platform_Requires('plans.manage')
@@ -59,13 +134,17 @@ export class Overview_Controller {
     const input = parseBody(Plan_Schema, body);
     const actor = currentActor();
     return this.db.tx(async (tx) => {
-      const before = (await tx.query(`SELECT name, limits, price_monthly, is_active FROM app.plans WHERE code = $1 FOR UPDATE`, [code])).rows[0];
+      const before = (await tx.query(`SELECT name, name_ar, tagline_en, tagline_ar, sort_order, is_public, highlight, limits, price_monthly, is_active
+                                        FROM app.plans WHERE code = $1 FOR UPDATE`, [code])).rows[0];
       if (!before) throw new Api_Error(HttpStatus.NOT_FOUND, 'NOT_FOUND', 'Plan not found');
       await tx.query(
         `UPDATE app.plans SET name = coalesce($2, name), price_monthly = coalesce($3, price_monthly),
-                limits = CASE WHEN $4::jsonb IS NULL THEN limits ELSE limits || $4::jsonb END, is_active = coalesce($5, is_active)
+                limits = CASE WHEN $4::jsonb IS NULL THEN limits ELSE limits || $4::jsonb END, is_active = coalesce($5, is_active),
+                name_ar = coalesce($6, name_ar), tagline_en = coalesce($7, tagline_en), tagline_ar = coalesce($8, tagline_ar),
+                sort_order = coalesce($9, sort_order), is_public = coalesce($10, is_public), highlight = coalesce($11, highlight), updated_at = now()
           WHERE code = $1`,
-        [code, input.name ?? null, input.priceMonthly ?? null, input.limits ? JSON.stringify(input.limits) : null, input.isActive ?? null]);
+        [code, input.name ?? null, input.priceMonthly ?? null, input.limits ? JSON.stringify(input.limits) : null, input.isActive ?? null,
+          input.nameAr ?? null, input.taglineEn ?? null, input.taglineAr ?? null, input.sortOrder ?? null, input.isPublic ?? null, input.highlight ?? null]);
       await this.audit.record(tx, { actorId: actor.id, actorEmail: actor.email, action: 'plan.update', targetType: 'plan',
         targetId: code, details: { before, change: input }, ip: actor.ip });
       return { ok: true };

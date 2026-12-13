@@ -89,11 +89,11 @@ describeDb('Station identity: real accounts', () => {
   it('first sign-in only gives a restricted set-up token', async () => {
     deviceId = await bind();
     const res = await login(deviceId, USERNAME, TEMP_PASSWORD).expect(200);
-    expect(res.body.setup).toEqual({ password: true, mfa: true });
+    expect(res.body.setup).toEqual({ password: true, mfa: true, emailHint: null });
     expect(res.body.refreshToken).toBeNull();
     const restricted = res.body.accessToken as string;
     const me = await S().get('/v1/auth/me').set('Authorization', `Bearer ${restricted}`).expect(200);
-    expect(me.body.setup).toEqual({ password: true, mfa: true });
+    expect(me.body.setup).toEqual({ password: true, mfa: true, emailHint: null });
     const blocked = await S().get('/v1/roles').set('Authorization', `Bearer ${restricted}`).expect(403);
     expect(blocked.body.code).toBe('SETUP_REQUIRED');
     accessToken = restricted;
@@ -105,7 +105,7 @@ describeDb('Station identity: real accounts', () => {
     const weak = await S().post('/v1/auth/password').set(auth).send({ currentPassword: TEMP_PASSWORD, newPassword: 'password123' }).expect(422);
     expect(weak.body.code).toBe('PASSWORD_POLICY');
     const ok = await S().post('/v1/auth/password').set(auth).send({ currentPassword: TEMP_PASSWORD, newPassword: NEW_PASSWORD }).expect(200);
-    expect(ok.body.setup).toEqual({ password: false, mfa: true });
+    expect(ok.body.setup).toEqual({ password: false, mfa: true, emailHint: null });
     // the old token is dead (permission version changed)
     await S().get('/v1/auth/me').set(auth).expect(401);
     accessToken = ok.body.accessToken;

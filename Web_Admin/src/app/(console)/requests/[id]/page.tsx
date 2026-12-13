@@ -35,7 +35,7 @@ export default function RequestDetailPage() {
   const rows: [string, string | number | null][] = [
     ['Business (English)', r.business_name], ['Business (Arabic)', r.business_name_ar], ['Plan', r.plan_code], ['City', r.city],
     ['Branches', r.branches_count], ['Workers', r.workers_count], ['Contact', r.contact_name], ['Phone', r.contact_phone],
-    ['Email', r.contact_email], ['Language', r.locale === 'ar' ? 'Arabic' : 'English'], ['Received', formatDate(r.created_at)],
+    ['Email', r.contact_email], ['Features asked for', r.features?.length ? r.features.join(', ') : 'None'], ['Language', r.locale === 'ar' ? 'Arabic' : 'English'], ['Received', formatDate(r.created_at)],
     ['Reviewed', r.reviewed_at ? `${formatDate(r.reviewed_at)} by ${r.reviewed_by_name ?? '-'}` : '-'],
   ];
 

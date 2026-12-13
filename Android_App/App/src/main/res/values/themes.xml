@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Launch window in Warshtek ink, so the first frame matches the in-app brand splash. -->
+    <style name="Theme.Warshtek" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/warshtek_ink</item>
+        <item name="android:statusBarColor">@color/warshtek_ink</item>
+    </style>
+</resources>

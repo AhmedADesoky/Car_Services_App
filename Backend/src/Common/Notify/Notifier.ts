@@ -8,6 +8,8 @@ export const NOTIFY_KINDS = {
   'attendance.late': 'lateCheckIn',
   'receipt.refund': 'refunds',
   'drawer.not_closed': 'drawerReminder',
+  'ai.model_ready': 'aiModels',
+  'ai.accuracy_drop': 'aiModels',
 } as const;
 export type Notify_Kind = keyof typeof NOTIFY_KINDS;
 

@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { useDeferredValue, useState } from 'react';
 import { can, useMe } from '@/components/Console_Shell';
 import { Empty, formatDate, Page_Header, riseItem, Skeleton, Status_Badge } from '@/components/Ui';
-import type { Station_Row } from '@/lib/Types';
+import type { Plan, Station_Row } from '@/lib/Types';
 import { useApi } from '@/lib/Use_Api';
 
 export default function StationsPage() {
@@ -15,6 +15,7 @@ export default function StationsPage() {
   const [status, setStatus] = useState('');
   const [plan, setPlan] = useState('');
   const query = useDeferredValue(new URLSearchParams(Object.entries({ q, status, plan }).filter(([, v]) => v)).toString());
+  const plans = useApi<Plan[]>('plans');
   const { data, loading } = useApi<Station_Row[]>(`stations${query ? `?${query}` : ''}`);
 
   return (
@@ -28,7 +29,7 @@ export default function StationsPage() {
           <input className="field pl-9" placeholder="Search by name or station code" value={q} onChange={(e) => setQ(e.target.value)} />
         </label>
         <Fancy_Select theme="dark" label="Status" value={status} onChange={(v) => setStatus(v)} options={[{ value: '', label: 'All statuses' }, { value: 'trial', label: 'Trial' }, { value: 'active', label: 'Active' }, { value: 'suspended', label: 'Suspended' }, { value: 'pending_deletion', label: 'Pending deletion' }]} />
-        <Fancy_Select theme="dark" label="Plan" value={plan} onChange={(v) => setPlan(v)} options={[{ value: '', label: 'All plans' }, { value: 'basic', label: 'Basic' }, { value: 'pro', label: 'Pro' }, { value: 'enterprise', label: 'Enterprise' }]} />
+        <Fancy_Select theme="dark" label="Plan" value={plan} onChange={(v) => setPlan(v)} options={[{ value: '', label: 'All plans' }, ...(plans.data ?? []).map((p) => ({ value: p.code, label: p.name }))]} />
       </div>
 
       {loading && !data ? <Skeleton className="h-80" /> : !data?.length ? (

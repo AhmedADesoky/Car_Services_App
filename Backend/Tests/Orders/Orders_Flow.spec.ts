@@ -142,6 +142,30 @@ describeDb('Phase 4: orders', () => {
     expect((await S().post(`/v1/orders/${orderId}/items`).set(worker).set(key()).send({ serviceId: oil }).expect(409)).body.code).toBe('ITEM_EXISTS');
   });
 
+  it('tax set by the owner: added on top or included in the price; open orders keep their snapshot', async () => {
+    const car = await S().post('/v1/vehicles').set(owner).set(key()).send({ plate: '7-61204' }).expect(201);
+    // 5 % ADDED on top: a 4.000 wash costs 4.200
+    await S().put('/v1/tax-rates/standard').set(owner).send({ ratePct: 5, pricesIncludeTax: false }).expect(200);
+    const added = (await S().post('/v1/orders').set(owner).set(key()).send({ vehicleId: car.body.id, items: [{ serviceId: wash }] }).expect(201)).body;
+    expect(added).toMatchObject({ subtotalFils: 4000, taxFils: 200, totalFils: 4200 });
+    expect(added.items[0]).toMatchObject({ unitPriceFils: 4000, lineTotalFils: 4000, taxFils: 200, taxRatePct: 5, taxIncluded: false });
+    // 5 % INCLUDED: the customer pays the price (4.000), 0.190 of it is tax; quantity 2 keeps the same split
+    await S().put('/v1/tax-rates/standard').set(owner).send({ ratePct: 5, pricesIncludeTax: true }).expect(200);
+    const setup = (await S().get('/v1/station/setup').set(owner).expect(200)).body;
+    expect(setup.tax).toMatchObject({ enabled: true, ratePct: 5, pricesIncludeTax: true });          // settings mirror the rate
+    expect((await S().get(`/v1/orders/${added.id}`).set(owner).expect(200)).body.totalFils).toBe(4200);   // snapshot kept
+    const car2 = await S().post('/v1/vehicles').set(owner).set(key()).send({ plate: '7-61205' }).expect(201);
+    const inc = (await S().post('/v1/orders').set(owner).set(key()).send({ vehicleId: car2.body.id, items: [{ serviceId: wash }] }).expect(201)).body;
+    expect(inc).toMatchObject({ subtotalFils: 3810, taxFils: 190, totalFils: 4000 });
+    expect(inc.items[0]).toMatchObject({ unitPriceFils: 4000, lineTotalFils: 3810, taxFils: 190, taxIncluded: true });
+    const two = (await S().patch(`/v1/orders/${inc.id}/items/${inc.items[0].id}`).set(owner).set(key()).send({ qty: 2 }).expect(200)).body;
+    expect(two).toMatchObject({ subtotalFils: 7619, taxFils: 381, totalFils: 8000 });
+    // back to Kuwait's 0 % for the rest of the flow; the change is in the activity log
+    await S().put('/v1/tax-rates/standard').set(owner).send({ ratePct: 0, pricesIncludeTax: false }).expect(200);
+    const log = await admin.query(`SELECT count(*)::int AS n FROM app.audit_logs WHERE tenant_id = $1 AND action = 'tax.rate_set'`, [A.id]);
+    expect(log.rows[0].n).toBeGreaterThanOrEqual(3);
+  });
+
   it('jobs: timer start / pause / resume keeps worked seconds; done records parts; skip; ready only when all closed', async () => {
     expect((await S().post(`/v1/orders/${orderId}/ready`).set(worker).expect(409)).body.code).toBe('ORDER_STATE');   // still open
     const started = await S().post(`/v1/orders/${orderId}/items/${oilItem}/start`).set(worker).expect(200);

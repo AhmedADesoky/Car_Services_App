@@ -34,7 +34,7 @@ JPEG, PNG = b"\xff\xd8\xff", b"\x89PNG\r\n\x1a\n"
 log = logging.getLogger("inference")
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(message)s")
 
-app = FastAPI(title="GarageOS Inference Service", docs_url=None, redoc_url=None, openapi_url=None)
+app = FastAPI(title="Warshtek Inference Service", docs_url=None, redoc_url=None, openapi_url=None)
 router = Model_Router.from_env()
 faces = Face_Checker.from_env()          # None when no face / liveness package is installed (check-in answers 503)
 MAX_FACE_FRAMES, MAX_FACE_FRAME_BYTES = 5, 2 * 1024 * 1024
@@ -70,7 +70,7 @@ async def recognize(request: Request, x_inference_key: Optional[str] = Header(de
     del data
     if image is None:
         raise HTTPException(status_code=422, detail="not a readable image")
-    reader = router.plate(x_tenant_id, x_model_version)
+    reader = await run_in_threadpool(router.plate, x_tenant_id, x_model_version)   # may fetch a station package once
     result = await run_in_threadpool(reader.read, image)
     del image
     total_ms = round((time.perf_counter() - t0) * 1000, 1)
@@ -99,6 +99,7 @@ async def face_analyze(request: Request, x_inference_key: Optional[str] = Header
         if not isinstance(raw, list) or not 1 <= len(raw) <= MAX_FACE_FRAMES or not all(isinstance(x, str) for x in raw):
             raise ValueError
         blobs = [base64.b64decode(x, validate=True) for x in raw]
+        crops = body.get("crops") is True        # face crops for the consented training-data pool, never stored here
     except (ValueError, binascii.Error):
         raise HTTPException(status_code=400, detail="frames: 1-5 base64 images")
     del raw, body
@@ -111,7 +112,7 @@ async def face_analyze(request: Request, x_inference_key: Optional[str] = Header
     del blobs
     if any(img is None for img in images):
         raise HTTPException(status_code=422, detail="not a readable image")
-    result = await run_in_threadpool(faces.analyze, images, True)
+    result = await run_in_threadpool(faces.analyze, images, True, crops)
     del images
     result["ms"] = round((time.perf_counter() - t0) * 1000, 1)
     log.info("face frames=%d outcome=%s ms=%s", len(result["frames"]), result["liveness"]["outcome"], result["ms"])

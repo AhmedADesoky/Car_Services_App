@@ -1,10 +1,11 @@
 'use client';
 import { AnimatePresence, motion, MotionConfig, useMotionTemplate, useMotionValue, useSpring } from 'motion/react';
-import { ArrowRight, Eye, EyeOff, Fingerprint, KeyRound, Lock, Mail, ScrollText, ShieldCheck, Smartphone } from 'lucide-react';
+import { ArrowRight, Eye, EyeOff, Fingerprint, KeyRound, Lock, Mail, MailCheck, RotateCw, ScrollText, ShieldCheck, Smartphone } from 'lucide-react';
 import QRCode from 'qrcode';
 import { FormEvent, KeyboardEvent, MouseEvent, useEffect, useRef, useState } from 'react';
 import { Brand_Mark } from '@/components/Brand_Mark';
 import { Login_Backdrop } from '@/components/Login_Backdrop';
+import { Logo_Intro } from '@/components/Logo_Intro';
 import { BRAND } from '@/config/Brand_Config';
 
 type Step = 'password' | 'change' | 'mfa-setup' | 'mfa';
@@ -34,8 +35,33 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [errorKey, setErrorKey] = useState(0);
   const [busy, setBusy] = useState(false);
+  // 2-step: a code emailed to the staff member (default), or the authenticator app
+  const [method, setMethod] = useState<'email' | 'totp'>('email');
+  const [sentTo, setSentTo] = useState<string | null>(null);
+  const [resendIn, setResendIn] = useState(0);
+  const [sending, setSending] = useState(false);
 
-  async function next(result: { ok: boolean; data: { next?: string; mustChangePassword?: boolean; code?: string; detail?: string; errors?: string[] } }) {
+  useEffect(() => {
+    if (resendIn <= 0) return;
+    const t = setTimeout(() => setResendIn((s) => s - 1), 1000);
+    return () => clearTimeout(t);
+  }, [resendIn]);
+
+  async function sendCode() {
+    setSending(true);
+    try {
+      const r = await post('mfa-email-send');
+      if (r.ok) { setSentTo(r.data.sentTo); setResendIn(r.data.resendInSeconds ?? 60); setError(null); return; }
+      const wait = Number(String(r.data.detail ?? '').match(/(\d+) seconds/)?.[1] ?? 0);
+      if (wait) setResendIn(wait);
+      setError(r.data.detail ?? 'Could not send the code');
+      setErrorKey((k) => k + 1);
+    } finally {
+      setSending(false);
+    }
+  }
+
+  async function next(result: { ok: boolean; data: { next?: string; mustChangePassword?: boolean; code?: string; detail?: string; errors?: string[]; methods?: string[]; emailHint?: string } }) {
     if (!result.ok) {
       const policy = result.data.code === 'PASSWORD_POLICY' ? ` (${(result.data.errors ?? []).map((e) => POLICY_TEXT[e] ?? e).join(', ')})` : '';
       setError((result.data.detail ?? 'Something went wrong') + policy);
@@ -45,7 +71,14 @@ export default function LoginPage() {
     setError(null);
     setCode('');
     if (result.data.next === 'done') { window.location.href = '/dashboard'; return; }
-    if (result.data.next === 'mfa') { setStep('mfa'); return; }
+    if (result.data.next === 'mfa') {
+      const byEmail = (result.data.methods ?? []).includes('email');
+      setMethod(byEmail ? 'email' : 'totp');
+      setSentTo(result.data.emailHint ?? null);
+      setStep('mfa');
+      if (byEmail) await sendCode();
+      return;
+    }
     if (result.data.next === 'setup') {
       if (result.data.mustChangePassword) { setStep('change'); return; }
       const setup = await post('mfa-setup');
@@ -62,7 +95,7 @@ export default function LoginPage() {
       if (step === 'password') await next(await post('login', { email, password }));
       else if (step === 'change') await next(await post('password', { currentPassword: password, newPassword }));
       else if (step === 'mfa-setup') await next(await post('mfa-enable', { code }));
-      else await next(await post('mfa-verify', { code }));
+      else await next(await post('mfa-verify', { code, method }));
     } finally {
       setBusy(false);
     }
@@ -72,7 +105,9 @@ export default function LoginPage() {
     password: { title: 'Welcome back', text: 'Company staff only. Station owners sign in on the mobile app.', icon: Lock },
     change: { title: 'Make it yours', text: 'First sign-in: replace the temporary password with your own.', icon: KeyRound },
     'mfa-setup': { title: 'Lock it with your phone', text: 'Scan with Google Authenticator, Microsoft Authenticator or Authy, then type the 6-digit code.', icon: Smartphone },
-    mfa: { title: 'One more step', text: 'Open your authenticator app and type the current code.', icon: ShieldCheck },
+    mfa: method === 'email'
+      ? { title: 'Check your email', text: `We sent a 6-digit code to ${sentTo ?? 'your work email'}. It expires in 10 minutes.`, icon: MailCheck }
+      : { title: 'One more step', text: 'Open your authenticator app and type the current code.', icon: ShieldCheck },
   };
   const Icon = titles[step].icon;
 
@@ -87,6 +122,7 @@ export default function LoginPage() {
 
   return (
     <MotionConfig reducedMotion="user">
+      <Logo_Intro hold={2000} tagline="Control room" />
       <div className="relative min-h-screen overflow-clip bg-ink">
         <Aurora />
         <div className="grid-backdrop pointer-events-none absolute inset-0 [mask-image:radial-gradient(ellipse_at_center,black_30%,transparent_75%)]" />
@@ -95,7 +131,7 @@ export default function LoginPage() {
           {/* ------------------------------------------------------------ story side */}
           <section className="relative hidden flex-col justify-between p-12 lg:flex">
             <Brand_Mark />
-            <div className="absolute inset-x-10 top-24 bottom-48 opacity-90"><Login_Backdrop /></div>
+            <div className="absolute inset-x-10 top-24 bottom-48 opacity-95"><Login_Backdrop /></div>
             <div className="relative max-w-lg">
               <motion.p className="text-[11px] font-semibold uppercase tracking-[0.3em] text-glow/80" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.4 }}>
                 {BRAND.consoleName}
@@ -150,13 +186,13 @@ export default function LoginPage() {
 
                       {step === 'password' && (
                         <>
-                          <Float_Field label="Work email" icon={Mail} type="email" autoComplete="username" value={email} onChange={setEmail} autoFocus />
-                          <Float_Field label="Password" icon={Lock} type="password" autoComplete="current-password" value={password} onChange={setPassword} />
+                          <Float_Field label="Work email" icon={Mail} type="email" autoComplete="username" value={email} onChange={setEmail} autoFocus placeholder="name@warshtek.com" />
+                          <Float_Field label="Password" icon={Lock} type="password" autoComplete="current-password" value={password} onChange={setPassword} placeholder="Enter your password" />
                         </>
                       )}
                       {step === 'change' && (
                         <>
-                          <Float_Field label="New password" icon={KeyRound} type="password" autoComplete="new-password" value={newPassword} onChange={setNewPassword} autoFocus />
+                          <Float_Field label="New password" icon={KeyRound} type="password" autoComplete="new-password" value={newPassword} onChange={setNewPassword} autoFocus placeholder="At least 12 characters, mixed case, a number" />
                           <Strength value={newPassword} />
                         </>
                       )}
@@ -169,7 +205,22 @@ export default function LoginPage() {
                           <code className="select-all break-all rounded-xl bg-ink/60 px-3 py-2 text-center font-mono text-[11px] text-mist ring-1 ring-white/5">{qr.secret}</code>
                         </div>
                       )}
-                      {(step === 'mfa-setup' || step === 'mfa') && <Otp_Boxes value={code} onChange={setCode} />}
+                      {(step === 'mfa-setup' || step === 'mfa') && <Otp_Boxes key={method} value={code} onChange={setCode} />}
+                      {step === 'mfa' && (
+                        <div className="flex items-center justify-between gap-3 text-[13px]">
+                          {method === 'email' ? (
+                            <button type="button" onClick={sendCode} disabled={sending || resendIn > 0}
+                              className="inline-flex items-center gap-1.5 text-glow transition-opacity hover:text-white disabled:cursor-default disabled:text-mist/60">
+                              <RotateCw size={14} className={sending ? 'animate-spin' : ''} />
+                              {sending ? 'Sending…' : resendIn > 0 ? `Resend code in ${resendIn}s` : 'Resend code'}
+                            </button>
+                          ) : <span />}
+                          <button type="button" className="inline-flex items-center gap-1.5 text-mist transition-colors hover:text-white"
+                            onClick={() => { const m = method === 'email' ? 'totp' : 'email'; setMethod(m); setCode(''); setError(null); if (m === 'email' && resendIn <= 0) void sendCode(); }}>
+                            {method === 'email' ? <><Smartphone size={14} /> Use authenticator app</> : <><Mail size={14} /> Email me a code</>}
+                          </button>
+                        </div>
+                      )}
 
                       <AnimatePresence>
                         {error && (
@@ -269,8 +320,9 @@ function Step_Track({ index }: { index: number }) {
 }
 
 /** Floating-label field: label rests inside, lifts on focus; password eye toggle and Caps Lock hint. */
-function Float_Field({ label, icon: Icon, type, value, onChange, autoComplete, autoFocus }: {
+function Float_Field({ label, icon: Icon, type, value, onChange, autoComplete, autoFocus, placeholder }: {
   label: string; icon: typeof Lock; type: 'email' | 'password' | 'text'; value: string; onChange: (v: string) => void; autoComplete?: string; autoFocus?: boolean;
+  placeholder?: string;
 }) {
   const [focused, setFocused] = useState(false);
   const [show, setShow] = useState(false);
@@ -288,7 +340,8 @@ function Float_Field({ label, icon: Icon, type, value, onChange, autoComplete, a
             animate={lifted ? { top: 9, scale: 0.75, color: focused ? '#7FD3CF' : '#a9bcd3' } : { top: 19, scale: 1, color: '#7d93ae' }} transition={{ duration: 0.18, ease }}>
             {label}
           </motion.label>
-          <input className="absolute inset-x-3 bottom-2 bg-transparent text-[15px] text-white outline-none"
+          <input className="absolute inset-x-3 bottom-2 bg-transparent text-[15px] text-white outline-none placeholder:text-mist/45"
+            placeholder={focused ? placeholder : undefined}
             type={isPassword && !show ? 'password' : isPassword ? 'text' : type} autoComplete={autoComplete} required autoFocus={autoFocus} aria-label={label}
             value={value} onChange={(e) => onChange(e.target.value)} onFocus={() => setFocused(true)} onBlur={() => { setFocused(false); setCaps(false); }}
             onKeyUp={checkCaps} onKeyDown={checkCaps} />

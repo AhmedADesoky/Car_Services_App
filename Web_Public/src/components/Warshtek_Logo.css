@@ -1,0 +1,38 @@
+/* Warshtek logo motion. One timeline, driven by --wk-d (duration) and --wk-n (iterations).
+   With animations off (prefers-reduced-motion) every part rests in its finished state. */
+.wk { --wk-d: 2.6s; --wk-n: 1; --wk-teal: #19c3b5; --wk-amber: #f2b544; --wk-steel: #14324f; --wk-ink: #0d1b2a; }
+.wk-loop { --wk-d: 6s; --wk-n: infinite; }
+.wk-loop .wk-cycle { animation: wk-cycle var(--wk-d) ease infinite; }
+
+.wk-nut { transform-box: fill-box; transform-origin: center; animation: wk-nut var(--wk-d) cubic-bezier(.3, 1.3, .5, 1) var(--wk-n) both; }
+.wk-w { fill: none; stroke: var(--wk-amber); stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 100; animation: wk-draw var(--wk-d) ease var(--wk-n) both; }
+.wk-tr { fill: none; stroke: var(--wk-teal); stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 100; animation: wk-trace var(--wk-d) ease var(--wk-n) both; }
+.wk-nd { transform-box: fill-box; transform-origin: center; animation: wk-node var(--wk-d) ease var(--wk-n) both; }
+.wk-pl { transform-box: fill-box; transform-origin: center; opacity: 0; animation: wk-pulse 2.4s ease-out calc(var(--wk-d) * .7) infinite; }
+.wk-slide { display: inline-block; animation: wk-slide var(--wk-d) cubic-bezier(.2, .9, .3, 1) var(--wk-n) both; }
+.wk-type { animation: wk-type var(--wk-d) steps(1) var(--wk-n) both; }
+.wk-caret { display: inline-block; width: .06em; height: .66em; margin-inline-start: .05em; background: var(--wk-teal); vertical-align: -.03em; animation: wk-caret .9s steps(1) infinite; }
+.wk-rise { animation: wk-rise var(--wk-d) ease var(--wk-n) both; }
+
+/* small tile: the nut gives a quick tightening twist when hovered */
+.wk-tile:hover .wk-nut, a:hover .wk-tile .wk-nut { animation: wk-twist .6s cubic-bezier(.3, 1.4, .5, 1) 1 both; }
+
+@keyframes wk-cycle { 0% { opacity: 0 } 3%, 92% { opacity: 1 } 100% { opacity: 0 } }
+@keyframes wk-nut   { 0% { transform: rotate(-120deg) scale(.5); opacity: 0 } 22% { transform: rotate(8deg) scale(1.05); opacity: 1 } 30%, 100% { transform: rotate(0) scale(1); opacity: 1 } }
+@keyframes wk-draw  { 0%, 22% { stroke-dashoffset: 100 } 44%, 100% { stroke-dashoffset: 0 } }
+@keyframes wk-trace { 0%, 38% { stroke-dashoffset: 100; opacity: 0 } 40% { opacity: 1 } 58%, 100% { stroke-dashoffset: 0; opacity: 1 } }
+@keyframes wk-node  { 0%, 54% { transform: scale(0) } 61% { transform: scale(1.7) } 68%, 100% { transform: scale(1) } }
+@keyframes wk-twist { 0% { transform: rotate(0) } 45% { transform: rotate(14deg) } 100% { transform: rotate(0) } }
+@keyframes wk-pulse { 0% { opacity: .55; transform: scale(1) } 70%, 100% { opacity: 0; transform: scale(2.6) } }
+@keyframes wk-slide { 0%, 18% { opacity: 0; transform: translateX(-.25em) } 40%, 100% { opacity: 1; transform: translateX(0) } }
+@keyframes wk-type  { 0%, 46% { opacity: 0 } 47%, 100% { opacity: 1 } }
+@keyframes wk-caret { 0%, 49% { opacity: 1 } 50%, 100% { opacity: 0 } }
+@keyframes wk-rise  { 0%, 55% { opacity: 0; transform: translateY(.4em) } 75%, 100% { opacity: 1; transform: translateY(0) } }
+
+.wk-still, .wk-still * { animation: none !important; }
+.wk-still .wk-pl { opacity: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .wk *, .wk { animation: none !important; transition: none !important; }
+  .wk-pl { opacity: 0; }
+}

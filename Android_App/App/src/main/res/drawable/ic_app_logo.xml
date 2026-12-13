@@ -1,7 +1,14 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp" android:height="108dp"
-    android:viewportWidth="24" android:viewportHeight="24">
-    <path android:fillColor="#0B2545" android:pathData="M0,0h24v24h-24z" />
-    <path android:fillColor="#F2B544" android:pathData="M12,4a8,8 0,1 0,5.7 13.7A6.2,6.2 0,0 1,12 4z" />
-    <path android:fillColor="#7FD3CF" android:pathData="M16,7l0.9,1.8 1.8,0.9 -1.8,0.9L16,12.4l-0.9,-1.8 -1.8,-0.9 1.8,-0.9z" />
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Warshtek app icon: hex nut + amber W whose wire breaks out to a spark, on ink. Generated from the 512-grid mark (Docs/Brand_Logos/Warshtek_Icon.svg). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp" android:viewportWidth="512" android:viewportHeight="512">
+    <path android:pathData="M0,0h512v512h-512z"><aapt:attr name="android:fillColor"><gradient android:type="radial" android:centerX="154" android:centerY="113" android:gradientRadius="486"><item android:offset="0" android:color="#FF18395A"/><item android:offset="0.55" android:color="#FF0F2236"/><item android:offset="1" android:color="#FF0A1724"/></gradient></aapt:attr></path>
+    <group>
+        <path android:pathData="M256,94 L401.5,178 L401.5,346 L256,430 L110.5,346 L110.5,178 Z"><aapt:attr name="android:fillColor"><gradient android:type="linear" android:startX="200" android:startY="94" android:endX="300" android:endY="430"><item android:offset="0" android:color="#FF1A4467"/><item android:offset="1" android:color="#FF0D2236"/></gradient></aapt:attr></path>
+        <path android:pathData="M388,170.2 L401.5,178 L401.5,346 L256,430 L110.5,346 L110.5,178 L256,94 L350,148.3" android:strokeWidth="22" android:strokeLineCap="round" android:strokeLineJoin="round"><aapt:attr name="android:strokeColor"><gradient android:type="linear" android:startX="88" android:startY="94" android:endX="424" android:endY="430"><item android:offset="0" android:color="#FF6EF0E4"/><item android:offset="0.45" android:color="#FF19C3B5"/><item android:offset="1" android:color="#FF0B7F7A"/></gradient></aapt:attr></path>
+        <path android:pathData="M344,204 L378,146 L430,146" android:strokeWidth="14" android:strokeLineCap="round" android:strokeLineJoin="round"><aapt:attr name="android:strokeColor"><gradient android:type="linear" android:startX="180" android:startY="140" android:endX="220" android:endY="340"><item android:offset="0" android:color="#FFFFD98A"/><item android:offset="0.55" android:color="#FFF2B544"/><item android:offset="1" android:color="#FFDE9026"/></gradient></aapt:attr></path>
+        <path android:pathData="M168,204 L212,336 L256,246 L300,336 L344,204" android:strokeWidth="36" android:strokeLineCap="round" android:strokeLineJoin="round"><aapt:attr name="android:strokeColor"><gradient android:type="linear" android:startX="180" android:startY="140" android:endX="220" android:endY="340"><item android:offset="0" android:color="#FFFFD98A"/><item android:offset="0.55" android:color="#FFF2B544"/><item android:offset="1" android:color="#FFDE9026"/></gradient></aapt:attr></path>
+        <path android:pathData="M404,146a40,40 0,1 1,80,0a40,40 0,1 1,-80,0"><aapt:attr name="android:fillColor"><gradient android:type="radial" android:centerX="444" android:centerY="146" android:gradientRadius="40"><item android:offset="0" android:color="#FFFFF4D6"/><item android:offset="0.45" android:color="#CCF2B544"/><item android:offset="1" android:color="#00F2B544"/></gradient></aapt:attr></path>
+        <path android:fillColor="#FFFFE2A0" android:strokeColor="#FFF2B544" android:strokeWidth="6" android:pathData="M426,146a18,18 0,1 1,36,0a18,18 0,1 1,-36,0"/>
+    </group>
 </vector>

@@ -11,6 +11,7 @@ import { Crypto_Service } from '../../Common/Security/Crypto_Service';
 import { currentTenant } from '../../Common/Tenant_Context/Tenant_Store';
 import { Fence, fenceCheck } from '../Station/Geo';
 import { Face_Service } from '../Workers/Face_Service';
+import { Ai_Data_Donation } from '../Ai/Ai_Data_Donation';
 
 export type Kind = 'in' | 'out';
 export interface Location_Input { lat: number; lng: number; accuracyM: number; mock: boolean }
@@ -73,6 +74,7 @@ export class Attendance_Service {
     @Inject(FACE_ANALYZER) private readonly analyzer: Face_Analyzer_Port,
     @Inject(APP_CONFIG) private readonly config: App_Config,
     private readonly notifier: Notifier,
+    private readonly donation: Ai_Data_Donation,
   ) {}
 
   /* ------------------------------------------------------------------------------------------- helpers */
@@ -265,6 +267,7 @@ export class Attendance_Service {
         policy: await this.policy(db),
         branches: await this.branchesOf(db, ctx.userId),
         template: await this.face.templateOf(db, ctx.tenantId, ctx.userId),
+        donateFaces: await this.donation.collectFaces(db, ctx.userId),     // station donates AND this worker agreed
       };
     });
 
@@ -283,14 +286,14 @@ export class Attendance_Service {
     else if (!prep.template || prep.template.engine === 'fake-1') {
       throw new Api_Error(HttpStatus.CONFLICT, 'FACE_REENROL_REQUIRED', 'Your face must be enrolled again with the new face check. Ask your manager.');
     } else {
-      analysis = await this.analyzer.analyze(frames, ctx.tenantId);
+      analysis = await this.analyzer.analyze(frames, ctx.tenantId, { crops: prep.donateFaces });
       this.decideFace(attempt, analysis, prep.direction, prep.template.vector);
     }
     frames.forEach((f) => f.fill(0));                       // drop the frames as soon as they are read
     attempt.ms = Date.now() - started;
 
     // 3. keep the attempt (always) and, when accepted, open or close the record
-    return this.db.inCurrentTenant(async (db) => {
+    const answer = await this.db.inCurrentTenant(async (db) => {
       const tz = await this.timeZone(db, ctx.tenantId);
       let record: Record_Row | null = null;
       if (attempt.result === 'accepted') {
@@ -321,10 +324,16 @@ export class Attendance_Service {
             distanceM: attempt.distanceM === null ? null : Math.round(attempt.distanceM) },
           challenge: attempt.challengePassed ?? null, liveness: analysis?.liveness.outcome ?? null, faceMatched: attempt.faceMatched ?? null,
         },
-        models: analysis ? { face: analysis.versions.face, liveness: analysis.versions.liveness, livenessReleaseReady: analysis.versions.livenessReleaseReady } : null,
+        models: analysis ? { face: analysis.versions.face, liveness: analysis.versions.liveness, livenessReleaseReady: analysis.versions.livenessReleaseReady,
+          livenessProductionReady: analysis.versions.livenessProductionReady ?? false } : null,
         ms: attempt.ms,
       };
     });
+    // 4. consented training data: face crops only, kept in the background (never delays or changes the answer)
+    if (prep.donateFaces && analysis) {
+      void this.donation.stageFaces(ctx.tenantId, ctx.userId, analysis, { result: attempt.result, reason: attempt.reason, faceMatched: attempt.faceMatched ?? null }, this.db);
+    }
+    return answer;
   }
 
   private integrity(input?: Integrity_Input): 'ok' | 'unverified' | 'failed' {

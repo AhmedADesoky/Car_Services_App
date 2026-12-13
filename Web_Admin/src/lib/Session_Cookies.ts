@@ -25,7 +25,7 @@ export async function setSession(accessToken: string, refreshToken: string, expi
 
 export async function setStepToken(name: 'setup' | 'mfa', token: string): Promise<void> {
   const jar = await cookies();
-  jar.set(COOKIE[name], token, { ...base, maxAge: name === 'setup' ? 15 * 60 : 5 * 60 });
+  jar.set(COOKIE[name], token, { ...base, maxAge: name === 'setup' ? 15 * 60 : 10 * 60 });
 }
 
 export async function clearAll(): Promise<void> {

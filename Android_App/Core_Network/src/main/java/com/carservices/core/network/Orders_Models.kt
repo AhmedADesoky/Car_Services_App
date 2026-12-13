@@ -178,10 +178,21 @@ data class DeletedResponse(val id: String, val deleted: Boolean = true)
 /* ------------------------------------------------------------------ pilot plate photos */
 
 @Serializable
-data class AiConsent(val plateTraining: Boolean = false, val textVersion: String = "plate-training-v1", val setAt: String? = null)
+data class AiConsent(
+    val plateTraining: Boolean = false, val textVersion: String = "plate-training-v1", val setAt: String? = null,
+    /** Donation to Warshtek's anonymised training pool (plates + face crops of workers who agree themselves). */
+    val dataDonation: Boolean = false, val donationTextVersion: String = "ai-data-v1", val donationSetAt: String? = null,
+)
 
 @Serializable
-data class AiConsentRequest(val plateTraining: Boolean, val acceptText: String? = null)
+data class AiConsentRequest(val plateTraining: Boolean, val acceptText: String? = null, val dataDonation: Boolean? = null, val acceptDonationText: String? = null)
+
+/** The worker's OWN choice to donate check-in face crops (only when the station donates). */
+@Serializable
+data class FaceDataConsent(val granted: Boolean = false, val setAt: String? = null, val textVersion: String = "face-data-v1", val stationDonates: Boolean = false)
+
+@Serializable
+data class FaceDataConsentRequest(val granted: Boolean, val acceptText: String? = null)
 
 @Serializable
 data class TrainingUpload(val sampleId: String, val uploadUrl: String, val contentType: String = "image/jpeg")

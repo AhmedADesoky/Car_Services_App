@@ -1,4 +1,5 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Module, Patch, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Module, Patch, Post, Put, Query, Req } from '@nestjs/common';
+import type { Request } from 'express';
 import { PoolClient } from 'pg';
 import { z } from 'zod';
 import { Station_Audit } from '../../Common/Audit/Station_Audit';
@@ -7,6 +8,8 @@ import { Db_Client } from '../../Common/Database/Db_Client';
 import { Api_Error } from '../../Common/Errors/Problem_Json_Filter';
 import { Notifier } from '../../Common/Notify/Notifier';
 import { Plan_Limits } from '../../Common/Plans/Plan_Limits';
+import { checkLogo, logoUrl, storeLogo } from '../../Common/Storage/Station_Logo';
+import { Storage_Service } from '../../Common/Storage/Storage_Service';
 import { currentTenant } from '../../Common/Tenant_Context/Tenant_Store';
 import { parseBody } from '../../Common/Validation/Zod_Body';
 
@@ -18,7 +21,7 @@ const Read_Schema = z.union([
   z.object({ all: z.literal(true) }).strict(),
 ]);
 const Push_Schema = z.object({ platform: z.enum(['android', 'ios']), token: z.string().min(20).max(4096).regex(/^[\w:.\-]+$/) }).strict();
-const Notify_Prefs = z.object({ orderReady: z.boolean(), lateCheckIn: z.boolean(), refunds: z.boolean(), drawerReminder: z.boolean() }).partial().strict();
+const Notify_Prefs = z.object({ orderReady: z.boolean(), lateCheckIn: z.boolean(), refunds: z.boolean(), drawerReminder: z.boolean(), aiModels: z.boolean() }).partial().strict();
 const Settings_Schema = z.object({
   version: z.number().int().min(0).optional(),
   receiptLogo: z.boolean().optional(),
@@ -27,7 +30,7 @@ const Settings_Schema = z.object({
 }).strict();
 const Grant_Schema = z.object({ minutes: z.union([z.literal(30), z.literal(120), z.literal(1440)]), readOnly: z.boolean().default(true), includeMoney: z.boolean().default(false) }).strict();
 
-const DEFAULT_PREFS = { receiptLogo: true, askRating: false, notify: { orderReady: true, lateCheckIn: true, refunds: true, drawerReminder: true } };
+const DEFAULT_PREFS = { receiptLogo: true, askRating: false, notify: { orderReady: true, lateCheckIn: true, refunds: true, drawerReminder: true, aiModels: true } };
 type Prefs = typeof DEFAULT_PREFS;
 
 /**
@@ -36,7 +39,7 @@ type Prefs = typeof DEFAULT_PREFS;
 @Controller()
 export class System_Controller {
   constructor(private readonly db: Db_Client, private readonly audit: Station_Audit, private readonly notifier: Notifier,
-              private readonly limits: Plan_Limits) {}
+              private readonly limits: Plan_Limits, private readonly storage: Storage_Service) {}
 
   /* ----------------------------------------------------------------------------------- S5 notifications */
 
@@ -155,6 +158,45 @@ export class System_Controller {
     });
   }
 
+  /* ------------------------------------------------------------------------------------------ station logo */
+
+  @Get('station/logo') @Any_User()
+  logo() {
+    return this.db.inCurrentTenant((db) => this.readLogo(db));
+  }
+
+  /** The owner uploads the station logo as raw PNG/JPEG bytes (the app sends a 512 px square). */
+  @Put('station/logo') @Requires('settings.manage')
+  async uploadLogo(@Req() req: Request) {
+    const logo = checkLogo(req.body);
+    const ctx = currentTenant();
+    const path = await storeLogo(this.storage, ctx.tenantId, logo);
+    return this.db.inCurrentTenant(async (db) => {
+      const { rows: [r] } = await db.query<{ old: string | null }>(`SELECT app.set_station_logo($1) AS old`, [path]);
+      await this.audit.record(db, ctx.tenantId, { action: 'station.logo_update', targetType: 'station', targetId: null, details: { bytes: logo.bytes.length, type: logo.type } });
+      if (r.old && r.old !== path) await this.storage.remove([r.old]).catch(() => undefined);
+      return this.readLogo(db);
+    });
+  }
+
+  @Delete('station/logo') @Requires('settings.manage') @HttpCode(200)
+  removeLogo() {
+    const ctx = currentTenant();
+    return this.db.inCurrentTenant(async (db) => {
+      const { rows: [r] } = await db.query<{ old: string | null }>(`SELECT app.set_station_logo(NULL) AS old`);
+      await this.audit.record(db, ctx.tenantId, { action: 'station.logo_remove', targetType: 'station', targetId: null, details: {} });
+      if (r.old) await this.storage.remove([r.old]).catch(() => undefined);
+      return { logoUrl: null, updatedAt: null };
+    });
+  }
+
+  private async readLogo(db: PoolClient) {
+    const ctx = currentTenant();
+    const { rows: [t] } = await db.query<{ logo_uri: string | null; logo_updated_at: Date | null }>(
+      `SELECT logo_uri, logo_updated_at FROM app.tenants WHERE id = $1`, [ctx.tenantId]);
+    return { logoUrl: await logoUrl(this.storage, t?.logo_uri), updatedAt: t?.logo_uri ? t.logo_updated_at : null };
+  }
+
   private async readSettings(db: PoolClient) {
     const ctx = currentTenant();
     const { rows: [s] } = await db.query<{ preferences: Partial<Prefs> | null; version: number }>(
@@ -179,9 +221,16 @@ export class System_Controller {
       const { rows: [scans] } = await db.query<{ n: number }>(
         `SELECT count(*)::int AS n FROM app.plate_scans WHERE created_at >= date_trunc('month', now())`);
       const scanLimit = p.limits.plate_scans_month == null ? null : Number(p.limits.plate_scans_month);
+      // the features this station subscribed to (names in both languages + monthly price), in catalogue order
+      const { rows: features } = await db.query<{ code: string; name_en: string; name_ar: string; price_monthly: string }>(
+        `SELECT f.code, f.name_en, f.name_ar, f.price_monthly FROM app.plan_features f WHERE f.code = ANY($1::text[]) ORDER BY f.sort_order, f.code`,
+        [ctx.features]);
+      const featuresPrice = features.reduce((sum, f) => sum + Number(f.price_monthly), 0);
       return {
         plan: { code: p.code, name: p.name, priceMonthly: Number(p.price_monthly), currency: p.currency },
-        status: p.status, customRoles: p.limits.custom_roles === true || p.code !== 'basic',
+        features: features.map((f) => ({ code: f.code, nameEn: f.name_en, nameAr: f.name_ar, priceMonthly: Number(f.price_monthly) })),
+        totalMonthly: Math.round((Number(p.price_monthly) + featuresPrice) * 1000) / 1000,
+        status: p.status, customRoles: p.limits.custom_roles === true,
         usage: {
           workers: await this.limits.usage(db, ctx.tenantId, 'workers'),
           branches: await this.limits.usage(db, ctx.tenantId, 'branches'),

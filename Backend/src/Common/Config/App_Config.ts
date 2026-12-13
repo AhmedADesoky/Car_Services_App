@@ -19,6 +19,8 @@ const Env_Schema = z.object({
   // Headless Chrome / Chromium used to print receipt PDFs (Arabic shaping is right only in a real browser engine).
   // Unset = receipts are sent as WhatsApp text without a PDF.
   CHROME_PATH: z.string().optional(),
+  // Version of the platform plate package the Inference Service serves by default (phase 9: base of station fine-tunes).
+  PLATE_PLATFORM_VERSION: z.string().regex(/^[0-9A-Za-z.\-]{1,40}$/).default('2.1.0-kw'),
   INFERENCE_TIMEOUT_MS: z.coerce.number().int().min(500).max(30_000).default(4000),
   // Phase 6 check-in. Face frames go to the Inference Service (/face/analyze); a check-in burst takes longer than a plate.
   FACE_TIMEOUT_MS: z.coerce.number().int().min(1000).max(30_000).default(6000),

@@ -2,7 +2,7 @@ import type { Locale } from '@/config/Brand_Config';
 
 const en = {
   dir: 'ltr' as 'ltr' | 'rtl',
-  meta: { title: 'GarageOS — run every bay like clockwork', description: 'One app for vehicle service stations: plate scanning, orders, WhatsApp receipts, face check-in and a private, isolated system for every station. Android and iOS, Arabic and English.' },
+  meta: { title: 'Warshtek — run every bay like clockwork', description: 'One app for vehicle service stations: plate scanning, orders, WhatsApp receipts, face check-in and a private, isolated system for every station. Android and iOS, Arabic and English.' },
   nav: { how: 'How it works', features: 'Features', security: 'Privacy', plans: 'Plans', faq: 'Ask AI', cta: 'Request your station', lang: 'العربية' },
   hero: {
     eyebrow: 'For vehicle service stations in Kuwait',
@@ -40,22 +40,27 @@ const en = {
     walls: ['Your login carries your station', 'Every request is checked', 'The database refuses other stations', 'Your own encryption key', 'Private files and cache', 'Your own AI model', 'Audited staff access'],
   },
   plans: {
-    eyebrow: 'Plans', title: 'Start small. Grow to every branch.', note: 'Prices are confirmed with you after the request — they depend on branches and workers.', cta: 'Request this plan', popular: 'Most chosen',
-    items: [
-      { code: 'basic', name: 'Basic', who: 'One workshop', points: ['1 branch', 'Up to 10 workers', '3,000 plate scans / month', 'Excel export', 'Platform AI model'] },
-      { code: 'pro', name: 'Pro', who: 'Growing stations', points: ['Up to 5 branches', 'Up to 50 workers', '15,000 plate scans / month', 'Custom roles', 'Your own fine-tuned plate model (quarterly)'] },
-      { code: 'enterprise', name: 'Enterprise', who: 'Chains', points: ['Unlimited branches and workers', 'Custom plate-scan volume', 'Monthly AI fine-tuning', 'Optional dedicated database', 'Custom data retention'] },
-    ],
+    eyebrow: 'Plans', title: 'Pay for your size. Add only what you need.', note: 'Pick a plan by how many workers and branches you have, then add only the features your station uses. Your app shows exactly those.',
+    cta: 'Request this plan', popular: 'Most chosen', perMonth: '/ month', priceOnRequest: 'Price confirmed with you', from: 'Base price',
+    workers: 'Up to {n} workers', workersAll: 'Unlimited workers', branches: 'Up to {n} branches', branchesAll: 'Unlimited branches', branchOne: '1 branch',
+    scans: '{n} plate scans / month', scansAll: 'Unlimited plate scans', fineTune: { quarterly: 'Own AI model, retrained every 3 months', monthly: 'Own AI model, retrained monthly' },
+    customRoles: 'Custom roles', featuresTitle: 'Features you add', featuresNote: 'Each feature is switched on only for stations that choose it.',
+    needsPlan: 'Needs a plan with AI training', unavailable: 'Plans are being updated. Send a request and our team will call you with prices.',
   },
   form: {
     eyebrow: 'Request your station', title: 'Tell us about your station', text: 'Our team reviews every request and contacts you. When it is approved, the owner receives a private activation link.',
-    steps: ['Your business', 'Size & plan', 'Contact'],
-    stepHints: ['Name and governorate', 'Branches, workers and plan', 'Who should we call?'],
+    steps: ['Your business', 'Plan & features', 'Contact'],
+    stepHints: ['Name and governorate', 'Size, plan and features', 'Where do we send the activation link?'],
     ticket: 'Your request', ticketEmpty: 'Start typing, your request builds itself here.', perks: ['No payment now', 'Reviewed by a person', 'Private activation link'],
     businessName: 'Business name (English)', businessNameAr: 'Business name (Arabic)', city: 'Governorate', branches: 'Branches', workers: 'Workers', plan: 'Plan',
-    contactName: 'Your name', phone: 'Mobile number', email: 'Email (optional)', message: 'Anything else? (optional)',
+    contactName: 'Your name', phone: 'Mobile number', email: 'Email (the activation link is sent here)', message: 'Anything else? (optional)',
+    ph: {
+      businessName: 'e.g. Al-Nour Auto Service', businessNameAr: 'مثال: النور لخدمة السيارات', contactName: 'Full name as on your civil ID',
+      phone: '+965 5XXX XXXX', email: 'name@yourcompany.com', message: 'Opening hours, the services you offer, the best time to call…',
+    },
+    features: 'Features you want', suggested: 'Fits your size', estimate: 'Estimated monthly total', estimateNote: 'Confirmed by our team before anything starts.', planTooSmall: 'This plan is smaller than your station.',
     next: 'Next', back: 'Back', submit: 'Send request', sending: 'Sending…',
-    successTitle: 'Request received', successText: 'Thank you. Our team will call you soon. Nothing is created until we review it together.',
+    successTitle: 'Request received', successText: 'Thank you. Our team will call you soon. When your station is approved, the activation link is emailed to you.',
     errorGeneric: 'Could not send. Check your connection and try again.', errorRate: 'Too many requests from this network. Try again in a few minutes.',
   },
   faq: {
@@ -69,9 +74,9 @@ const en = {
     ],
   },
   assistant: {
-    eyebrow: 'Ask anything', title: 'Your questions, answered in seconds.', text: 'Our AI assistant knows GarageOS inside out — plans, plate scanning, check-in, privacy, how to start. Ask in Arabic or English.',
-    name: 'GarageOS assistant', status: 'Online · replies instantly', offline: 'Quick answers', placeholder: 'Ask about plans, check-in, privacy…', send: 'Send', clear: 'New chat',
-    hello: 'Hi! I can explain how GarageOS works for your station. What would you like to know?',
+    eyebrow: 'Ask anything', title: 'Your questions, answered in seconds.', text: 'Our AI assistant knows Warshtek inside out — plans, plate scanning, check-in, privacy, how to start. Ask in Arabic or English.',
+    name: 'Warshtek assistant', status: 'Online · replies instantly', offline: 'Quick answers', placeholder: 'Ask about plans, check-in, privacy…', send: 'Send', clear: 'New chat',
+    hello: 'Hi! I can explain how Warshtek works for your station. What would you like to know?',
     suggestions: ['Which plan fits 3 branches?', 'Can workers fake attendance?', 'Who can see my revenue?', 'How do I get started?'],
     disclaimer: 'AI answers can be imperfect. Prices are always confirmed by our team.', error: 'I couldn’t reach the assistant. Here is the closest answer I know:', busy: 'Too many questions from this network. Wait a few minutes.',
     fallback: 'I don’t have that answer offline. Send a station request and our team will call you.',
@@ -84,7 +89,7 @@ const en = {
   },
   activate: {
     title: 'Activate your owner account', checking: 'Checking your link…', invalid: 'This link is invalid, already used or expired. Ask us to send a new one.',
-    station: 'Station', username: 'Your username', password: 'Choose a password', confirm: 'Confirm password', submit: 'Activate my account',
+    station: 'Station', username: 'Your username', password: 'Choose a password', confirm: 'Confirm password', passwordPh: 'Create a strong password', confirmPh: 'Type the same password again', submit: 'Activate my account',
     rules: ['At least 10 characters', 'Mix of letters, numbers and symbols', 'Not your username'], mismatch: 'Passwords do not match',
     doneTitle: 'Your station is ready', doneText: 'Open the app on your phone, enter the station code and sign in with your username and new password. You will set up 2-step verification there.',
     code: 'Station code',
@@ -95,7 +100,7 @@ export type Dictionary = typeof en;
 
 const ar: Dictionary = {
   dir: 'rtl',
-  meta: { title: 'جراج أو إس — أدِر كل ورشة بدقة الساعة', description: 'تطبيق واحد لمحطات خدمة السيارات: قراءة اللوحات، الطلبات، إيصالات واتساب، الحضور بالوجه، ونظام خاص ومعزول لكل محطة. أندرويد وآيفون، عربي وإنجليزي.' },
+  meta: { title: 'ورشتك — أدِر كل ورشة بدقة الساعة', description: 'تطبيق واحد لمحطات خدمة السيارات: قراءة اللوحات، الطلبات، إيصالات واتساب، الحضور بالوجه، ونظام خاص ومعزول لكل محطة. أندرويد وآيفون، عربي وإنجليزي.' },
   nav: { how: 'كيف يعمل', features: 'المميزات', security: 'الخصوصية', plans: 'الباقات', faq: 'اسأل المساعد', cta: 'اطلب محطتك', lang: 'English' },
   hero: {
     eyebrow: 'لمحطات خدمة السيارات في الكويت',
@@ -133,22 +138,27 @@ const ar: Dictionary = {
     walls: ['دخولك يحمل محطتك', 'كل طلب يُفحص', 'قاعدة البيانات ترفض المحطات الأخرى', 'مفتاح تشفير خاص بك', 'ملفات وذاكرة خاصة', 'نموذج ذكاء خاص بك', 'وصول موظفين مُراقَب'],
   },
   plans: {
-    eyebrow: 'الباقات', title: 'ابدأ صغيراً. وتوسع لكل الفروع.', note: 'الأسعار تُحدد معك بعد الطلب — حسب عدد الفروع والعمال.', cta: 'اطلب هذه الباقة', popular: 'الأكثر اختياراً',
-    items: [
-      { code: 'basic', name: 'أساسية', who: 'ورشة واحدة', points: ['فرع واحد', 'حتى 10 عمال', '3,000 قراءة لوحة شهرياً', 'تصدير إكسل', 'نموذج الذكاء العام'] },
-      { code: 'pro', name: 'احترافية', who: 'محطات تنمو', points: ['حتى 5 فروع', 'حتى 50 عاملاً', '15,000 قراءة لوحة شهرياً', 'أدوار مخصصة', 'نموذج لوحات مدرب لمحطتك (كل ربع سنة)'] },
-      { code: 'enterprise', name: 'مؤسسات', who: 'سلاسل المحطات', points: ['فروع وعمال بلا حدود', 'حجم قراءات حسب الاتفاق', 'تدريب شهري للذكاء', 'قاعدة بيانات مخصصة اختيارية', 'مدة احتفاظ بالبيانات حسب الطلب'] },
-    ],
+    eyebrow: 'الباقات', title: 'ادفع حسب حجمك. وأضف ما تحتاجه فقط.', note: 'اختر الباقة حسب عدد العمال والفروع، ثم أضف المميزات التي تستخدمها محطتك فقط. تطبيقك يعرض هذه المميزات فقط.',
+    cta: 'اطلب هذه الباقة', popular: 'الأكثر اختياراً', perMonth: '/ شهرياً', priceOnRequest: 'السعر يُحدد معك', from: 'السعر الأساسي',
+    workers: 'عدد العمال: حتى {n}', workersAll: 'عدد غير محدود من العمال', branches: 'حتى {n} فروع', branchesAll: 'فروع بلا حدود', branchOne: 'فرع واحد',
+    scans: '{n} قراءة لوحة شهرياً', scansAll: 'قراءات لوحات بلا حدود', fineTune: { quarterly: 'نموذج ذكاء خاص يُدرّب كل 3 أشهر', monthly: 'نموذج ذكاء خاص يُدرّب شهرياً' },
+    customRoles: 'أدوار مخصصة', featuresTitle: 'المميزات التي تضيفها', featuresNote: 'كل ميزة تُفعّل فقط للمحطات التي تختارها.',
+    needsPlan: 'تحتاج باقة تشمل تدريب الذكاء', unavailable: 'يتم تحديث الباقات الآن. أرسل طلبك وسيتصل بك فريقنا بالأسعار.',
   },
   form: {
     eyebrow: 'اطلب محطتك', title: 'أخبرنا عن محطتك', text: 'فريقنا يراجع كل طلب ويتواصل معك. عند الموافقة يصل للمالك رابط تفعيل خاص.',
-    steps: ['نشاطك', 'الحجم والباقة', 'التواصل'],
-    stepHints: ['الاسم والمحافظة', 'الفروع والعمال والباقة', 'من نتصل به؟'],
+    steps: ['نشاطك', 'الباقة والمميزات', 'التواصل'],
+    stepHints: ['الاسم والمحافظة', 'الحجم والباقة والمميزات', 'أين نرسل رابط التفعيل؟'],
     ticket: 'طلبك', ticketEmpty: 'ابدأ الكتابة، وسيتكوّن طلبك هنا.', perks: ['بدون دفع الآن', 'مراجعة بشرية', 'رابط تفعيل خاص'],
     businessName: 'اسم النشاط (إنجليزي)', businessNameAr: 'اسم النشاط (عربي)', city: 'المحافظة', branches: 'الفروع', workers: 'العمال', plan: 'الباقة',
-    contactName: 'اسمك', phone: 'رقم الهاتف', email: 'البريد الإلكتروني (اختياري)', message: 'أي تفاصيل أخرى؟ (اختياري)',
+    contactName: 'اسمك', phone: 'رقم الهاتف', email: 'البريد الإلكتروني (يُرسل إليه رابط التفعيل)', message: 'أي تفاصيل أخرى؟ (اختياري)',
+    ph: {
+      businessName: 'e.g. Al-Nour Auto Service', businessNameAr: 'مثال: النور لخدمة السيارات', contactName: 'الاسم الكامل كما في البطاقة المدنية',
+      phone: '+965 5XXX XXXX', email: 'name@yourcompany.com', message: 'ساعات العمل، الخدمات التي تقدمها، أفضل وقت للاتصال…',
+    },
+    features: 'المميزات التي تريدها', suggested: 'تناسب حجمك', estimate: 'الإجمالي الشهري التقديري', estimateNote: 'يؤكده فريقنا قبل أن يبدأ أي شيء.', planTooSmall: 'هذه الباقة أصغر من حجم محطتك.',
     next: 'التالي', back: 'رجوع', submit: 'إرسال الطلب', sending: 'جارٍ الإرسال…',
-    successTitle: 'تم استلام طلبك', successText: 'شكراً لك. سيتواصل معك فريقنا قريباً. لا يتم إنشاء أي شيء قبل مراجعته معك.',
+    successTitle: 'تم استلام طلبك', successText: 'شكراً لك. سيتواصل معك فريقنا قريباً. عند الموافقة على محطتك يصلك رابط التفعيل على بريدك الإلكتروني.',
     errorGeneric: 'تعذّر الإرسال. تحقق من الاتصال وحاول مرة أخرى.', errorRate: 'طلبات كثيرة من هذه الشبكة. حاول بعد دقائق.',
   },
   faq: {
@@ -162,9 +172,9 @@ const ar: Dictionary = {
     ],
   },
   assistant: {
-    eyebrow: 'اسأل أي شيء', title: 'أسئلتك، بإجابة في ثوانٍ.', text: 'مساعدنا الذكي يعرف GarageOS بالتفصيل — الباقات، قراءة اللوحات، الحضور، الخصوصية، وكيف تبدأ. اسأل بالعربي أو الإنجليزي.',
-    name: 'مساعد GarageOS', status: 'متصل · يرد فوراً', offline: 'إجابات سريعة', placeholder: 'اسأل عن الباقات، الحضور، الخصوصية…', send: 'إرسال', clear: 'محادثة جديدة',
-    hello: 'أهلاً وسهلاً! أستطيع أن أشرح لك كيف يعمل GarageOS في محطتك. ماذا تود أن تعرف؟',
+    eyebrow: 'اسأل أي شيء', title: 'أسئلتك، بإجابة في ثوانٍ.', text: 'مساعدنا الذكي يعرف ورشتك بالتفصيل — الباقات، قراءة اللوحات، الحضور، الخصوصية، وكيف تبدأ. اسأل بالعربي أو الإنجليزي.',
+    name: 'مساعد ورشتك', status: 'متصل · يرد فوراً', offline: 'إجابات سريعة', placeholder: 'اسأل عن الباقات، الحضور، الخصوصية…', send: 'إرسال', clear: 'محادثة جديدة',
+    hello: 'أهلاً وسهلاً! أستطيع أن أشرح لك كيف يعمل ورشتك في محطتك. ماذا تود أن تعرف؟',
     suggestions: ['أي باقة تناسب ٣ فروع؟', 'هل يستطيع العامل التلاعب بالحضور؟', 'من يستطيع رؤية إيراداتي؟', 'كيف أبدأ؟'],
     disclaimer: 'إجابات الذكاء الاصطناعي قد لا تكون دقيقة دائماً. الأسعار يؤكدها فريقنا.', error: 'تعذّر الوصول للمساعد. هذه أقرب إجابة أعرفها:', busy: 'أسئلة كثيرة من هذه الشبكة. انتظر بضع دقائق.',
     fallback: 'لا أملك هذه الإجابة بدون اتصال. أرسل طلب محطتك وسيتصل بك فريقنا.',
@@ -177,7 +187,7 @@ const ar: Dictionary = {
   },
   activate: {
     title: 'فعّل حساب المالك', checking: 'جارٍ التحقق من الرابط…', invalid: 'هذا الرابط غير صالح أو مستخدم أو منتهي. اطلب منا رابطاً جديداً.',
-    station: 'المحطة', username: 'اسم المستخدم', password: 'اختر كلمة مرور', confirm: 'أكد كلمة المرور', submit: 'فعّل حسابي',
+    station: 'المحطة', username: 'اسم المستخدم', password: 'اختر كلمة مرور', confirm: 'أكد كلمة المرور', passwordPh: 'أنشئ كلمة مرور قوية', confirmPh: 'اكتب كلمة المرور نفسها مرة أخرى', submit: 'فعّل حسابي',
     rules: ['10 أحرف على الأقل', 'مزيج من حروف وأرقام ورموز', 'لا تحتوي على اسم المستخدم'], mismatch: 'كلمتا المرور غير متطابقتين',
     doneTitle: 'محطتك جاهزة', doneText: 'افتح التطبيق على هاتفك، أدخل كود المحطة وسجّل الدخول باسم المستخدم وكلمة المرور الجديدة. ستفعّل التحقق بخطوتين هناك.',
     code: 'كود المحطة',

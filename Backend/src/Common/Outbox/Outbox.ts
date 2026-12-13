@@ -4,7 +4,7 @@ import { Db_Client } from '../Database/Db_Client';
 import { Outgoing_Message, sendMessage } from '../Messaging/Messaging';
 import { Crypto_Service } from '../Security/Crypto_Service';
 
-export type Outbox_Topic = 'message.send' | 'receipt.render' | 'push.send';
+export type Outbox_Topic = 'message.send' | 'receipt.render' | 'push.send' | 'ai.notify';
 const PURPOSE = 'outbox';
 const MAX_ATTEMPTS = 8;
 const LEASE_SECONDS = 60;

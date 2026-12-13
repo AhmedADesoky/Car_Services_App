@@ -3,6 +3,7 @@ package com.carservices.feature.station
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -348,6 +349,7 @@ fun SettingsScreen(nav: StationNav, repo: StationRepository) {
 
     CarPage(title = Screen.Settings.title(), onBack = nav::back) {
         item { ErrorNote(error) }
+        repo.logo?.let { cache -> item { SectionTitle(l("Brand", "الهوية")) }; item { StationLogoCard(cache) } }
         val st = s
         if (st != null) {
             item { SectionTitle(l("Receipts", "الإيصالات")) }
@@ -364,6 +366,7 @@ fun SettingsScreen(nav: StationNav, repo: StationRepository) {
                     ToggleRow(l("Late check-in", "حضور متأخر"), l("To who sees attendance", "لمن يرى الحضور"), Icons.Outlined.Schedule, st.notify.lateCheckIn) { if (!busy) notify { p -> p.copy(lateCheckIn = it) } }
                     ToggleRow(l("Refunds", "المرتجعات"), l("To finance", "للمالية"), Icons.AutoMirrored.Outlined.Undo, st.notify.refunds) { if (!busy) notify { p -> p.copy(refunds = it) } }
                     ToggleRow(l("Cash drawer not closed", "الخزينة لم تُغلق"), l("Next morning", "صباح اليوم التالي"), Icons.Outlined.Payments, st.notify.drawerReminder) { if (!busy) notify { p -> p.copy(drawerReminder = it) } }
+                    ToggleRow(l("Plate model updates", "تحديثات نموذج اللوحات"), l("New model ready, accuracy drop - to the owner", "نموذج جديد جاهز، انخفاض الدقة - للمالك"), Icons.Outlined.AutoAwesome, st.notify.aiModels) { if (!busy) notify { p -> p.copy(aiModels = it) } }
                 }
             }
             item { SectionTitle(l("Connections", "الاتصالات")) }
@@ -405,7 +408,7 @@ fun PlanScreen(nav: StationNav, repo: StationRepository) {
                 Text(l("Current plan", "الباقة الحالية"), color = CarColors.TealGlow, style = MaterialTheme.typography.labelMedium)
                 BigNumber(plan.plan.name, Color.White, 34)
                 Text(
-                    if (plan.plan.priceMonthly > 0) l("%.3f %s / month".format(plan.plan.priceMonthly, plan.plan.currency), "%.3f %s شهرياً".format(plan.plan.priceMonthly, plan.plan.currency))
+                    if (plan.totalMonthly > 0) l("%.3f %s / month".format(plan.totalMonthly, plan.plan.currency), "%.3f %s شهرياً".format(plan.totalMonthly, plan.plan.currency))
                     else l("Status: ${plan.status}", "الحالة: ${plan.status}"),
                     color = Color.White.copy(alpha = 0.6f))
             }
@@ -418,7 +421,17 @@ fun PlanScreen(nav: StationNav, repo: StationRepository) {
                 KeyValue(l("Custom roles", "أدوار مخصصة"), if (plan.customRoles) l("Included", "متاحة") else l("Pro plan and above", "في باقة Pro وأعلى"))
             }
         }
-        item { Text(l("To change the plan, contact GarageOS support.", "لتغيير الباقة تواصل مع دعم GarageOS."), color = CarColors.TextSecondary, style = MaterialTheme.typography.bodyMedium) }
+        item {
+            GlassCard {
+                Text(l("Your features", "مميزاتك"), style = MaterialTheme.typography.titleMedium, color = CarColors.NavyInk)
+                Spacer(Modifier.height(6.dp))
+                if (plan.features.isEmpty()) Text(l("Core features only.", "المميزات الأساسية فقط."), color = CarColors.TextSecondary)
+                plan.features.forEach { f ->
+                    KeyValue(l(f.nameEn, f.nameAr), if (f.priceMonthly > 0) "%.3f %s".format(f.priceMonthly, plan.plan.currency) else l("Included", "مشمولة"))
+                }
+            }
+        }
+        item { Text(l("To add a feature or change the plan, contact Warshtek support.", "لإضافة ميزة أو تغيير الباقة تواصل مع دعم ورشتك."), color = CarColors.TextSecondary, style = MaterialTheme.typography.bodyMedium) }
     }
 }
 
@@ -461,8 +474,8 @@ fun AiScreen(nav: StationNav, repo: StationRepository) {
             GlassCard {
                 Text(l("Help improve plate reading", "ساعد في تحسين قراءة اللوحات"), style = MaterialTheme.typography.titleMedium, color = CarColors.NavyInk)
                 Spacer(Modifier.height(6.dp))
-                Text(l("When ON, after a worker confirms a scanned plate, that one photo and the confirmed plate are shared with GarageOS to train the Kuwaiti plate model. Photos are stored privately, used only for training, and you can switch this OFF at any time - photos not used yet are deleted at once. Tell your customers (sign at the entrance).",
-                       "عند التفعيل، بعد أن يؤكد العامل لوحة ممسوحة، تُشارك تلك الصورة واللوحة المؤكدة مع GarageOS لتدريب نموذج اللوحات الكويتية. تُحفظ الصور بشكل خاص وتُستخدم للتدريب فقط، ويمكنك الإيقاف في أي وقت - تُحذف الصور غير المستخدمة فوراً. أبلغ عملاءك (لافتة عند المدخل)."),
+                Text(l("When ON, after a worker confirms a scanned plate, that one photo and the confirmed plate are shared with Warshtek to train the Kuwaiti plate model. Photos are stored privately, used only for training, and you can switch this OFF at any time - photos not used yet are deleted at once. Tell your customers (sign at the entrance).",
+                       "عند التفعيل، بعد أن يؤكد العامل لوحة ممسوحة، تُشارك تلك الصورة واللوحة المؤكدة مع ورشتك لتدريب نموذج اللوحات الكويتية. تُحفظ الصور بشكل خاص وتُستخدم للتدريب فقط، ويمكنك الإيقاف في أي وقت - تُحذف الصور غير المستخدمة فوراً. أبلغ عملاءك (لافتة عند المدخل)."),
                     color = CarColors.TextSecondary, style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(6.dp))
                 ToggleRow(l("Share plate photos for training", "مشاركة صور اللوحات للتدريب"), s.consent.setAt?.let { l("Changed ${shortDate(it)} · text ${s.consent.textVersion}", "تم التغيير ${shortDate(it)} · النص ${s.consent.textVersion}") },
@@ -470,7 +483,134 @@ fun AiScreen(nav: StationNav, repo: StationRepository) {
                 ErrorNote(s.error)
             }
         }
-        item { Text(l("Your own station model (trained on your corrections) comes in phase 9.", "نموذج خاص بمحطتك (مدرب على تصحيحاتك) يأتي في المرحلة ٩."), color = CarColors.TextSecondary, style = MaterialTheme.typography.labelMedium) }
+        item {
+            GlassCard {
+                Text(l("Help improve Warshtek", "ساعد في تحسين ورشتك"), style = MaterialTheme.typography.titleMedium, color = CarColors.NavyInk)
+                Spacer(Modifier.height(6.dp))
+                Text(l("When ON, Warshtek may add your shared plate photos to its anonymised training pool, and - only for workers who agree on their own phone - small face pictures from check-ins. The pool never keeps your station's name, workers' names, branches, location or exact times. It is used only to train Warshtek's AI. Switch it OFF at any time: everything not used in training yet is deleted at once.",
+                       "عند التفعيل، يمكن لورشتك إضافة صور اللوحات التي تشاركها إلى مجموعة بيانات تدريب مجهولة الهوية، وصور وجه صغيرة من تسجيل الحضور فقط للعمال الذين يوافقون من هواتفهم. لا تحفظ المجموعة اسم محطتك أو أسماء العمال أو الفروع أو الموقع أو الأوقات الدقيقة. تُستخدم فقط لتدريب ذكاء ورشتك. يمكنك الإيقاف في أي وقت: يُحذف فوراً كل ما لم يُستخدم في التدريب."),
+                    color = CarColors.TextSecondary, style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(6.dp))
+                ToggleRow(l("Donate anonymised data", "التبرع ببيانات مجهولة الهوية"),
+                    if (!s.consent.plateTraining) l("Plate photos are donated only while plate sharing is ON", "تُتبرع صور اللوحات فقط أثناء تفعيل مشاركة اللوحات")
+                    else s.consent.donationSetAt?.let { l("Changed ${shortDate(it)} · text ${s.consent.donationTextVersion}", "تم التغيير ${shortDate(it)} · النص ${s.consent.donationTextVersion}") },
+                    Icons.Outlined.AutoAwesome, s.consent.dataDonation) { if (!s.busy && !s.loading) vm.setDonation(it) }
+            }
+        }
+        s.ai?.let { ai -> stationModel(ai, s.busy, vm) }
+    }
+}
+
+private fun pct(v: Double?) = v?.let { "${"%.1f".format(it * 100).removeSuffix(".0")}%" } ?: "—"
+
+/**
+ * S8 part 2 (phase 9) - the station's own plate model, used by the SERVER reader only. The owner asks for training
+ * once enough new confirmed photos exist; Warshtek trains it; the owner compares the numbers and decides.
+ */
+private fun androidx.compose.foundation.lazy.LazyListScope.stationModel(ai: com.carservices.core.network.StationAi, busy: Boolean, vm: AiViewModel) {
+    item { SectionTitle(l("Your own plate model", "نموذج اللوحات الخاص بك")) }
+    item {
+        GlassCard {
+            KeyValue(l("Server reader now", "قارئ الخادم الآن"), ai.activeVersion?.let { l("Your model $it", "نموذجك $it") } ?: l("Platform model ${ai.platformVersion}", "نموذج المنصة ${ai.platformVersion}"), strong = true)
+            if (ai.fineTune == null) {
+                Spacer(Modifier.height(6.dp))
+                Text(l("Training a model on your own plates is part of the Pro and Enterprise plans.", "تدريب نموذج على لوحاتك ضمن باقتي Pro و Enterprise."), color = CarColors.TextSecondary, style = MaterialTheme.typography.bodyMedium)
+            } else {
+                val n = ai.samples.new.coerceAtMost(ai.samples.needed)
+                Spacer(Modifier.height(8.dp))
+                Text(l("New confirmed photos: ${ai.samples.new} / ${ai.samples.needed}", "صور مؤكدة جديدة: ${ai.samples.new} / ${ai.samples.needed}"), color = CarColors.NavyInk, style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(6.dp))
+                androidx.compose.material3.LinearProgressIndicator(progress = { n / ai.samples.needed.toFloat().coerceAtLeast(1f) }, modifier = Modifier.fillMaxWidth(), color = CarColors.Teal)
+                Spacer(Modifier.height(6.dp))
+                Text(l(if (ai.fineTune == "monthly") "Your plan: one training a month." else "Your plan: one training every 3 months.",
+                       if (ai.fineTune == "monthly") "باقتك: تدريب واحد كل شهر." else "باقتك: تدريب واحد كل ٣ أشهر."), color = CarColors.TextSecondary, style = MaterialTheme.typography.labelMedium)
+                val why = ai.blockers.firstOrNull { it != "JOB_OPEN" }?.let { b ->
+                    when (b) {
+                        "CONSENT_OFF" -> l("Switch on photo sharing above to collect photos.", "فعّل مشاركة الصور أعلاه لجمع الصور.")
+                        "NOT_ENOUGH_SAMPLES" -> l("${ai.samples.needed - n} more confirmed scans needed.", "يلزم ${ai.samples.needed - n} مسح مؤكد إضافي.")
+                        "TOO_SOON" -> l("Next training possible on ${shortDate(ai.nextAllowedAt)}.", "التدريب التالي ممكن في ${shortDate(ai.nextAllowedAt)}.")
+                        else -> null
+                    }
+                }
+                if (ai.openJob == null) {
+                    Spacer(Modifier.height(10.dp))
+                    CarButton(l("Train my model", "درّب نموذجي"), { vm.act { requestTraining() } }, Modifier.fillMaxWidth(), icon = Icons.Outlined.AutoAwesome, enabled = ai.canRequest && !busy)
+                    why?.let { Spacer(Modifier.height(4.dp)); Text(it, color = CarColors.TextSecondary, style = MaterialTheme.typography.labelMedium) }
+                }
+            }
+        }
+    }
+    ai.openJob?.let { j ->
+        item {
+            GlassCard(padding = 12.dp) {
+                CarRow(if (j.status == "queued") l("Waiting for training", "بانتظار التدريب") else l("Training in progress", "التدريب جارٍ"),
+                    l("${j.samples} photos · asked ${shortDate(j.createdAt)} · usually within a few days", "${j.samples} صورة · طُلب ${shortDate(j.createdAt)} · عادةً خلال أيام"),
+                    icon = Icons.Outlined.Schedule) {
+                    if (j.status == "queued") Text(l("Cancel", "إلغاء"), color = CarColors.Orange, style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.clickable(enabled = !busy) { vm.act { cancelTraining(j.id) } })
+                }
+            }
+        }
+    }
+    ai.models.filter { it.status == "candidate" }.forEach { m ->
+        item(key = "cand-${m.id}") {
+            NavyCard {
+                Text(l("New model ${m.version} is ready", "النموذج الجديد ${m.version} جاهز"), color = Color.White, style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(8.dp))
+                val st = m.metrics.stationTest; val pf = m.metrics.platformTest
+                CompareRow(l("Your station's test photos (${st?.n ?: 0})", "صور اختبار محطتك (${st?.n ?: 0})"), st?.baseExact, st?.newExact)
+                CompareRow(l("Kuwait plates check (${pf?.n ?: 0})", "فحص لوحات الكويت (${pf?.n ?: 0})"), pf?.baseExact, pf?.newExact)
+                Spacer(Modifier.height(10.dp))
+                if (m.eligible) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        GhostButton(l("Not now", "ليس الآن"), { vm.act { rejectModel(m.id) } }, Modifier.weight(1f), color = Color.White)
+                        CarButton(l("Use it", "استخدمه"), { vm.act { promoteModel(m.id) } }, Modifier.weight(1f), tone = CarColors.Teal, enabled = !busy)
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(l("Used by the server reader at once. You can go back with one tap.", "يستخدمه قارئ الخادم فوراً. يمكنك الرجوع بلمسة واحدة."), color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.labelMedium)
+                } else {
+                    Text(l("Not better than the model you use now, so it can't be used. Your station keeps the current model.", "ليس أفضل من النموذج الحالي، لذلك لا يمكن استخدامه. تحتفظ محطتك بالنموذج الحالي."), color = CarColors.TealGlow, style = MaterialTheme.typography.bodyMedium)
+                    Spacer(Modifier.height(6.dp))
+                    GhostButton(l("OK", "حسناً"), { vm.act { rejectModel(m.id) } }, Modifier.fillMaxWidth(), color = Color.White)
+                }
+            }
+        }
+    }
+    if (ai.activeVersion != null) item {
+        val previous = ai.models.firstOrNull { it.status == "previous" }
+        GlassCard(padding = 12.dp) {
+            CarRow(l("Go back to the earlier model", "الرجوع للنموذج السابق"), previous?.let { l("Back to ${it.version}", "العودة إلى ${it.version}") } ?: l("Back to the platform model ${ai.platformVersion}", "العودة لنموذج المنصة ${ai.platformVersion}"),
+                icon = Icons.AutoMirrored.Outlined.Undo, onClick = if (busy) null else ({ vm.act { rollbackModel() } }))
+        }
+    }
+    val weeks = ai.accuracy.weekly.filter { it.scans > 0 }
+    if (weeks.isNotEmpty()) {
+        item { SectionTitle(l("Reading accuracy (plates not corrected by the worker)", "دقة القراءة (لوحات لم يصححها العامل)")) }
+        item {
+            GlassCard {
+                val top = weeks.takeLast(8)
+                top.forEach { w ->
+                    Row(Modifier.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(shortDate(w.week), Modifier.width(72.dp), color = CarColors.TextSecondary, style = MaterialTheme.typography.labelMedium)
+                        androidx.compose.material3.LinearProgressIndicator(progress = { (w.accuracy ?: 0.0).toFloat() }, modifier = Modifier.weight(1f).height(8.dp), color = CarColors.Teal)
+                        Text(pct(w.accuracy), Modifier.width(56.dp).padding(start = 8.dp), color = CarColors.NavyInk, style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+                ai.accuracy.byVersion.take(3).forEach { v ->
+                    KeyValue(l("Model ${v.version}", "النموذج ${v.version}"), l("${pct(v.accuracy)} of ${v.scans} scans", "${pct(v.accuracy)} من ${v.scans} مسح"))
+                }
+                Text(l("If accuracy falls 5 points in a week, you get a notification.", "إذا انخفضت الدقة ٥ نقاط في أسبوع ستصلك إشعار."), color = CarColors.TextSecondary, style = MaterialTheme.typography.labelMedium)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompareRow(label: String, before: Double?, after: Double?) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.bodyMedium)
+        Text("${pct(before)} → ", color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodyMedium)
+        Text(pct(after), color = if ((after ?: 0.0) >= (before ?: 0.0)) CarColors.TealGlow else CarColors.Amber, fontWeight = FontWeight.Bold)
     }
 }
 

@@ -6,6 +6,7 @@ import { Idempotent } from '../../Common/Idempotency/Idempotency_Interceptor';
 import { parseBody } from '../../Common/Validation/Zod_Body';
 import { Checkout_Service } from './Checkout_Service';
 import { Receipt_Renderer } from './Receipt_Renderer';
+import { Feature } from '../../Common/Plans/Plan_Features';
 
 const Fils = z.number().int().min(0).max(100_000_000);
 const Method = z.enum(['cash', 'knet', 'card']);
@@ -60,7 +61,7 @@ export class Checkout_Controller {
     return this.db.inCurrentTenant((db) => this.checkout.refund(db, id, input));
   }
 
-  @Post('receipts/:id/whatsapp') @Requires('payments.record') @HttpCode(200)
+  @Post('receipts/:id/whatsapp') @Requires('payments.record') @Feature('whatsapp_receipts') @HttpCode(200)
   resend(@Param('id', ParseUUIDPipe) id: string) {
     return this.db.inCurrentTenant((db) => this.checkout.resendWhatsapp(db, id));
   }

@@ -47,7 +47,8 @@ fun CarTextField(
     modifier: Modifier = Modifier,
     isPassword: Boolean = false,
     keyboardType: KeyboardType = KeyboardType.Text,
-) = SoftField(label, value, onValueChange, modifier, icon = icon, isPassword = isPassword, keyboardType = keyboardType)
+    placeholder: String = "",
+) = SoftField(label, value, onValueChange, modifier, icon = icon, placeholder = placeholder, isPassword = isPassword, keyboardType = keyboardType)
 
 /** EN / عربي glass pill toggle (works on dark backgrounds). */
 @Composable
@@ -60,17 +61,6 @@ fun LanguageToggle(language: AppLanguage, onChange: (AppLanguage) -> Unit, modif
                 Text(label, color = if (active) CarColors.Navy else Color.White.copy(alpha = 0.75f), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             }
         }
-    }
-}
-
-/** Brand mark: amber crescent glyph + wordmark, as on the website header. */
-@Composable
-fun BrandMark(modifier: Modifier = Modifier, dark: Boolean = true) {
-    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(36.dp).shadow(10.dp, CircleShape, spotColor = CarColors.Amber).clip(CircleShape).background(CarColors.Amber), contentAlignment = Alignment.Center) {
-            Box(Modifier.size(18.dp).clip(CircleShape).background(CarColors.Navy))
-        }
-        Text("  GarageOS", color = if (dark) Color.White else CarColors.Navy, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, style = MaterialTheme.typography.titleMedium)
     }
 }
 

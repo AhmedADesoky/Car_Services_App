@@ -21,7 +21,7 @@ Visitor ──► Web_Public (Next.js 15, static pages for /ar and /en, port 300
 ```
 - Pages are pre-rendered at build time (`generateStaticParams` for `ar`, `en`) → fast, cacheable on any CDN.
 - `/` redirects to `/ar` or `/en` (saved choice cookie, else browser language, default Arabic).
-- `Brand_Config.ts` holds the placeholder brand (**GarageOS / جراج أو إس**) — rename in one place.
+- `Brand_Config.ts` holds the placeholder brand (**Warshtek / ورشتك**) — rename in one place.
 
 ## 3. Page structure and motion (what each section shows)
 | Section | Content | Motion |

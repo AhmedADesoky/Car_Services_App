@@ -146,7 +146,9 @@ describeDb('Role matrix: owner, branch manager, accountant, cashier, worker', ()
 
   it.each(ROLES)('%s: /v1/auth/me lists exactly the role permissions', async (role) => {
     const me = await S().get('/v1/auth/me').set(auth[role]).expect(200);
-    expect([...me.body.permissions].sort()).toEqual([...ROLE_PERMS[role]].sort());
+    // the seed station subscribes to every feature: real permissions = the role's, plus one "feature.<code>" per feature
+    expect(me.body.permissions.filter((p: string) => !p.startsWith('feature.')).sort()).toEqual([...ROLE_PERMS[role]].sort());
+    expect(me.body.permissions.filter((p: string) => p.startsWith('feature.')).sort()).toEqual(me.body.features.map((f: string) => `feature.${f}`).sort());
     expect(me.body.roles).toContain(role);
   });
 

@@ -6,6 +6,7 @@ import { Audit_Module } from './Modules/Audit/Audit_Module';
 import { Catalog_Module } from './Modules/Catalog/Catalog_Module';
 import { Checkout_Module } from './Modules/Checkout/Checkout_Controller';
 import { Plates_Module } from './Modules/Plates/Plates_Controller';
+import { Ai_Module } from './Modules/Ai/Ai_Module';
 import { Orders_Module } from './Modules/Orders/Orders_Module';
 import { Customers_Module } from './Modules/Customers/Customers_Module';
 import { Auth_Module } from './Modules/Auth/Auth_Module';
@@ -24,7 +25,7 @@ import { Workers_Module } from './Modules/Workers/Workers_Module';
  * are added under src/Modules/<Name>/ with <Name>_Module.ts, <Name>_Controller.ts, <Name>_Service.ts.
  */
 @Module({
-  imports: [Common_Module, Health_Module, Devices_Module, Auth_Module, Access_Module, Audit_Module, Station_Module, Workers_Module, Catalog_Module, Customers_Module, Orders_Module, Plates_Module, Checkout_Module, Attendance_Module, Money_Module, Exports_Module, System_Module],
+  imports: [Common_Module, Health_Module, Devices_Module, Auth_Module, Access_Module, Audit_Module, Station_Module, Workers_Module, Catalog_Module, Customers_Module, Orders_Module, Plates_Module, Checkout_Module, Attendance_Module, Money_Module, Exports_Module, System_Module, Ai_Module],
   controllers: [Public_Controller, Assistant_Controller],
 })
 export class App_Module {}

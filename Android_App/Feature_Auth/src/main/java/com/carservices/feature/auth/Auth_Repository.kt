@@ -4,16 +4,19 @@ import android.os.Build
 import com.carservices.core.network.ApiResult
 import com.carservices.core.network.BindRequest
 import com.carservices.core.network.Car_Services_Api
+import com.carservices.core.network.EmailCodeSent
 import com.carservices.core.network.LoginRequest
 import com.carservices.core.network.LoginResponse
 import com.carservices.core.network.MeResponse
 import com.carservices.core.network.MfaEnableRequest
 import com.carservices.core.network.MfaSetupResponse
+import com.carservices.core.network.MfaTokenRequest
 import com.carservices.core.network.MfaVerifyRequest
 import com.carservices.core.network.PasswordChangeRequest
 import com.carservices.core.network.Problem
 import com.carservices.core.network.SessionResponse
 import com.carservices.core.network.SetupNeeds
+import com.carservices.core.network.StationLogoCache
 import com.carservices.core.network.apiCall
 import com.carservices.core.security.SessionStore
 
@@ -21,8 +24,8 @@ import com.carservices.core.security.SessionStore
 sealed interface SignInStep {
     /** Full session saved on the phone. */
     data class SignedIn(val user: MeResponse) : SignInStep
-    /** Password was right; the 6-digit code is next. */
-    data class NeedsCode(val mfaToken: String, val user: MeResponse) : SignInStep
+    /** Password was right; the 6-digit code is next (from the authenticator app, or emailed when [code] is set). */
+    data class NeedsCode(val mfaToken: String, val user: MeResponse, val method: String = "totp", val code: EmailCodeSent? = null) : SignInStep
     /** New account: change password and/or turn on 2-step verification first (screen S2). */
     data class NeedsSetup(val setup: SetupNeeds, val user: MeResponse) : SignInStep
 }
@@ -35,6 +38,7 @@ class AuthRepository(
     private val api: Car_Services_Api,
     private val sessions: SessionStore,
     private val appVersion: String,
+    val stationLogo: StationLogoCache,
 ) {
     private var setupToken: String? = null
     private var setupUser: MeResponse? = null
@@ -48,6 +52,8 @@ class AuthRepository(
         }
         if (result is ApiResult.Success) {
             sessions.saveBinding(result.value.stationCode, result.value.stationName, result.value.deviceId)
+            stationLogo.clear()
+            stationLogo.syncPublic(result.value.stationCode)
         }
         return result.map { }
     }
@@ -62,6 +68,9 @@ class AuthRepository(
     /** 6-digit authenticator code, or a recovery code like ABCD-EF23. */
     suspend fun verifyCode(mfaToken: String, code: String): ApiResult<SignInStep> =
         apiCall { api.verifyMfa(MfaVerifyRequest(mfaToken, code.trim())) }.andThen { handle(it) }
+
+    /** Second sign-in step for email accounts: send a new code. */
+    suspend fun resendSigninCode(mfaToken: String): ApiResult<EmailCodeSent> = apiCall { api.resendSigninCode(MfaTokenRequest(mfaToken)) }
 
     /** S2 step 1. */
     suspend fun changePassword(current: String, new: String): ApiResult<SetupNeeds?> {
@@ -83,6 +92,20 @@ class AuthRepository(
         }
     }
 
+    /** S2 step 2a (email): send a 6-digit code to the account's email. */
+    suspend fun startEmailTwoStep(): ApiResult<EmailCodeSent> {
+        val token = setupToken ?: return ApiResult.Failure(Problem("SETUP_EXPIRED"))
+        return apiCall { api.startEmailMfa("Bearer $token") }
+    }
+
+    /** S2 step 2b (email): confirm the emailed code -> recovery codes (shown once). */
+    suspend fun enableEmailTwoStep(code: String): ApiResult<List<String>> {
+        val token = setupToken ?: return ApiResult.Failure(Problem("SETUP_EXPIRED"))
+        return apiCall { api.enableEmailMfa("Bearer $token", MfaEnableRequest(code.trim())) }.andThen { resp ->
+            applySession(resp).map { resp.recoveryCodes }
+        }
+    }
+
     /** Sign out on this phone: the server ends the session, then the phone forgets the tokens. */
     suspend fun logout() {
         apiCall { api.logout() }
@@ -91,14 +114,17 @@ class AuthRepository(
 
     fun cancelSetup() { setupToken = null; setupUser = null; setupNeeds = null }
 
-    suspend fun changeStation() = sessions.unbind()
+    suspend fun changeStation() { sessions.unbind(); stationLogo.clear() }
+
+    /** Refreshes the bound station's logo for the sign-in screen (keeps the cached copy when offline). */
+    suspend fun refreshStationLogo() { sessions.current().stationCode?.let { stationLogo.syncPublic(it) } }
 
     suspend fun setLanguage(code: String) = sessions.setLanguage(code)
 
     private suspend fun handle(resp: LoginResponse): ApiResult<SignInStep> {
         val access = resp.accessToken
         return when {
-            resp.mfaRequired && resp.mfaToken != null -> ApiResult.Success(SignInStep.NeedsCode(resp.mfaToken!!, resp.user))
+            resp.mfaRequired && resp.mfaToken != null -> ApiResult.Success(SignInStep.NeedsCode(resp.mfaToken!!, resp.user, resp.mfaMethod ?: "totp", resp.code))
             resp.setup != null && access != null -> {
                 setupToken = access; setupUser = resp.user; setupNeeds = resp.setup
                 ApiResult.Success(SignInStep.NeedsSetup(resp.setup!!, resp.user))

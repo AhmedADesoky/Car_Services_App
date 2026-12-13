@@ -71,7 +71,7 @@ async function main(): Promise<void> {
     await client.query('REVOKE ALL ON app.schema_migrations FROM app_rw, platform_rw');
     // private file bucket (order photos, voice notes, consented plate photos): 5 MB, allowed types enforced by storage
     if (process.env.SUPABASE_URL && process.env.SUPABASE_SECRET_KEY) {
-      console.log(`Storage bucket ${await new Storage_Service(loadConfig()).ensureBucket()}.`);
+      { const st = new Storage_Service(loadConfig()); console.log(`Storage bucket ${await st.ensureBucket()}, model bucket ${await st.ensureModelBucket()}, data bucket ${await st.ensureDataBucket()}.`); }
     }
     console.log('Migrations done.');
   } finally {

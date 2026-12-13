@@ -71,6 +71,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.carservices.core.designsystem.CarButton
 import com.carservices.core.designsystem.CarColors
 import com.carservices.core.designsystem.CarPage
+import com.carservices.core.designsystem.ToggleRow
 import com.carservices.core.designsystem.CarRow
 import com.carservices.core.designsystem.CheckStatus
 import com.carservices.core.designsystem.FaceCue
@@ -442,6 +443,7 @@ fun CheckOutScreen(nav: StationNav, repo: StationRepository) {
                 }
             }
         }
+        item { FaceDataDonationCard(repo) }
         val recent = me?.recent.orEmpty().filter { it.status != "open" }.take(7)
         if (recent.isNotEmpty()) item {
             GlassCard {
@@ -453,6 +455,37 @@ fun CheckOutScreen(nav: StationNav, repo: StationRepository) {
                 }
             }
         }
+    }
+}
+
+/**
+ * The worker's OWN switch (shown only when the station donates): keep up to two small face pictures from each
+ * check-in for Warshtek's anonymised liveness training. Nobody else can switch it on for them; OFF deletes them.
+ */
+@Composable
+fun FaceDataDonationCard(repo: StationRepository) {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var consent by remember { mutableStateOf<com.carservices.core.network.FaceDataConsent?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<UiError?>(null) }
+    LaunchedEffect(Unit) { (repo.call { faceDataConsent() } as? ApiResult.Success)?.value?.let { consent = it } }
+    val c = consent ?: return
+    if (!c.stationDonates && !c.granted) return
+    GlassCard {
+        Text(l("Help make face check-in safer", "ساعد في جعل تسجيل الوجه أكثر أماناً"), color = CarColors.Navy, fontWeight = FontWeight.Bold)
+        Text(l("If you agree, up to two small pictures of your face from each check-in are given to Warshtek to train the fake-face detector. They are kept without your name, station or location, and never used to identify you. Saying no changes nothing for you. Switch it off at any time and the pictures not used yet are deleted.",
+               "إذا وافقت، تُعطى حتى صورتين صغيرتين لوجهك من كل تسجيل حضور إلى ورشتك لتدريب كاشف الوجوه المزيفة. تُحفظ بدون اسمك أو محطتك أو موقعك، ولا تُستخدم أبداً للتعرف عليك. الرفض لا يغير شيئاً بالنسبة لك. يمكنك الإيقاف في أي وقت وتُحذف الصور غير المستخدمة."),
+            color = CarColors.TextSecondary, style = MaterialTheme.typography.bodyMedium)
+        ToggleRow(l("Share my check-in face pictures", "مشاركة صور وجهي عند الحضور"), null, Icons.Outlined.Face, c.granted) { on: Boolean ->
+            if (busy) return@ToggleRow
+            busy = true
+            scope.launch {
+                val r = repo.call { setFaceDataConsent(com.carservices.core.network.FaceDataConsentRequest(on, if (on) c.textVersion else null)) }
+                (r as? ApiResult.Success)?.value?.let { consent = it }
+                error = r.error(); busy = false
+            }
+        }
+        ErrorNote(error)
     }
 }
 

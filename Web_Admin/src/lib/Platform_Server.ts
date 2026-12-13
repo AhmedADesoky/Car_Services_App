@@ -80,6 +80,41 @@ export async function callWithSession(path: string, init: { method?: string; bod
   return retried;
 }
 
+/**
+ * Binary pass-through (phase 9 training zips): the same session + single-flight refresh as callWithSession,
+ * but the body goes through untouched in both directions.
+ */
+export interface Binary_Response { status: number; contentType: string; disposition: string | null; body: ArrayBuffer }
+async function callBinary(path: string, token: string, init: { method?: string; body?: ArrayBuffer; contentType?: string; ip?: string; ua?: string }): Promise<Binary_Response> {
+  const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
+  if (init.body) headers['Content-Type'] = init.contentType ?? 'application/octet-stream';
+  if (init.ua) headers['User-Agent'] = init.ua.slice(0, 200);
+  if (init.ip) headers['X-Forwarded-For'] = init.ip;
+  try {
+    const r = await fetch(`${API}/platform/v1/${path.replace(/^\//, '')}`, { method: init.method ?? 'GET', headers, body: init.body, cache: 'no-store' });
+    return { status: r.status, contentType: r.headers.get('content-type') ?? 'application/octet-stream', disposition: r.headers.get('content-disposition'), body: await r.arrayBuffer() };
+  } catch {
+    return { status: 503, contentType: 'application/json', disposition: null, body: new TextEncoder().encode(JSON.stringify({ code: 'API_UNREACHABLE', detail: 'The admin API is not reachable' })).buffer as ArrayBuffer };
+  }
+}
+
+export async function callWithSessionBinary(path: string, init: { method?: string; body?: ArrayBuffer; contentType?: string; ip?: string; ua?: string } = {}): Promise<Binary_Response> {
+  const out = (r: Api_Response): Binary_Response => ({ status: r.status, contentType: 'application/json', disposition: null, body: new TextEncoder().encode(JSON.stringify(r.body)).buffer as ArrayBuffer });
+  const access = await readCookie('access');
+  if (access) {
+    const first = await callBinary(path, access, init);
+    if (first.status !== 401) return first;
+  }
+  const refresh = await readCookie('refresh');
+  if (!refresh) { await clearAll(); return out(signedOut()); }
+  const tokens = await rotateOnce(refresh, init.ip, init.ua);
+  if (!tokens) { await clearAll(); return out(signedOut()); }
+  await setSession(tokens.accessToken, tokens.refreshToken, tokens.expiresIn);
+  const retried = await callBinary(path, tokens.accessToken, init);
+  if (retried.status === 401) { await clearAll(); return out(signedOut()); }
+  return retried;
+}
+
 export function json(result: Api_Response): NextResponse {
   return result.status === 204 ? new NextResponse(null, { status: 204 }) : NextResponse.json(result.body, { status: result.status });
 }

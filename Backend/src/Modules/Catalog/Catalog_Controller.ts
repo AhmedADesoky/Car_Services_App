@@ -20,7 +20,8 @@ const Create_Schema = z.object({ ...Service_Fields, priceFils: Fils.optional() }
 const Update_Schema = z.object(Service_Fields).partial().strict();
 const Price_Schema = z.object({ priceFils: Fils, branchId: z.string().uuid().nullable().optional(), effectiveFrom: z.string().datetime().optional() }).strict();
 const Category_Schema = z.object({ nameEn: z.string().trim().min(2).max(60), nameAr: z.string().trim().max(60).optional(), sort: z.number().int().min(0).max(999).optional() }).strict();
-const Tax_Schema = z.object({ ratePct: z.number().min(0).max(100).multipleOf(0.01), effectiveFrom: z.string().datetime().optional() }).strict();
+const Tax_Schema = z.object({ ratePct: z.number().min(0).max(100).multipleOf(0.01), pricesIncludeTax: z.boolean().optional(),
+  effectiveFrom: z.string().datetime().optional() }).strict();
 const List_Query = z.object({ branchId: z.string().uuid().optional(), includeRetired: z.enum(['true', 'false']).optional(), q: z.string().max(60).optional() });
 const Price_Query = z.object({ serviceId: z.string().uuid(), branchId: z.string().uuid().optional(), at: z.string().datetime().optional() });
 
@@ -112,7 +113,8 @@ export class Catalog_Controller {
     const taxCode = parseBody(z.string().regex(/^[a-z_]{2,20}$/), code);
     const ctx = currentTenant();
     return this.db.inCurrentTenant(async (db) => {
-      await this.catalog.setTaxRate(db, ctx.tenantId, taxCode, input.ratePct, input.effectiveFrom ? new Date(input.effectiveFrom) : null, ctx.userId);
+      await this.catalog.setTaxRate(db, ctx.tenantId, taxCode, input.ratePct, input.effectiveFrom ? new Date(input.effectiveFrom) : null, ctx.userId,
+        input.pricesIncludeTax);
       return this.catalog.taxRates(db);
     });
   }

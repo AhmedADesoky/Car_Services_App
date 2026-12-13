@@ -1321,7 +1321,7 @@ print(sorted(f.name for f in PKG.iterdir()))
 # %% [markdown]
 # ## 11. Download the model
 # * **Colab**: the zip downloads to your computer; if Google Drive is mounted it is also copied to
-#   `MyDrive/GarageOS_Models/` (survives the session).
+#   `MyDrive/Warshtek_Models/` (survives the session).
 # * **Kaggle**: click the link below (interactive session), or *Save Version* and download from the *Output* tab.
 # * **Local run**: the path is printed.
 # Check the download: the file's SHA-256 must match the one printed above, and `checksums.sha256` inside the zip covers
@@ -1337,7 +1337,7 @@ def download_package(path):
     if colab_files is not None:
         drive = Path("/content/drive/MyDrive")
         if drive.exists():
-            target = drive / "GarageOS_Models"
+            target = drive / "Warshtek_Models"
             target.mkdir(exist_ok=True)
             shutil.copy2(path, target / path.name)
             print("copied to Google Drive:", target / path.name)

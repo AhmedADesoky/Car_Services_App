@@ -19,7 +19,26 @@ interface Service_Row {
 }
 
 /** A price at one moment: what an order line snapshots when it is created (CAT-02). */
-export interface Price_At { serviceId: string; priceFils: number; taxCode: string; taxRatePct: number; taxFils: number; source: 'branch' | 'general' }
+export interface Price_At {
+  serviceId: string; priceFils: number; taxCode: string; taxRatePct: number; taxFils: number; source: 'branch' | 'general';
+  /** true: priceFils already contains taxFils (the customer pays priceFils); false: taxFils is added on top */
+  taxIncluded: boolean;
+}
+
+/** One tax rate at a moment and how it applies to prices. */
+export interface Tax_At { ratePct: number; included: boolean }
+
+/**
+ * Splits a gross line amount (unit price x qty) into net + tax. Line totals are always stored NET (before tax), so
+ * every report (revenue per service, daily sales, the ledger) means the same thing whichever way the owner prices.
+ *   added on top:    tax = round(gross x rate / 100),          net = gross
+ *   price includes:  tax = round(gross x rate / (100 + rate)), net = gross - tax
+ */
+export function splitTax(grossFils: number, tax: Tax_At): { netFils: number; taxFils: number } {
+  if (tax.ratePct <= 0) return { netFils: grossFils, taxFils: 0 };
+  const taxFils = tax.included ? Math.round((grossFils * tax.ratePct) / (100 + tax.ratePct)) : Math.round((grossFils * tax.ratePct) / 100);
+  return { netFils: tax.included ? grossFils - taxFils : grossFils, taxFils };
+}
 
 const GENERAL = '00000000-0000-0000-0000-000000000000';
 
@@ -145,37 +164,56 @@ export class Catalog_Service {
     if (!rows[0]) throw new Api_Error(HttpStatus.UNPROCESSABLE_ENTITY, 'NO_PRICE', 'This service has no price at that time');
     const tax = await this.taxRateAt(db, service.tax_code, at);
     const price = Number(rows[0].price_fils);
-    return { serviceId, priceFils: price, taxCode: service.tax_code, taxRatePct: tax, taxFils: Math.round((price * tax) / 100),
-      source: rows[0].branch_id ? 'branch' : 'general' };
+    return { serviceId, priceFils: price, taxCode: service.tax_code, taxRatePct: tax.ratePct, taxFils: splitTax(price, tax).taxFils,
+      taxIncluded: tax.included && tax.ratePct > 0, source: rows[0].branch_id ? 'branch' : 'general' };
   }
 
   /* ------------------------------------------------------------------------------------ tax */
 
   async taxRates(db: PoolClient) {
-    const { rows } = await db.query<{ tax_code: string; rate_pct: string; effective_from: Date; effective_to: Date | null }>(
-      `SELECT tax_code, rate_pct, effective_from, effective_to FROM app.tax_rates ORDER BY tax_code, effective_from DESC`);
-    return rows.map((r) => ({ taxCode: r.tax_code, ratePct: Number(r.rate_pct), effectiveFrom: r.effective_from, effectiveTo: r.effective_to }));
+    const { rows } = await db.query<{ tax_code: string; rate_pct: string; prices_include_tax: boolean; effective_from: Date; effective_to: Date | null }>(
+      `SELECT tax_code, rate_pct, prices_include_tax, effective_from, effective_to FROM app.tax_rates ORDER BY tax_code, effective_from DESC`);
+    return rows.map((r) => ({ taxCode: r.tax_code, ratePct: Number(r.rate_pct), pricesIncludeTax: r.prices_include_tax,
+      effectiveFrom: r.effective_from, effectiveTo: r.effective_to }));
   }
 
-  async taxRateAt(db: PoolClient, taxCode: string, atTime?: Date): Promise<number> {
+  async taxRateAt(db: PoolClient, taxCode: string, atTime?: Date): Promise<Tax_At> {
     const at = atTime ?? await this.dbNow(db);
-    const { rows } = await db.query<{ rate_pct: string }>(
-      `SELECT rate_pct FROM app.tax_rates WHERE tax_code = $1 AND effective_from <= $2 AND (effective_to IS NULL OR effective_to > $2)`, [taxCode, at]);
-    return rows[0] ? Number(rows[0].rate_pct) : 0;   // Kuwait: no VAT unless the station sets a rate
+    const { rows } = await db.query<{ rate_pct: string; prices_include_tax: boolean }>(
+      `SELECT rate_pct, prices_include_tax FROM app.tax_rates
+        WHERE tax_code = $1 AND effective_from <= $2 AND (effective_to IS NULL OR effective_to > $2)`, [taxCode, at]);
+    // Kuwait: no VAT unless the station sets a rate
+    return rows[0] ? { ratePct: Number(rows[0].rate_pct), included: rows[0].prices_include_tax } : { ratePct: 0, included: false };
   }
 
-  /** New tax rate version from `from` (S3 tax step and the tax screen both use this). */
-  async setTaxRate(db: PoolClient, tenantId: string, taxCode: string, ratePct: number, fromTime: Date | null, userId: string | null) {
+  /**
+   * New tax rate version from `from` (S3 tax step and the tax screen both use this). `pricesIncludeTax` undefined keeps
+   * the current choice. The "standard" rate is also mirrored into the station settings (tax on / off, rate, included),
+   * so the set-up summary and the tax screen always agree, and every change is in the activity log.
+   */
+  async setTaxRate(db: PoolClient, tenantId: string, taxCode: string, ratePct: number, fromTime: Date | null, userId: string | null,
+                   pricesIncludeTax?: boolean) {
     const from = fromTime ?? await this.dbNow(db);
-    const current = await db.query<{ rate_pct: string }>(
-      `SELECT rate_pct FROM app.tax_rates WHERE tax_code = $1 AND effective_from <= $2 AND (effective_to IS NULL OR effective_to > $2)`, [taxCode, from]);
-    if (current.rows[0] && Number(current.rows[0].rate_pct) === ratePct) return;            // nothing changes
+    const current = await db.query<{ rate_pct: string; prices_include_tax: boolean }>(
+      `SELECT rate_pct, prices_include_tax FROM app.tax_rates
+        WHERE tax_code = $1 AND effective_from <= $2 AND (effective_to IS NULL OR effective_to > $2)`, [taxCode, from]);
+    const included = pricesIncludeTax ?? current.rows[0]?.prices_include_tax ?? false;
+    if (current.rows[0] && Number(current.rows[0].rate_pct) === ratePct && current.rows[0].prices_include_tax === included) return;  // nothing changes
     const future = await db.query(`SELECT 1 FROM app.tax_rates WHERE tax_code = $1 AND effective_from > $2`, [taxCode, from]);
     if (future.rowCount) throw new Api_Error(HttpStatus.CONFLICT, 'FUTURE_TAX_EXISTS', 'A later tax rate is already scheduled');
     await db.query(
       `UPDATE app.tax_rates SET effective_to = $2 WHERE tax_code = $1 AND effective_from < $2 AND (effective_to IS NULL OR effective_to > $2)`, [taxCode, from]);
-    await db.query(`INSERT INTO app.tax_rates (tenant_id, tax_code, rate_pct, effective_from, set_by) VALUES ($1,$2,$3,$4,$5)`,
-      [tenantId, taxCode, ratePct, from, userId]);
+    await db.query(`INSERT INTO app.tax_rates (tenant_id, tax_code, rate_pct, prices_include_tax, effective_from, set_by) VALUES ($1,$2,$3,$4,$5,$6)`,
+      [tenantId, taxCode, ratePct, included, from, userId]);
+    if (taxCode === 'standard') {
+      await db.query(   // the settings row is created lazily: insert it if this is the first time
+        `INSERT INTO app.station_settings AS s (tenant_id, tax, updated_at, updated_by)
+         VALUES ($1, jsonb_build_object('enabled', $2::boolean, 'ratePct', $3::numeric, 'pricesIncludeTax', $4::boolean), now(), $5)
+         ON CONFLICT (tenant_id) DO UPDATE SET tax = coalesce(s.tax, '{}'::jsonb) || EXCLUDED.tax, updated_at = now(), updated_by = $5`,
+        [tenantId, ratePct > 0, ratePct, included, userId]);
+    }
+    await this.audit.record(db, tenantId, { action: 'tax.rate_set', targetType: 'tax_rate', targetId: taxCode,
+      details: { ratePct, pricesIncludeTax: included, effectiveFrom: from } });
   }
 
   /* ------------------------------------------------------------------------------- internals */

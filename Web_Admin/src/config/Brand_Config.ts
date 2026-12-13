@@ -1,7 +1,7 @@
-/** Rename the product in ONE place (placeholder brand until the company name is final). */
+/** The product brand, in ONE place. Warshtek = ورشة (workshop) + tech; ورشتك = "your workshop". */
 export const BRAND = {
-  name: 'GarageOS',
-  nameAr: 'جراج أو إس',
-  consoleName: 'GarageOS Control',
+  name: 'Warshtek',
+  nameAr: 'ورشتك',
+  consoleName: 'Warshtek Control',
   tagline: 'Company console',
 } as const;

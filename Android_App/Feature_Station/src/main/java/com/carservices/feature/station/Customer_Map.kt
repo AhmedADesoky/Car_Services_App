@@ -131,7 +131,7 @@ fun CustomerProfileScreen(nav: StationNav, repo: StationRepository) {
                             Text(l("${c.stats.visits} visits · ${money(c.stats.totalSpendFils)}", "${c.stats.visits} زيارة · ${money(c.stats.totalSpendFils)}"), color = CarColors.TextSecondary, style = MaterialTheme.typography.bodyMedium)
                         }
                     }
-                    if (c.phone != null) ToggleRow(l("WhatsApp receipts", "إيصالات واتساب"), l("Customer agreed", "وافق العميل"), Icons.AutoMirrored.Outlined.Chat, c.whatsappOptIn) { vm.setWhatsapp(it) }
+                    if (c.phone != null && LocalAccess.current.can("feature.whatsapp_receipts")) ToggleRow(l("WhatsApp receipts", "إيصالات واتساب"), l("Customer agreed", "وافق العميل"), Icons.AutoMirrored.Outlined.Chat, c.whatsappOptIn) { vm.setWhatsapp(it) }
                 }
             }
             if (c.vehicles.isEmpty()) item { EmptyHint(l("No cars for this customer.", "لا توجد سيارات لهذا العميل."), Icons.Outlined.DirectionsCar) }

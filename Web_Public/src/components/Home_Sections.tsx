@@ -3,6 +3,7 @@ import { AnimatePresence, motion, MotionConfig, MotionValue, useMotionValueEvent
 import { ArrowDown, ArrowRight, BarChart3, Camera, Car, Check, FileSpreadsheet, MessageCircle, ScanLine, ShieldCheck, Users, WifiOff } from 'lucide-react';
 import { MouseEvent, useRef, useState } from 'react';
 import type { Dictionary } from '@/i18n/Dictionary';
+import { type Catalog, type Catalog_Plan, fill, formatPrice } from '@/lib/Catalog';
 import { Glyph } from './Glyph';
 import { Phone_Frame } from './Phone_Frame';
 import { Plate_Scan_Visual } from './Plate_Scan_Visual';
@@ -366,30 +367,59 @@ export function Security_Vault({ t }: { t: Dictionary }) {
 }
 
 /* ------------------------------------------------------------------ PLANS + FAQ */
-export function Plans({ t }: { t: Dictionary }) {
+export function Plans({ t, catalog, locale }: { t: Dictionary; catalog: Catalog | null; locale: 'ar' | 'en' }) {
   const choose = (code: string) => window.dispatchEvent(new CustomEvent('choose-plan', { detail: code }));
+  const ar = locale === 'ar';
+  const points = (p: Catalog_Plan) => [
+    p.limits.branches === null ? t.plans.branchesAll : p.limits.branches === 1 ? t.plans.branchOne : fill(t.plans.branches, p.limits.branches),
+    p.limits.workers === null ? t.plans.workersAll : fill(t.plans.workers, p.limits.workers),
+    p.limits.plateScansMonth === null ? t.plans.scansAll : fill(t.plans.scans, p.limits.plateScansMonth.toLocaleString('en-US')),
+    ...(p.limits.customRoles ? [t.plans.customRoles] : []),
+    ...(p.limits.fineTune === 'quarterly' || p.limits.fineTune === 'monthly' ? [t.plans.fineTune[p.limits.fineTune]] : []),
+  ];
+  const price = (v: number) => (v > 0 ? <>{formatPrice(v, catalog!.currency, locale)} <span className="text-sm font-normal opacity-60">{t.plans.perMonth}</span></> : <span className="text-base">{t.plans.priceOnRequest}</span>);
   return (
     <section id="plans" className="mx-auto max-w-7xl px-5 py-24">
-      <Reveal className="text-center"><p className="eyebrow">{t.plans.eyebrow}</p><h2 className="mx-auto mt-3 max-w-2xl font-display text-4xl font-bold text-navy sm:text-5xl">{t.plans.title}</h2><p className="mt-4 text-mist">{t.plans.note}</p></Reveal>
-      <div className="mt-12 grid gap-5 lg:grid-cols-3">
-        {t.plans.items.map((p, i) => {
-          const featured = p.code === 'pro';
-          return (
-            <Reveal key={p.code} delay={i * 0.1}>
-              <motion.article whileHover={{ y: -8 }} transition={{ type: 'spring', stiffness: 300, damping: 22 }}
-                className={`relative flex h-full flex-col rounded-[28px] p-8 ${featured ? 'bg-navy text-white shadow-2xl shadow-navy/30' : 'border border-line bg-white'}`}>
-                {featured && <span className="absolute -top-3 start-8 rounded-full bg-amber px-3 py-1 text-xs font-bold text-navy">{t.plans.popular}</span>}
-                <h3 className={`font-display text-3xl font-bold ${featured ? '' : 'text-navy'}`}>{p.name}</h3>
-                <p className={`mt-1 ${featured ? 'text-white/60' : 'text-mist'}`}>{p.who}</p>
-                <ul className="mt-6 flex-1 space-y-3">
-                  {p.points.map((pt) => <li key={pt} className="flex gap-3 text-sm"><Check size={18} className={featured ? 'shrink-0 text-glow' : 'shrink-0 text-teal'} />{pt}</li>)}
-                </ul>
-                <a href="#request" onClick={() => choose(p.code)} className={`btn mt-8 ${featured ? 'btn-amber' : 'btn-navy'}`}>{t.plans.cta}</a>
-              </motion.article>
-            </Reveal>
-          );
-        })}
-      </div>
+      <Reveal className="text-center"><p className="eyebrow">{t.plans.eyebrow}</p><h2 className="mx-auto mt-3 max-w-2xl font-display text-4xl font-bold text-navy sm:text-5xl">{t.plans.title}</h2><p className="mx-auto mt-4 max-w-2xl text-mist">{t.plans.note}</p></Reveal>
+      {!catalog?.plans.length ? <p className="mt-12 rounded-2xl bg-paper p-6 text-center text-mist">{t.plans.unavailable}</p> : (<>
+        <div className={`mt-12 grid gap-5 ${catalog.plans.length >= 3 ? 'lg:grid-cols-3' : 'lg:grid-cols-2'}`}>
+          {catalog.plans.map((p, i) => {
+            const featured = p.highlight;
+            return (
+              <Reveal key={p.code} delay={i * 0.1}>
+                <motion.article whileHover={{ y: -8 }} transition={{ type: 'spring', stiffness: 300, damping: 22 }}
+                  className={`relative flex h-full flex-col rounded-[28px] p-8 ${featured ? 'bg-navy text-white shadow-2xl shadow-navy/30' : 'border border-line bg-white'}`}>
+                  {featured && <span className="absolute -top-3 start-8 rounded-full bg-amber px-3 py-1 text-xs font-bold text-navy">{t.plans.popular}</span>}
+                  <h3 className={`font-display text-3xl font-bold ${featured ? '' : 'text-navy'}`}>{ar ? p.nameAr : p.nameEn}</h3>
+                  <p className={`mt-1 ${featured ? 'text-white/60' : 'text-mist'}`}>{ar ? p.taglineAr : p.taglineEn}</p>
+                  <p className={`mt-4 font-display text-2xl font-bold ${featured ? 'text-amber' : 'text-teal'}`}>{price(p.priceMonthly)}</p>
+                  <ul className="mt-6 flex-1 space-y-3">
+                    {points(p).map((pt) => <li key={pt} className="flex gap-3 text-sm"><Check size={18} className={featured ? 'shrink-0 text-glow' : 'shrink-0 text-teal'} />{pt}</li>)}
+                  </ul>
+                  <a href="#request" onClick={() => choose(p.code)} className={`btn mt-8 ${featured ? 'btn-amber' : 'btn-navy'}`}>{t.plans.cta}</a>
+                </motion.article>
+              </Reveal>
+            );
+          })}
+        </div>
+        {catalog.features.length > 0 && (
+          <Reveal className="mt-14">
+            <h3 className="text-center font-display text-2xl font-bold text-navy">{t.plans.featuresTitle}</h3>
+            <p className="mt-2 text-center text-sm text-mist">{t.plans.featuresNote}</p>
+            <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {catalog.features.map((f) => (
+                <div key={f.code} className="flex items-start justify-between gap-3 rounded-2xl border border-line bg-white p-4">
+                  <div>
+                    <div className="font-semibold text-navy">{ar ? f.nameAr : f.nameEn}</div>
+                    <div className="mt-1 text-xs text-mist">{ar ? f.descriptionAr : f.descriptionEn}{f.needsLimit ? ` · ${t.plans.needsPlan}` : ''}</div>
+                  </div>
+                  <div className="shrink-0 text-end text-sm font-bold text-teal">{f.priceMonthly > 0 ? formatPrice(f.priceMonthly, catalog.currency, locale) : '—'}</div>
+                </div>
+              ))}
+            </div>
+          </Reveal>
+        )}
+      </>)}
     </section>
   );
 }

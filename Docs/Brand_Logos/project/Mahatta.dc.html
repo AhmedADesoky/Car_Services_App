@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mahatta logo</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&amp;family=Reem+Kufi:wght@600;700&amp;family=Inter:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#0E8A86}a:hover{color:#0B2545}
+@keyframes mhDraw{0%{stroke-dashoffset:330}26%,90%{stroke-dashoffset:0;opacity:1}100%{stroke-dashoffset:0;opacity:0}}
+@keyframes mhLane{0%,24%{opacity:0;stroke-dashoffset:0}30%{opacity:1}90%{opacity:1;stroke-dashoffset:-72}100%{opacity:0;stroke-dashoffset:-80}}
+@keyframes mhCar{0%,28%{offset-distance:0%;opacity:0}32%{opacity:1}72%{offset-distance:100%;opacity:1}78%,100%{offset-distance:100%;opacity:0}}
+@keyframes mhStop{0%,72%{transform:scale(0)}78%{transform:scale(1.3)}82%,90%{transform:scale(1)}100%{transform:scale(0)}}
+@keyframes mhIn{0%,18%{opacity:0;letter-spacing:.2em}34%,90%{opacity:1;letter-spacing:-0.03em}100%{opacity:0}}
+@keyframes mhFade{0%,46%{opacity:0;transform:translateY(10px)}56%,90%{opacity:1;transform:translateY(0)}100%{opacity:0}}
+.mh-road{fill:none;stroke:#0B2545;stroke-width:20;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:330;animation:mhDraw 7s cubic-bezier(.6,0,.3,1) infinite}
+.mh-lane{fill:none;stroke:#F2B544;stroke-width:3;stroke-linecap:round;stroke-dasharray:7 9;animation:mhLane 7s linear infinite}
+.mh-car{offset-path:path('M18 106 L18 24 L60 74 L102 24 L102 106');offset-rotate:auto;animation:mhCar 7s ease-in-out infinite}
+.mh-stop{transform-box:fill-box;transform-origin:center;animation:mhStop 7s ease infinite}
+.mh-in{animation:mhIn 7s cubic-bezier(.2,.9,.3,1) infinite}
+.mh-f{animation:mhFade 7s ease infinite}
+</style>
+</helmet>
+<div style="width: 880px; height: 560px; box-sizing: border-box; padding: 56px 64px; background: #F3F6FA; display: flex; flex-direction: column; justify-content: space-between; font-family: Inter, system-ui, sans-serif; color: #0B2545; overflow: hidden">
+<div style="display: flex; justify-content: space-between; align-items: center; font-size: 13px; letter-spacing: 0.14em; text-transform: uppercase; color: #4A5D78">
+<span>Concept 03 · Mahatta</span>
+<span>“Station” · محطة</span>
+</div>
+<div style="display: flex; align-items: center; gap: 40px">
+<svg width="156" height="164" viewBox="0 0 120 126" role="img" aria-label="Mahatta mark: an M drawn as a road, a car drives it and stops at the station point">
+<path class="mh-road" d="M18 106 L18 24 L60 74 L102 24 L102 106"></path>
+<path class="mh-lane" d="M18 106 L18 24 L60 74 L102 24 L102 106"></path>
+<g class="mh-car"><rect x="-7" y="-4.5" width="14" height="9" rx="3" fill="#0E8A86"></rect></g>
+<circle class="mh-stop" cx="102" cy="116" r="7" fill="#0E8A86"></circle>
+</svg>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<div class="mh-in" style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 104px; line-height: 1; letter-spacing: -0.03em">Mahat<span style="color: #0E8A86">ta</span></div>
+<div class="mh-f" lang="ar" dir="rtl" style="font-family: 'Reem Kufi', sans-serif; font-weight: 700; font-size: 52px; line-height: 1.2; color: #0E8A86; text-align: left">محطّة</div>
+</div>
+</div>
+<div class="mh-f" style="display: flex; justify-content: space-between; align-items: flex-end; gap: 24px">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<p style="margin: 0; font-size: 22px; font-weight: 500">Every car. Every shift. One station.</p>
+<p lang="ar" dir="rtl" style="margin: 0; font-family: 'Reem Kufi', sans-serif; font-size: 20px; color: #4A5D78; text-align: left">كل سيارة، كل وردية… محطة واحدة</p>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 6px; max-width: 320px; justify-content: flex-end; font-size: 12px; font-weight: 600">
+<span style="padding: 5px 10px; border-radius: 999px; border: 1px solid #8A9AB0; color: #4A5D78; text-decoration: line-through">.com taken</span>
+<span style="padding: 5px 10px; border-radius: 999px; border: 1px solid #8A9AB0; color: #4A5D78; text-decoration: line-through">.app taken</span>
+<span style="padding: 5px 10px; border-radius: 999px; border: 1px solid #8A9AB0; color: #4A5D78; text-decoration: line-through">.net taken</span>
+<span style="padding: 5px 10px; border-radius: 999px; border: 1px solid #8A9AB0; color: #4A5D78; text-decoration: line-through">.co taken</span>
+<span style="padding: 5px 10px; border-radius: 999px; background: #0B6E6B; color: #ffffff">.ai free</span>
+<span style="padding: 5px 10px; border-radius: 999px; background: #0B6E6B; color: #ffffff">.io free</span>
+<span style="padding: 5px 10px; border-radius: 999px; background: #0B6E6B; color: #ffffff">.com.kw free*</span>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":880,"height":560}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

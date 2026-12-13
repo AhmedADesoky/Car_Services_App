@@ -1,6 +1,6 @@
 'use client';
 import { AnimatePresence, motion, MotionConfig } from 'motion/react';
-import { Activity, Building2, ClipboardList, Gauge, KeyRound, LogOut, Menu, ScrollText, Users, Wallet, X } from 'lucide-react';
+import { Activity, Brain, Building2, ClipboardList, Database, Gauge, KeyRound, LogOut, Menu, ScrollText, Users, Wallet, X } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { createContext, ReactNode, useContext, useState } from 'react';
@@ -22,6 +22,8 @@ const NAV = [
   { href: '/plans', label: 'Plans & billing', icon: Wallet, permission: 'stations.view' },
   { href: '/team', label: 'Team', icon: Users, permission: 'team.view' },
   { href: '/roles', label: 'Roles & access', icon: KeyRound, permission: 'team.view' },
+  { href: '/training', label: 'AI training', icon: Brain, permission: 'ai.training' },
+  { href: '/data', label: 'Data', icon: Database, permission: 'ai.data' },
   { href: '/audit', label: 'Audit log', icon: ScrollText, permission: 'audit.view' },
 ];
 

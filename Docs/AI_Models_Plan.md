@@ -145,14 +145,24 @@ prompts (MediaPipe) are later steps.
 
 ---
 
-## Per-station MLOps (spec 11.3)
-1. **Collect:** corrected plate scans → `ai_training_samples` (tenant only), split 80/10/10.
-2. **Trigger:** by plan (quarterly / monthly) or on owner request; needs ≥ 300 new samples.
-3. **Train:** an isolated job with a token for ONE tenant. It reads and writes only that tenant's prefix, starts from the base model, 1–2 h on GPU.
-4. **Evaluate:** the candidate must beat the station's active version AND not regress on the platform synthetic set.
-5. **Package:** ONNX + LiteRT + Core ML, signed and encrypted with the tenant key.
-6. **Promote / rollback:** `tenant_ai_models.status = active`; the previous version is kept for one-click rollback.
-7. **Monitor:** accuracy proxy = 1 − correction rate; alert when it drops 5 points.
+## Per-station MLOps (spec 11.3) — built in phase 9
+How it works today (runbook: `Docs/Station_Model_Training.md`):
+1. **Collect:** with the owner's consent, each confirmed scan's photo → `plate_training_samples` (that station only).
+   Each photo gets a fixed train / val / test split (80/10/10) from its id, so it never moves between jobs.
+2. **Trigger:** the owner taps "Train my model" (S8). It needs the consent, a plan with `fine_tune` (Pro quarterly,
+   Enterprise monthly), ≥ 300 new photos and no open job. The job takes a snapshot of those photos.
+3. **Train:** on Kaggle (`07_Plate_Station_Fine_Tuning.ipynb`). The Admin Console gives ONE station's bundle
+   (permission `ai.training`, audited). Only the **line reader** is fine-tuned; the detector and layout stay the platform's.
+4. **Evaluate:** end to end, exactly like the server reads, base vs new. The **server** recomputes eligibility from
+   `metrics.json`: better on the station's test photos (n ≥ 20) AND at most 0.5 point worse on the 50 public Kuwaiti photos.
+5. **Package:** reader ONNX (weights inlined) + vocab + model card + metrics (+ `.pt` for the next fine-tune). It is
+   stored in the private `station-models` bucket under `tenants/<id>/models/plate/<version>/`, with SHA-256 per file.
+6. **Promote / rollback:** the owner sees both numbers and taps "Use it" (only for eligible models). The old active model
+   becomes `previous`. "Go back" restores it, or the platform model when there is none.
+7. **Serve:** the **server reader only** (phones keep the platform model). The backend sends `X-Model-Version`; the
+   Inference Service fetches that one station's package once (signed URLs, hash-checked), and falls back to the platform model on any error.
+8. **Monitor:** accuracy proxy = 1 − correction rate per model version. The owner is notified when the last 7 days are
+   ≥ 5 points below the 28 days before (checked at most once a day per station).
 
 ## Serving — `AI_Models/Inference_Service/` (phase P4+)
 FastAPI + ONNX Runtime: `Inference_Main.py` (endpoints `/plate/recognize`, `/face/verify`, `/liveness/check`)

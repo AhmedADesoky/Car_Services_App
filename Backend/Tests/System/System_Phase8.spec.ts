@@ -172,7 +172,7 @@ describeDb('Phase 8: notifications, exports, settings, plan, support access', ()
 
     await S().patch('/v1/station/settings').set(worker).send({ notify: { orderReady: false } }).expect(403);
     const s = await S().patch('/v1/station/settings').set(owner).send({ notify: { orderReady: false } }).expect(200);
-    expect(s.body.notify).toEqual({ orderReady: false, lateCheckIn: true, refunds: true, drawerReminder: true });
+    expect(s.body.notify).toEqual({ orderReady: false, lateCheckIn: true, refunds: true, drawerReminder: true, aiModels: true });
     await readyOrder();
     expect((await inbox(cashier)).unread).toBe(0);
     await S().patch('/v1/station/settings').set(owner).send({ notify: { orderReady: true } }).expect(200);

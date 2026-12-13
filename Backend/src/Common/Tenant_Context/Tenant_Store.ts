@@ -8,6 +8,7 @@ export interface Tenant_Context {
   deviceId: string;
   roles: string[];
   permissions: string[];   // current permission codes, loaded from the database on every request
+  features: string[];      // the station's subscribed features (app.tenants.features)
   permVersion: number;
   restricted: boolean;     // true while the account must still change its password / set up 2FA
   ip?: string;             // client IP (for the audit log)

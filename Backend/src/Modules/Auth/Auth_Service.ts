@@ -14,10 +14,15 @@ import { Secret_Box } from '../../Common/Security/Secret_Box';
 import { newTotpSecret, otpauthUri, verifyTotp } from '../../Common/Security/Totp';
 import { currentTenant } from '../../Common/Tenant_Context/Tenant_Store';
 import { Station_Lookup } from '../Devices/Station_Lookup';
+import { maskEmail } from '../../Common/Messaging/Messaging';
+import { Station_Email_Codes } from './Station_Email_Codes';
 
 const MAX_FAILED = 5;
 const LOCK_MINUTES = 15;
-const MFA_TOKEN_SECONDS = 300;
+/** Long enough for an emailed code to arrive (the code itself lives 10 minutes). */
+const MFA_TOKEN_SECONDS = 600;
+/** 2-step methods: an authenticator app, or a code sent to the user's email. */
+const MFA_ON = ['totp', 'email'];
 /** Roles that see money or manage people must use 2-step verification (AUTH-05). */
 export const MFA_REQUIRED_ROLES = ['owner', 'accountant'];
 const RECOVERY_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -32,6 +37,7 @@ interface User_Row {
   mfa_type: string;
   locale: string;
   perm_version: number;
+  email: string | null;
 }
 
 interface Mfa_Claims { sub: string; tid: string; dev: string; typ: 'mfa' }
@@ -45,7 +51,7 @@ export interface Login_Input {
 }
 
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
-const USER_COLUMNS = 'id, username, display_name, password_hash, status::text AS status, must_change_password, mfa_type, locale, perm_version';
+const USER_COLUMNS = 'id, username, display_name, password_hash, status::text AS status, must_change_password, mfa_type, locale, perm_version, email';
 
 @Injectable()
 export class Auth_Service {
@@ -60,6 +66,13 @@ export class Auth_Service {
     private readonly audit: Station_Audit,
     @Inject(APP_CONFIG) private readonly config: App_Config,
   ) {}
+
+  private get emailCodes() { return new Station_Email_Codes(this.config.JWT_ACCESS_SECRET); }
+
+  /** Counts an email-code try in its own transaction, so a wrong code stays counted when the caller rolls back. */
+  private countTry(tenantId: string) {
+    return (sql: string, params: unknown[]) => this.db.withTenant(tenantId, async (other) => (await other.query<{ code_hash: string }>(sql, params)).rows[0]);
+  }
 
   /* ================================================================================== sign in */
 
@@ -93,11 +106,18 @@ export class Auth_Service {
       const roles = await this.rolesOf(db, user.id);
       const profile = { id: user.id, username: user.username, displayName: user.display_name, roles, stationName: station.display_name, locale: user.locale };
 
-      if (user.mfa_type === 'totp') {
+      if (MFA_ON.includes(user.mfa_type)) {
         // Password was right; the session starts only after the 6-digit code.
         const claims: Mfa_Claims = { sub: user.id, tid: station.id, dev: input.deviceId, typ: 'mfa' };
         const mfaToken = await this.jwt.signAsync(claims, { expiresIn: MFA_TOKEN_SECONDS });
-        return { mfaRequired: true, mfaToken, user: profile };
+        if (user.mfa_type === 'email' && user.email) {
+          // A sending problem must not block the step: the user can still use a recovery code or "send again".
+          const code = await this.emailCodes.send(db, { tenantId: station.id, userId: user.id, email: user.email, purpose: 'signin',
+            name: user.display_name, stationName: station.display_name, locale: user.locale, quietIfRecent: true })
+            .catch((e: Error) => ({ sent: false, sentTo: maskEmail(user.email!), resendInSeconds: 0, expiresInSeconds: 0, error: e.message }));
+          return { mfaRequired: true, mfaToken, mfaMethod: 'email', code, user: profile };
+        }
+        return { mfaRequired: true, mfaToken, mfaMethod: 'totp', user: profile };
       }
 
       await this.recordAttempt(db, station.id, input.username, input.deviceId, input.ip, true, null);
@@ -107,8 +127,7 @@ export class Auth_Service {
     });
   }
 
-  /** Second step for accounts with 2FA: 6-digit authenticator code or a one-time recovery code. */
-  async verifyMfa(mfaToken: string, code: string, ip?: string) {
+  private async mfaClaims(mfaToken: string): Promise<Mfa_Claims> {
     let claims: Mfa_Claims;
     try {
       claims = await this.jwt.verifyAsync<Mfa_Claims>(mfaToken);
@@ -116,6 +135,27 @@ export class Auth_Service {
       throw new Api_Error(HttpStatus.UNAUTHORIZED, 'MFA_EXPIRED', 'This sign-in expired. Enter your password again.');
     }
     if (claims.typ !== 'mfa') throw new Api_Error(HttpStatus.UNAUTHORIZED, 'TOKEN_INVALID', 'Token is invalid');
+    return claims;
+  }
+
+  /** "Send a new code" on the sign-in code screen (accounts that use email codes). */
+  async resendSigninCode(mfaToken: string) {
+    const claims = await this.mfaClaims(mfaToken);
+    return this.db.withTenant(claims.tid, async (db) => {
+      const user = await this.userById(db, claims.sub);
+      if (!user || user.status !== 'active') throw new Api_Error(HttpStatus.UNAUTHORIZED, 'USER_INACTIVE', 'Account is not active');
+      if (user.mfa_type !== 'email' || !user.email) throw new Api_Error(HttpStatus.CONFLICT, 'NOT_EMAIL_MFA', 'This account uses an authenticator app');
+      await this.assertDeviceBound(db, claims.dev);
+      await this.assertNotLocked(db, user.username);
+      const station = await db.query<{ display_name: string }>(`SELECT display_name FROM app.tenants WHERE id = $1`, [claims.tid]);
+      return this.emailCodes.send(db, { tenantId: claims.tid, userId: user.id, email: user.email, purpose: 'signin',
+        name: user.display_name, stationName: station.rows[0]?.display_name ?? '', locale: user.locale });
+    });
+  }
+
+  /** Second step for accounts with 2FA: 6-digit code (authenticator or email) or a one-time recovery code. */
+  async verifyMfa(mfaToken: string, code: string, ip?: string) {
+    const claims = await this.mfaClaims(mfaToken);
 
     return this.db.withTenant(claims.tid, async (db) => {
       const user = await this.userById(db, claims.sub);
@@ -124,7 +164,9 @@ export class Auth_Service {
       await this.assertNotLocked(db, user.username);
 
       const clean = code.replace(/\s+/g, '').toUpperCase();
-      const accepted = /^\d{6}$/.test(clean) ? await this.acceptTotp(db, claims.tid, user.id, clean) : await this.acceptRecoveryCode(db, user.id, clean);
+      const accepted = !/^\d{6}$/.test(clean) ? await this.acceptRecoveryCode(db, user.id, clean)
+        : user.mfa_type === 'email' ? await this.emailCodes.check(db, this.countTry(claims.tid), { tenantId: claims.tid, userId: user.id, purpose: 'signin', code: clean })
+        : await this.acceptTotp(db, claims.tid, user.id, clean);
       if (!accepted) {
         await this.db.withTenant(claims.tid, (other) => this.recordAttempt(other, claims.tid, user.username, claims.dev, ip, false, 'bad_mfa'));
         throw new Api_Error(HttpStatus.UNAUTHORIZED, 'MFA_INVALID', 'The code is not correct');
@@ -193,8 +235,8 @@ export class Auth_Service {
   async me() {
     const ctx = currentTenant();
     return this.db.inCurrentTenant(async (db) => {
-      const { rows } = await db.query<{ id: string; username: string; display_name: string; locale: string; station_name: string; mfa_type: string; must_change_password: boolean }>(
-        `SELECT u.id, u.username, u.display_name, u.locale, u.mfa_type, u.must_change_password, t.display_name AS station_name
+      const { rows } = await db.query<{ id: string; username: string; display_name: string; locale: string; station_name: string; mfa_type: string; must_change_password: boolean; email: string | null }>(
+        `SELECT u.id, u.username, u.display_name, u.locale, u.mfa_type, u.must_change_password, u.email, t.display_name AS station_name
            FROM app.users u JOIN app.tenants t ON t.id = u.tenant_id
           WHERE u.id = $1`,
         [ctx.userId],
@@ -203,9 +245,9 @@ export class Auth_Service {
       // Another tenant's user id is simply invisible under RLS -> 404, never 403 (spec section 3.2)
       if (!user) throw new Api_Error(HttpStatus.NOT_FOUND, 'NOT_FOUND', 'User not found');
       return {
-        id: user.id, username: user.username, displayName: user.display_name, roles: ctx.roles, permissions: [...ctx.permissions].sort(),
-        stationName: user.station_name, locale: user.locale, mfaEnabled: user.mfa_type === 'totp',
-        setup: this.setupNeeds(user.must_change_password, user.mfa_type, ctx.roles),
+        id: user.id, username: user.username, displayName: user.display_name, roles: ctx.roles, permissions: [...ctx.permissions].sort(), features: [...ctx.features].sort(),
+        stationName: user.station_name, locale: user.locale, mfaEnabled: MFA_ON.includes(user.mfa_type), mfaMethod: MFA_ON.includes(user.mfa_type) ? user.mfa_type : null,
+        setup: this.setupNeeds(user.must_change_password, user.mfa_type, ctx.roles, user.email),
       };
     });
   }
@@ -245,12 +287,12 @@ export class Auth_Service {
         `SELECT u.username, u.mfa_type, t.station_code FROM app.users u JOIN app.tenants t ON t.id = u.tenant_id WHERE u.id = $1`, [ctx.userId]);
       const user = rows[0];
       if (!user) throw new Api_Error(HttpStatus.NOT_FOUND, 'NOT_FOUND', 'User not found');
-      if (user.mfa_type === 'totp') throw new Api_Error(HttpStatus.CONFLICT, 'MFA_ALREADY_ENABLED', '2-step verification is already on');
+      if (MFA_ON.includes(user.mfa_type)) throw new Api_Error(HttpStatus.CONFLICT, 'MFA_ALREADY_ENABLED', '2-step verification is already on');
       const secret = newTotpSecret();
       // encrypted with this station's own key (SEC-04)
       await db.query(`UPDATE app.users SET mfa_pending_secret = $2 WHERE id = $1`,
         [ctx.userId, await this.crypto.encrypt(db, ctx.tenantId, secret, this.aad(ctx.tenantId, ctx.userId))]);
-      return { secret, otpauthUri: otpauthUri('GarageOS', `${user.username}@${user.station_code}`, secret) };
+      return { secret, otpauthUri: otpauthUri('Warshtek', `${user.username}@${user.station_code}`, secret) };
     });
   }
 
@@ -261,7 +303,7 @@ export class Auth_Service {
       const { rows } = await db.query<{ mfa_pending_secret: Buffer | null; mfa_type: string }>(
         `SELECT mfa_pending_secret, mfa_type FROM app.users WHERE id = $1`, [ctx.userId]);
       const pending = rows[0]?.mfa_pending_secret;
-      if (rows[0]?.mfa_type === 'totp') throw new Api_Error(HttpStatus.CONFLICT, 'MFA_ALREADY_ENABLED', '2-step verification is already on');
+      if (MFA_ON.includes(rows[0]?.mfa_type ?? '')) throw new Api_Error(HttpStatus.CONFLICT, 'MFA_ALREADY_ENABLED', '2-step verification is already on');
       if (!pending) throw new Api_Error(HttpStatus.CONFLICT, 'MFA_NOT_STARTED', 'Start the 2-step set-up first');
       const secret = await this.openSecret(db, ctx.tenantId, ctx.userId, pending);
       const step = verifyTotp(secret, code.replace(/\s+/g, ''));
@@ -271,6 +313,39 @@ export class Auth_Service {
         `UPDATE app.users SET mfa_type = 'totp', mfa_secret = mfa_pending_secret, mfa_pending_secret = NULL, mfa_last_step = $2,
                               mfa_enabled_at = now(), perm_version = perm_version + 1, updated_at = now()
           WHERE id = $1 RETURNING ${USER_COLUMNS}`, [ctx.userId, step]);
+      const recoveryCodes = await this.newRecoveryCodes(db, ctx.tenantId, ctx.userId);
+      await this.audit.record(db, ctx.tenantId, { action: 'auth.mfa_enable', targetType: 'user', targetId: ctx.userId });
+      return { recoveryCodes, ...(await this.sessionFor(db, ctx.tenantId, updated.rows[0], ctx.deviceId, ctx.roles)) };
+    });
+  }
+
+  /** 2-step set-up by email (instead of an authenticator app): sends a code to the email on the account. */
+  async startEmailMfa() {
+    const ctx = currentTenant();
+    return this.db.inCurrentTenant(async (db) => {
+      const { rows: [user] } = await db.query<{ email: string | null; mfa_type: string; display_name: string; locale: string; station_name: string }>(
+        `SELECT u.email, u.mfa_type, u.display_name, u.locale, t.display_name AS station_name FROM app.users u JOIN app.tenants t ON t.id = u.tenant_id WHERE u.id = $1`, [ctx.userId]);
+      if (!user) throw new Api_Error(HttpStatus.NOT_FOUND, 'NOT_FOUND', 'User not found');
+      if (MFA_ON.includes(user.mfa_type)) throw new Api_Error(HttpStatus.CONFLICT, 'MFA_ALREADY_ENABLED', '2-step verification is already on');
+      if (!user.email) throw new Api_Error(HttpStatus.CONFLICT, 'NO_EMAIL', 'This account has no email. Use an authenticator app.');
+      return this.emailCodes.send(db, { tenantId: ctx.tenantId, userId: ctx.userId, email: user.email, purpose: 'setup',
+        name: user.display_name, stationName: user.station_name, locale: user.locale });
+    });
+  }
+
+  /** Confirms the emailed set-up code: 2-step verification is now "email". Same answer as enableMfa. */
+  async enableEmailMfa(code: string) {
+    const ctx = currentTenant();
+    return this.db.inCurrentTenant(async (db) => {
+      const { rows: [user] } = await db.query<{ mfa_type: string; email: string | null }>(`SELECT mfa_type, email FROM app.users WHERE id = $1 FOR UPDATE`, [ctx.userId]);
+      if (MFA_ON.includes(user?.mfa_type ?? '')) throw new Api_Error(HttpStatus.CONFLICT, 'MFA_ALREADY_ENABLED', '2-step verification is already on');
+      if (!user?.email) throw new Api_Error(HttpStatus.CONFLICT, 'NO_EMAIL', 'This account has no email. Use an authenticator app.');
+      const ok = await this.emailCodes.check(db, this.countTry(ctx.tenantId), { tenantId: ctx.tenantId, userId: ctx.userId, purpose: 'setup', code: code.replace(/\s+/g, '') });
+      if (!ok) throw new Api_Error(HttpStatus.UNAUTHORIZED, 'MFA_INVALID', 'The code is not correct or has expired. Ask for a new one.');
+      const updated = await db.query<User_Row>(
+        `UPDATE app.users SET mfa_type = 'email', mfa_secret = NULL, mfa_pending_secret = NULL, mfa_enabled_at = now(),
+                              perm_version = perm_version + 1, updated_at = now()
+          WHERE id = $1 RETURNING ${USER_COLUMNS}`, [ctx.userId]);
       const recoveryCodes = await this.newRecoveryCodes(db, ctx.tenantId, ctx.userId);
       await this.audit.record(db, ctx.tenantId, { action: 'auth.mfa_enable', targetType: 'user', targetId: ctx.userId });
       return { recoveryCodes, ...(await this.sessionFor(db, ctx.tenantId, updated.rows[0], ctx.deviceId, ctx.roles)) };
@@ -321,15 +396,16 @@ export class Auth_Service {
   /* ================================================================================ internals */
 
   /** What the account still has to do before it gets a full session. */
-  private setupNeeds(mustChangePassword: boolean, mfaType: string, roles: string[]) {
+  private setupNeeds(mustChangePassword: boolean, mfaType: string, roles: string[], email?: string | null) {
     const password = mustChangePassword;
-    const mfa = mfaType !== 'totp' && roles.some((r) => MFA_REQUIRED_ROLES.includes(r));
-    return password || mfa ? { password, mfa } : null;
+    const mfa = !MFA_ON.includes(mfaType) && roles.some((r) => MFA_REQUIRED_ROLES.includes(r));
+    // emailHint: where an emailed set-up code would go (null = only the authenticator app is possible)
+    return password || mfa ? { password, mfa, emailHint: email ? maskEmail(email) : null } : null;
   }
 
   /** Full session, or a restricted 15-minute token (no refresh token) while set-up is unfinished. */
   private async sessionFor(db: PoolClient, tenantId: string, user: User_Row, deviceId: string, roles: string[]) {
-    const setup = this.setupNeeds(user.must_change_password, user.mfa_type, roles);
+    const setup = this.setupNeeds(user.must_change_password, user.mfa_type, roles, user.email);
     if (setup) {
       await db.query(`UPDATE app.devices SET user_id = $1 WHERE id = $2`, [user.id, deviceId]);
       const claims: Access_Claims = { sub: user.id, tid: tenantId, dev: deviceId, roles, perm_v: user.perm_version, typ: 'access', rst: 'setup' };

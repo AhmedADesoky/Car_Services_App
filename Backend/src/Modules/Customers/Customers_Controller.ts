@@ -10,6 +10,7 @@ import { currentTenant } from '../../Common/Tenant_Context/Tenant_Store';
 import { parseBody } from '../../Common/Validation/Zod_Body';
 import { Customers_Service } from './Customers_Service';
 import { Plate_Training } from '../Plates/Plate_Training';
+import { Station_Ai } from '../Ai/Station_Ai';
 
 const Customer_Schema = z.object({
   name: z.string().trim().min(1).max(120),
@@ -51,7 +52,7 @@ const Scan_Schema = z.object({
 @Controller()
 export class Customers_Controller {
   constructor(private readonly db: Db_Client, private readonly customers: Customers_Service, private readonly audit: Station_Audit,
-              private readonly training: Plate_Training) {}
+              private readonly training: Plate_Training, private readonly ai: Station_Ai) {}
 
   /** GET /v1/customers?q= - full phone, last 4 digits, plate ("12-345") or name. Max 50. */
   @Get('customers') @Requires('customers.view')
@@ -141,6 +142,10 @@ export class Customers_Controller {
   scan(@Body() body: unknown) {
     const input = parseBody(Scan_Schema, body);
     const ctx = currentTenant();
+    // typing a plate is part of every subscription; reading it with the AI camera is the "plate_scan" feature
+    if (input.ranOn !== 'manual' && !ctx.features.includes('plate_scan')) {
+      throw new Api_Error(HttpStatus.PAYMENT_REQUIRED, 'FEATURE_NOT_IN_PLAN', 'This feature is not part of your station subscription', [{ feature: 'plate_scan' }]);
+    }
     return this.db.inCurrentTenant(async (db) => {
       const final = parsePlate(input.finalText);
       if (!final) throw new Api_Error(HttpStatus.UNPROCESSABLE_ENTITY, 'PLATE_INVALID', 'Not a Kuwaiti plate (code 1-99 and a number up to 5 digits)');
@@ -165,6 +170,8 @@ export class Customers_Controller {
       // an open order of this car (the scan screen offers "continue order" instead of a second one)
       const open = found.vehicle ? (await db.query<{ id: string; number: string; status: string }>(
         `SELECT id, number, status FROM app.orders WHERE vehicle_id = $1 AND status IN ('open','in_progress','ready')`, [found.vehicle.id])).rows[0] : undefined;
+      // accuracy monitor (phase 9): at most once a day per station, never fails the scan
+      if (input.modelVersion && input.ranOn !== 'manual') await this.ai.monitorSafely(db, ctx.tenantId, input.modelVersion);
       const trainingUpload = input.hasPhoto ? await this.training.offerUpload(db, scan.id, key, input.predictedText ?? null, input.ranOn) : null;
       return { scanId: scan.id, plateKey: key, wasCorrected: corrected, vehicle: found.vehicle, openOrder: open ?? null, trainingUpload,
         quota: quota ? { used: quota.used, limit: quota.scan_limit } : null };

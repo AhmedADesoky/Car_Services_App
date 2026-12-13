@@ -9,6 +9,7 @@ import { currentTenant } from '../../Common/Tenant_Context/Tenant_Store';
 import { parseBody } from '../../Common/Validation/Zod_Body';
 import { Dashboard_Service } from './Dashboard_Service';
 import { Money_Service } from './Money_Service';
+import { Feature } from '../../Common/Plans/Plan_Features';
 
 const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((d) => !Number.isNaN(Date.parse(d)), 'Invalid date');
 const Fils = z.number().int().min(0).max(1_000_000_000);
@@ -82,40 +83,40 @@ export class Money_Controller {
 
   /* ---------------- journal */
 
-  @Get('ledger/accounts') @Requires('reports.finance')
+  @Get('ledger/accounts') @Requires('reports.finance') @Feature('accounting')
   accounts() {
     return this.db.inCurrentTenant((db) => this.money.accounts(db));
   }
 
-  @Get('ledger/trial-balance') @Requires('reports.finance')
+  @Get('ledger/trial-balance') @Requires('reports.finance') @Feature('accounting')
   trialBalance(@Query() query: unknown) {
     const q = parseBody(Tb_Query, query);
     return this.db.inCurrentTenant((db) => this.money.trialBalance(db, q.to));
   }
 
-  @Get('journal-entries') @Requires('reports.finance')
+  @Get('journal-entries') @Requires('reports.finance') @Feature('accounting')
   journal(@Query() query: unknown) {
     const q = parseBody(Journal_Query, query);
     return this.db.inCurrentTenant((db) => this.money.journal(db, q));
   }
 
-  @Post('journal-entries/:id/confirm') @Requires('accounting.manage') @Idempotent() @HttpCode(200)
+  @Post('journal-entries/:id/confirm') @Requires('accounting.manage') @Feature('accounting') @Idempotent() @HttpCode(200)
   confirm(@Param('id', ParseUUIDPipe) id: string) {
     return this.db.inCurrentTenant((db) => this.money.confirm(db, id));
   }
 
-  @Post('journal-entries/:id/reverse') @Requires('accounting.manage') @Idempotent() @HttpCode(201)
+  @Post('journal-entries/:id/reverse') @Requires('accounting.manage') @Feature('accounting') @Idempotent() @HttpCode(201)
   reverse(@Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
     const input = parseBody(Reverse_Schema, body);
     return this.db.inCurrentTenant((db) => this.money.reverse(db, id, input));
   }
 
-  @Get('periods') @Requires('reports.finance')
+  @Get('periods') @Requires('reports.finance') @Feature('accounting')
   periods() {
     return this.db.inCurrentTenant((db) => this.money.periods(db));
   }
 
-  @Post('periods/:period/lock') @Requires('accounting.manage') @Idempotent() @HttpCode(200)
+  @Post('periods/:period/lock') @Requires('accounting.manage') @Feature('accounting') @Idempotent() @HttpCode(200)
   lock(@Param('period') period: string) {
     const p = Period.safeParse(period);
     if (!p.success) throw new Api_Error(HttpStatus.BAD_REQUEST, 'PERIOD_INVALID', 'Period must look like 2026-11');
@@ -130,7 +131,7 @@ export class Money_Controller {
     return this.db.inCurrentTenant((db) => this.dash.owner(db, q.range, q.branchId));
   }
 
-  @Get('dashboard/finance') @Requires('reports.finance')
+  @Get('dashboard/finance') @Requires('reports.finance') @Feature('accounting')
   finance(@Query() query: unknown) {
     const q = parseBody(Range_Query, query);
     return this.db.inCurrentTenant((db) => this.dash.finance(db, q.from, q.to, q.branchId));

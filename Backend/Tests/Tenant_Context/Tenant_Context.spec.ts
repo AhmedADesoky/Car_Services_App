@@ -48,7 +48,7 @@ describe('Station access guard (no database)', () => {
     const fakeDb = {
       withTenant: async (_tenantId: string, fn: (db: unknown) => Promise<unknown>) =>
         fn({ query: async () => ({ rows: [{ tenant_status: session.tenantStatus, user_status: 'active', perm_version: 1,
-          device_ok: session.deviceOk, roles: ['worker'], permissions: session.permissions }] }) }),
+          device_ok: session.deviceOk, roles: ['worker'], permissions: session.permissions, features: [] }] }) }),
       platformQuery: async () => [],
       onModuleDestroy: async () => undefined,
     };

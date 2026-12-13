@@ -4,7 +4,8 @@ import { Check, KeyRound, Smartphone, X } from 'lucide-react';
 import Link from 'next/link';
 import { useParams, useSearchParams } from 'next/navigation';
 import { FormEvent, Suspense, useEffect, useMemo, useState } from 'react';
-import { Brand_Glyph } from '@/components/Site_Chrome';
+import { Logo_Intro } from '@/components/Logo_Intro';
+import { Warshtek_Mark, Warshtek_Wordmark } from '@/components/Warshtek_Logo';
 import { isLocale } from '@/config/Brand_Config';
 import { DICTIONARIES } from '@/i18n/Dictionary';
 
@@ -60,11 +61,19 @@ function Activate() {
   }
 
   return (
+    <>
+    <Logo_Intro hold={1800} />
     <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-navy px-5 py-16">
       <div className="pointer-events-none absolute -top-40 end-[-10%] h-[480px] w-[480px] rounded-full bg-teal/40 blur-[120px]" />
       <motion.div initial={{ opacity: 0, y: 24, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ type: 'spring', stiffness: 220, damping: 24 }}
         className="relative w-full max-w-md rounded-[32px] bg-white p-8 shadow-2xl">
-        <Link href={`/${locale}`} className="mb-6 inline-flex"><Brand_Glyph /></Link>
+        <Link href={`/${locale}`} aria-label="Warshtek" className="mb-6 flex items-center gap-3">
+          <span className="flex h-16 w-16 items-center justify-center rounded-2xl bg-[#0D1B2A]"><Warshtek_Mark size={50} loop /></span>
+          <span className="flex flex-col leading-none">
+            <Warshtek_Wordmark loop tone="dark" className="text-3xl" />
+            <span className="mt-1 font-arabic text-base font-bold text-teal" lang="ar">ورشتك</span>
+          </span>
+        </Link>
         <AnimatePresence mode="wait">
           {state === 'checking' && <motion.p key="c" exit={{ opacity: 0 }} className="text-mist">{t.checking}</motion.p>}
           {state === 'invalid' && (
@@ -81,12 +90,12 @@ function Activate() {
                 <div><div className="text-mist">{t.username}</div><div className="font-mono font-semibold text-navy" dir="ltr">{invite.username}</div></div>
               </div>
               <label className="block"><span className="mb-1.5 block text-sm font-semibold">{t.password}</span>
-                <input className="input" type="password" autoComplete="new-password" dir="ltr" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus /></label>
+                <input className="input" type="password" autoComplete="new-password" dir="ltr" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus placeholder={t.passwordPh} /></label>
               <div className="flex gap-1.5" aria-hidden="true">{[0, 1, 2].map((i) => <motion.span key={i} className="h-1.5 flex-1 rounded-full" animate={{ backgroundColor: i < strength ? ['#E8833A', '#F2B544', '#0E8A86'][strength - 1] : '#DCE3EA' }} />)}</div>
               <ul className="space-y-1 text-sm">{t.rules.map((rule, i) => (
                 <li key={rule} className={`flex items-center gap-2 ${checks[i] ? 'text-teal' : 'text-mist'}`}><Check size={14} className={checks[i] ? '' : 'opacity-30'} />{rule}</li>))}</ul>
               <label className="block"><span className="mb-1.5 block text-sm font-semibold">{t.confirm}</span>
-                <input className="input" type="password" autoComplete="new-password" dir="ltr" value={confirm} onChange={(e) => setConfirm(e.target.value)} /></label>
+                <input className="input" type="password" autoComplete="new-password" dir="ltr" value={confirm} onChange={(e) => setConfirm(e.target.value)} placeholder={t.confirmPh} /></label>
               {error && <p role="alert" className="rounded-xl bg-orange/10 px-4 py-2 text-sm font-semibold text-[#8A3D0C]">{error}</p>}
               <button type="submit" className="btn btn-navy w-full" disabled={busy || strength < 3 || !confirm}><KeyRound size={18} />{t.submit}</button>
             </motion.form>
@@ -104,6 +113,7 @@ function Activate() {
         </AnimatePresence>
       </motion.div>
     </main>
+    </>
   );
 }
 

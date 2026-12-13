@@ -11,11 +11,17 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 SOURCES = [HERE / "Plate_Full_Pipeline_Kaggle.py",
            HERE.parent / "Face_Recognition" / "Face_Full_Pipeline_Kaggle.py",
-           HERE.parent / "Face_Liveness" / "Liveness_Full_Pipeline_Kaggle.py"]
+           HERE.parent / "Face_Liveness" / "Liveness_Full_Pipeline_Kaggle.py",
+           HERE / "Plate_Station_Fine_Tune_Kaggle.py"]
+# notebooks that replace an older numbered notebook keep its name
+TARGETS = {"Plate_Station_Fine_Tune_Kaggle.py": "07_Plate_Station_Fine_Tuning.ipynb"}
+# "LIB_FILES = {}  # @@INLINE_LIB" becomes the source of these repository files (the notebook then needs no clone)
+INLINE_LIB = [HERE.parent / "Common_Utils" / "Kuwait_Plate_Layout.py", HERE.parent / "Common_Utils" / "Plate_Normalizer.py",
+              HERE.parent / "Inference_Service" / "Plate_Reader.py"]
 
 
 def build(SOURCE: Path) -> None:
-    TARGET = SOURCE.with_suffix(".ipynb")
+    TARGET = SOURCE.with_name(TARGETS[SOURCE.name]) if SOURCE.name in TARGETS else SOURCE.with_suffix(".ipynb")
     cells, kind, buffer = [], None, []
 
     def flush():
@@ -34,6 +40,9 @@ def build(SOURCE: Path) -> None:
         cells.append(cell)
 
     for line in SOURCE.read_text(encoding="utf-8").splitlines():
+        if line.strip().endswith("# @@INLINE_LIB"):
+            files = {p.name: p.read_text(encoding="utf-8") for p in INLINE_LIB}
+            line = "LIB_FILES = {\n" + "".join(f"    {name!r}: {text!r},\n" for name, text in files.items()) + "}"
         if line.startswith("# %%"):
             flush()
             kind, buffer = ("markdown" if "[markdown]" in line else "code"), []

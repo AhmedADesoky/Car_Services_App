@@ -190,7 +190,7 @@ describeDb('Phase 2: owner set-up, branches and workers', () => {
     workerDevice = await bind(A.code);
     const username = (await S().get(`/v1/workers/${workerId}`).set(owner).expect(200)).body.username;
     const first = await S().post('/v1/auth/login').send({ stationCode: A.code, deviceId: workerDevice, username, password: workerTemp }).expect(200);
-    expect(first.body.setup).toEqual({ password: true, mfa: false });
+    expect(first.body.setup).toEqual({ password: true, mfa: false, emailHint: null });
     const changed = await S().post('/v1/auth/password').set({ Authorization: `Bearer ${first.body.accessToken}` })
       .send({ currentPassword: workerTemp, newPassword: `Worker-${RUN}-Own#7` }).expect(200);
     expect(changed.body.refreshToken).toBeTruthy();

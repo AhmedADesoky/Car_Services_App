@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Warshtek logo</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&amp;family=Reem+Kufi:wght@600;700&amp;family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@500&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#19C3B5}a:hover{color:#ffffff}
+@keyframes wkNut{0%{transform:rotate(-120deg) scale(.5);opacity:0}16%{transform:rotate(8deg) scale(1.04);opacity:1}20%,90%{transform:rotate(0) scale(1);opacity:1}100%{opacity:0}}
+@keyframes wkDraw{0%,18%{stroke-dashoffset:110}32%,90%{stroke-dashoffset:0;opacity:1}100%{stroke-dashoffset:0;opacity:0}}
+@keyframes wkTrace{0%,30%{stroke-dashoffset:40;opacity:0}32%{opacity:1}44%,90%{stroke-dashoffset:0;opacity:1}100%{opacity:0}}
+@keyframes wkNode{0%,42%{transform:scale(0)}47%{transform:scale(1.6)}52%,90%{transform:scale(1)}100%{transform:scale(0)}}
+@keyframes wkPulse{0%,52%{opacity:0;transform:scale(1)}60%{opacity:.5}80%,100%{opacity:0;transform:scale(2.4)}}
+@keyframes wkSlide{0%,16%{opacity:0;transform:translateX(-30px)}28%,90%{opacity:1;transform:translateX(0)}100%{opacity:0}}
+@keyframes wkType{0%,36%{opacity:0}37%,90%{opacity:1}100%{opacity:0}}
+@keyframes wkCaret{0%,49%{opacity:1}50%,100%{opacity:0}}
+@keyframes wkFade{0%,50%{opacity:0;transform:translateY(12px)}60%,90%{opacity:1;transform:translateY(0)}100%{opacity:0}}
+.wk-nut{transform-box:fill-box;transform-origin:center;animation:wkNut 7s cubic-bezier(.3,1.3,.5,1) infinite}
+.wk-w{fill:none;stroke:#F2B544;stroke-width:8;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:110;animation:wkDraw 7s ease infinite}
+.wk-tr{fill:none;stroke:#19C3B5;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:40;animation:wkTrace 7s ease infinite}
+.wk-nd{transform-box:fill-box;transform-origin:center;animation:wkNode 7s ease infinite}
+.wk-pl{transform-box:fill-box;transform-origin:center;animation:wkPulse 7s ease-out infinite}
+.wk-sl{display:inline-block;animation:wkSlide 7s cubic-bezier(.2,.9,.3,1) infinite}
+.wk-ty{animation:wkType 7s steps(1) infinite}
+.wk-ct{display:inline-block;width:8px;height:84px;margin-left:8px;background:#19C3B5;vertical-align:-6px;animation:wkCaret .9s steps(1) infinite}
+.wk-f{animation:wkFade 7s ease infinite}
+</style>
+</helmet>
+<div style="width: 1280px; height: 720px; box-sizing: border-box; padding: 56px 72px; background: #0D1B2A; display: flex; flex-direction: column; justify-content: space-between; font-family: Inter, system-ui, sans-serif; color: #ffffff; overflow: hidden">
+<div style="display: flex; justify-content: space-between; align-items: center; font-size: 13px; letter-spacing: 0.14em; text-transform: uppercase; color: #9FB3C8">
+<span>Concept 04 · Warshtek</span>
+<span>ورشة (workshop) + tech · ورشتك = “your workshop”</span>
+</div>
+<div style="display: flex; align-items: center; gap: 48px">
+<svg width="250" height="230" viewBox="-4 0 138 120" role="img" aria-label="Warshtek mark: a hex nut tightens into place, a W is drawn inside, and circuit lines spark out to glowing nodes">
+<path class="wk-tr" d="M94.6 40 L110 31 L124 31" style="animation-delay: 0s"></path>
+<path class="wk-tr" d="M94.6 80 L110 89 L124 89" style="animation-delay: .12s"></path>
+<path class="wk-tr" d="M25.4 40 L10 31 L-2 31" style="animation-delay: .24s"></path>
+<path class="wk-tr" d="M25.4 80 L10 89 L-2 89" style="animation-delay: .36s"></path>
+<path class="wk-tr" d="M60 100 L60 116" style="animation-delay: .18s"></path>
+<circle class="wk-pl" cx="124" cy="31" r="5" fill="#19C3B5"></circle>
+<circle class="wk-pl" cx="-2" cy="89" r="5" fill="#19C3B5"></circle>
+<circle class="wk-nd" cx="124" cy="31" r="4" fill="#19C3B5"></circle>
+<circle class="wk-nd" cx="124" cy="89" r="4" fill="#19C3B5"></circle>
+<circle class="wk-nd" cx="-2" cy="31" r="4" fill="#19C3B5"></circle>
+<circle class="wk-nd" cx="-2" cy="89" r="4" fill="#19C3B5"></circle>
+<circle class="wk-nd" cx="60" cy="116" r="4" fill="#F2B544"></circle>
+<g class="wk-nut">
+<path d="M60 18 L96.4 39 L96.4 81 L60 102 L23.6 81 L23.6 39 Z" fill="#14324F"></path>
+<path d="M60 18 L96.4 39 L96.4 81 L60 102 L23.6 81 L23.6 39 Z" fill="none" stroke="#19C3B5" style="stroke-width: 4; stroke-linejoin: round"></path>
+</g>
+<path class="wk-w" d="M40 46 L50 76 L60 56 L70 76 L80 46"></path>
+</svg>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<div style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 136px; line-height: 1; letter-spacing: -0.035em; white-space: nowrap"><span class="wk-sl">Warsh</span><span class="wk-ty" style="color: #19C3B5">t</span><span class="wk-ty" style="color: #19C3B5; animation-delay: .12s">e</span><span class="wk-ty" style="color: #19C3B5; animation-delay: .24s">k</span><span class="wk-ct"></span></div>
+<div class="wk-f" style="display: flex; align-items: baseline; gap: 20px">
+<span lang="ar" dir="rtl" style="font-family: 'Reem Kufi', sans-serif; font-weight: 700; font-size: 60px; line-height: 1.2; color: #F2B544">ورشتك</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 15px; color: #9FB3C8; letter-spacing: 0.06em">warsh · tek — /ˈwɑːrʃ.tɛk/</span>
+</div>
+</div>
+</div>
+<div class="wk-f" style="display: flex; justify-content: space-between; align-items: flex-end; gap: 32px; animation-delay: .3s">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<p style="margin: 0; font-size: 26px; font-weight: 500">Your workshop, wired smart.</p>
+<p lang="ar" dir="rtl" style="margin: 0; font-family: 'Reem Kufi', sans-serif; font-size: 24px; color: #9FB3C8; text-align: left">ورشتك… بعقل ذكي</p>
+</div>
+<div style="display: flex; align-items: flex-end; gap: 28px">
+<div style="display: flex; flex-direction: column; align-items: center; gap: 8px">
+<svg width="88" height="88" viewBox="0 0 88 88" role="img" aria-label="Warshtek app icon">
+<rect width="88" height="88" rx="22" fill="#19C3B5"></rect>
+<path d="M44 14 L70 29 L70 59 L44 74 L18 59 L18 29 Z" fill="#0D1B2A"></path>
+<path d="M30 34 L37 56 L44 42 L51 56 L58 34" fill="none" stroke="#F2B544" style="stroke-width: 6; stroke-linecap: round; stroke-linejoin: round"></path>
+</svg>
+<span style="font-size: 12px; color: #9FB3C8">App icon</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<div style="display: flex; gap: 8px">
+<span style="width: 40px; height: 40px; border-radius: 10px; background: #0D1B2A; border: 1px solid #2B4A6B"></span>
+<span style="width: 40px; height: 40px; border-radius: 10px; background: #14324F"></span>
+<span style="width: 40px; height: 40px; border-radius: 10px; background: #19C3B5"></span>
+<span style="width: 40px; height: 40px; border-radius: 10px; background: #F2B544"></span>
+</div>
+<span style="font-size: 12px; color: #9FB3C8">Ink · Steel · Circuit teal · Spark amber</span>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 6px; max-width: 220px; font-size: 12px; font-weight: 600">
+<span style="padding: 5px 10px; border-radius: 999px; background: #0F7A71">warshtek.com free</span>
+<span style="padding: 5px 10px; border-radius: 999px; background: #0F7A71">.app free</span>
+<span style="padding: 5px 10px; border-radius: 999px; background: #0F7A71">.ai free</span>
+</div>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":720}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

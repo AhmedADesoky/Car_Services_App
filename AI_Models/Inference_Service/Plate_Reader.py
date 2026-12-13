@@ -45,22 +45,28 @@ class Plate_Read:
 class Plate_Reader:
     """One loaded model package (plate_detector.onnx, plate_line_reader.onnx, vocab.json, layout.json, model_card.json)."""
 
-    def __init__(self, package_dir: Path, threads: int = 2):
+    def __init__(self, package_dir: Path, threads: int = 2, shared_detector: Optional["Plate_Reader"] = None):
+        """shared_detector: a STATION package (phase 9) holds only its fine-tuned line reader; the plate detector and
+        the plate layout geometry come from the platform package (they are not trained per station)."""
         self.dir = Path(package_dir)
         opts = ort.SessionOptions()
         opts.intra_op_num_threads = threads
         opts.inter_op_num_threads = 1
         providers = ["CPUExecutionProvider"]
-        self.detector = ort.InferenceSession(str(self.dir / "plate_detector.onnx"), opts, providers=providers)
+        if shared_detector is not None:
+            self.detector = shared_detector.detector
+        else:
+            self.detector = ort.InferenceSession(str(self.dir / "plate_detector.onnx"), opts, providers=providers)
         self.reader = ort.InferenceSession(str(self.dir / "plate_line_reader.onnx"), opts, providers=providers)
         self.det_input = self.detector.get_inputs()[0].name
         self.rdr_input = self.reader.get_inputs()[0].name
         self.vocab = json.loads((self.dir / "vocab.json").read_text(encoding="utf-8"))["vocab"]
-        layout = json.loads((self.dir / "layout.json").read_text(encoding="utf-8"))
-        # the package's own layout numbers win over the library defaults (a retrained package may refine them)
-        for name, cfg in layout.get("layouts", {}).items():
-            Layout.LAYOUTS[name] = {k: tuple(v) for k, v in cfg.items()}
-        Layout.LONG_MIN_RATIO = float(layout.get("long_min_ratio", Layout.LONG_MIN_RATIO))
+        if shared_detector is None:
+            layout = json.loads((self.dir / "layout.json").read_text(encoding="utf-8"))
+            # the package's own layout numbers win over the library defaults (a retrained package may refine them)
+            for name, cfg in layout.get("layouts", {}).items():
+                Layout.LAYOUTS[name] = {k: tuple(v) for k, v in cfg.items()}
+            Layout.LONG_MIN_RATIO = float(layout.get("long_min_ratio", Layout.LONG_MIN_RATIO))
         card_path = self.dir / "model_card.json"
         self.version = json.loads(card_path.read_text(encoding="utf-8")).get("version", "unknown") if card_path.exists() else "unknown"
 

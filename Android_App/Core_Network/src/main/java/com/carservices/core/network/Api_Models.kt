@@ -36,6 +36,9 @@ data class LoginResponse(
     val mustChangePassword: Boolean = false,
     val mfaRequired: Boolean = false,
     val mfaToken: String? = null,
+    /** "totp" (authenticator app) or "email" (a code was sent to the account's email - see [code]). */
+    val mfaMethod: String? = null,
+    val code: EmailCodeSent? = null,
     val setup: SetupNeeds? = null,
     val recoveryCodeUsed: Boolean = false,
     val user: MeResponse,
@@ -43,7 +46,25 @@ data class LoginResponse(
 
 /** What a new account must still do before it gets a full session. */
 @Serializable
-data class SetupNeeds(val password: Boolean = false, val mfa: Boolean = false)
+data class SetupNeeds(
+    val password: Boolean = false,
+    val mfa: Boolean = false,
+    /** Where an emailed code would go (masked, like "ow***@gmail.com"); null = only an authenticator app is possible. */
+    val emailHint: String? = null,
+)
+
+/** An emailed 6-digit code: sent now, or kept (sent = false) because one went out less than a minute ago. */
+@Serializable
+data class EmailCodeSent(
+    val sent: Boolean = false,
+    val sentTo: String = "",
+    val resendInSeconds: Int = 0,
+    val expiresInSeconds: Int = 0,
+    val error: String? = null,
+)
+
+@Serializable
+data class MfaTokenRequest(val mfaToken: String)
 
 /** Session part returned by password change / 2FA enable. */
 @Serializable
@@ -80,6 +101,8 @@ data class MeResponse(
     val displayName: String,
     val roles: List<String> = emptyList(),
     val permissions: List<String> = emptyList(),
+    /** The station's subscribed features; each also appears in permissions as "feature.<code>". */
+    val features: List<String> = emptyList(),
     val stationName: String,
     val locale: String = "en",
 )

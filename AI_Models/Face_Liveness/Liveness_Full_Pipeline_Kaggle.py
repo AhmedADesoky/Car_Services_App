@@ -1,8 +1,27 @@
 # %% [markdown]
-# # Face Liveness (Anti-Spoofing) · Full Pipeline v1.5 (Kaggle / Colab, one notebook)
+# # Face Liveness (Anti-Spoofing) · Full Pipeline v2.0 (Kaggle / Colab, one notebook)
 #
 # One notebook that does what the six liveness notebooks do, end to end. At check-in it answers **"is this a real face
 # in front of the camera, or a printed photo / a phone or tablet screen?"** before face recognition is trusted.
+#
+# **What changed in 2.0 (production line)** - 1.4 failed its release checks (all data APCER 4.8 %, CelebA-Spoof 9.5 %,
+# JPEG / colour-cast / dark attacks 5-9 %, LCC-FASD and Zalo real faces rejected 7-10 %, broken int8) and every training
+# set is research-licensed. 1.5 fixed the evaluation (dev from test people, threshold on every dataset, phone model);
+# 2.0 adds what a production model needs:
+# * **Station recordings** (`LIVE_STATION_DIRS`): the stations' own consented recordings - real workers and attacks
+#   (printed photo, phone / tablet / monitor screen, video replay) on the phones the stations really use, in their real
+#   light. Layout and how to record them: `Docs/Liveness_Data_Collection.md`. Split by **person** 60 / 20 / 20; images and
+#   videos (5 frames per video). They are always judged, take part in the threshold, and are reported **per attack type**
+#   and **per phone model**.
+# * **Licence gate**: every data source has a licence (`SOURCE_LICENCES`). The model card says which licences were used
+#   for training and `commercial_use_ok`. With `LIVE_COMMERCIAL_ONLY = "1"` research-only data is used for evaluation
+#   only (never trained on). **`production_ready`** = every release check passes **and** commercial-only training **and**
+#   enough station recordings (people, attacks, real faces) in the test split. `release_ready` keeps its 1.x meaning.
+# * **Teacher → student** (`LIVE_TEACHER = "convnext_tiny"`): a large ImageNet ConvNeXt-Tiny is trained per crop first,
+#   then the small MobileNetV3 student learns from the labels **and** the teacher's soft scores (knowledge distillation,
+#   T = 2). The phone / server model stays the same size and speed (≈8 MB, ≈5 ms per face on 1 CPU thread) but inherits
+#   the teacher's better generalisation to new phones, light and attack devices. The teacher's own development EER is in
+#   the model card next to the student's, so the gain is visible. `LIVE_TEACHER = ""` = 1.5 behaviour.
 #
 # | Step | What happens | Was notebook |
 # |---|---|---|
@@ -154,18 +173,36 @@ INIT_WEIGHTS = os.environ.get("LIVE_INIT_WEIGHTS", "")   # liveness_models.pt / 
 LIVE_ZALO = os.environ.get("LIVE_ZALO", "hlly34/liveness-detection-zalo-2022")
 ZALO_FRAMES = 5
 
-MODEL_VERSION = "1.5.0-kw"
+# 2.0: the stations' own consented recordings (";"-separated folders, layout in Docs/Liveness_Data_Collection.md):
+#   <root>/<person_id>/<live|spoof>/[<attack_type>/][<phone_model>/]<image or video>
+# attack_type: print | screen | replay | mask | other. Split by person (60 / 20 / 20). Licence: commercial (consented).
+LIVE_STATION_DIRS = os.environ.get("LIVE_STATION_DIRS", "")
+STATION_FRAMES = 5                          # frames taken from each station video
+# 2.0 licences per data source (name contains the key). Unknown sources count as "research".
+SOURCE_LICENCES = {"station": "commercial", "lcc_fasd": "research", "celeba": "research (non-commercial)",
+                   "zalo": "unclear (check the challenge terms)"}
+# "1": research-licensed data is used for development / test only, never for training (the production model).
+LIVE_COMMERCIAL_ONLY = os.environ.get("LIVE_COMMERCIAL_ONLY", "0") == "1"
+# production_ready also needs this much station data in the TEST split (people, attacks, real faces)
+PROD_MIN_TEST_PEOPLE, PROD_MIN_TEST_ATTACKS, PROD_MIN_TEST_REAL = 15, 300, 300
+# 2.0 teacher -> student distillation. "" = off (1.5 behaviour). torchvision name of the ImageNet teacher.
+LIVE_TEACHER = os.environ.get("LIVE_TEACHER", "convnext_tiny")
+
+MODEL_VERSION = "2.0.0-kw"
 SEED = int(os.environ.get("LIVE_SEED", 42))   # run twice with another seed to see how much results move between runs
 # size 224 (was 128): print grain and screen moire are fine detail that 128 px mostly erased. backbone_lr_mult: the
 # ImageNet backbone learns slower than the new heads. ema: weight average kept during training (smooths the noisy
 # epoch-to-epoch development EER). asym_w: weight of the "real faces close together, attacks anywhere" loss.
 CFG = {
     "smoke": dict(size=80, epochs=1, batch=8, lr=1e-3, workers=0, max_per_group=None, pretrained=True,
-                  extra_cap={"train": 150, "dev": 60, "test": 60}, backbone_lr_mult=0.3, ema=0.99, asym_w=0.1),
+                  extra_cap={"train": 150, "dev": 60, "test": 60}, backbone_lr_mult=0.3, ema=0.99, asym_w=0.1,
+                  teacher_epochs=1, teacher_lr=2e-4, kd_w=1.0, kd_t=2.0),
     "quick": dict(size=160, epochs=12, batch=96, lr=1e-3, workers=None, max_per_group=15000, pretrained=True,
-                  extra_cap={"train": 6000, "dev": 1500, "test": 3000}, backbone_lr_mult=0.3, ema=0.998, asym_w=0.1),
+                  extra_cap={"train": 6000, "dev": 1500, "test": 3000}, backbone_lr_mult=0.3, ema=0.998, asym_w=0.1,
+                  teacher_epochs=5, teacher_lr=2e-4, kd_w=1.0, kd_t=2.0),
     "full":  dict(size=224, epochs=20, batch=96, lr=1e-3, workers=None, max_per_group=50000, pretrained=True,
-                  extra_cap={"train": 15000, "dev": 2500, "test": 5000}, backbone_lr_mult=0.3, ema=0.999, asym_w=0.1),
+                  extra_cap={"train": 15000, "dev": 2500, "test": 5000}, backbone_lr_mult=0.3, ema=0.999, asym_w=0.1,
+                  teacher_epochs=8, teacher_lr=2e-4, kd_w=1.0, kd_t=2.0),
 }[RUN_MODE]
 CFG.update(_json.loads(os.environ.get("LIVE_CFG_OVERRIDES", "{}")))   # e.g. '{"epochs": 20}'
 FACE_SCALE, CONTEXT_SCALE = 1.2, 2.2      # crop side = scale × the larger side of the face box
@@ -197,7 +234,10 @@ SHARP_GATE_REAL_SHARE = 0.02
 REJECT_BPCER_MAX = 0.05
 RETRY_REAL_MAX = 0.15                     # at most 15 % of real faces may be asked to retry by the band
 REPORT_ONLY_SOURCES = set(filter(None, os.environ.get("LIVE_REPORT_ONLY_SOURCES", "zalo_2022").split(",")))
-print("RUN_MODE:", RUN_MODE, CFG, "| INIT_WEIGHTS:", INIT_WEIGHTS or "none (train)")
+def licence_of(source):
+    return next((v for k, v in SOURCE_LICENCES.items() if k in source), "research")
+print("RUN_MODE:", RUN_MODE, CFG, "| INIT_WEIGHTS:", INIT_WEIGHTS or "none (train)", "| teacher:", LIVE_TEACHER or "off",
+      "| commercial only:", LIVE_COMMERCIAL_ONLY)
 
 # %%
 # ===================================================================== 1b. Install packages (Kaggle has most of them)
@@ -318,7 +358,10 @@ def _row(root, f, source):
         if label is None or split is None:
             return []
         person = parts[-3] if len(parts) >= 3 else f.stem    # CelebA-Spoof: Data/<split>/<person>/<live|spoof>/<image>
-        return [dict(path=str(f), label=label, split=split, source=source, person=f"{source}/{person}")]
+        row = dict(path=str(f), label=label, split=split, source=source, person=f"{source}/{person}")
+        if f.name.count("__") >= 2:                          # 2.0 station frames: <attack>__<phone>__<name>
+            row["attack"], row["phone"] = f.name.split("__")[:2]
+        return [row]
 
 def source_name(path_or_slug):
     name = str(path_or_slug).rstrip("/").split("/")[-1].lower().replace("-", "_")
@@ -435,11 +478,72 @@ if LIVE_ZALO and (RUN_MODE != "smoke" or LIVE_ZALO_DIR):
     except Exception as error:
         print(f"WARNING: Zalo videos not used: {type(error).__name__}: {error}")
 
+# 2.0: the stations' own consented recordings -> <out>/<split>/<person>/<live|spoof>/<attack>__<phone>__<name>.jpg, so the
+# same indexer reads them. Split by PERSON (60 / 20 / 20): nobody is in two splits. Videos give STATION_FRAMES frames.
+VIDEO_EXT = (".mp4", ".mov", ".m4v", ".3gp", ".avi", ".webm")
+ATTACK_TYPES = ("print", "screen", "replay", "mask", "other")
+
+def prepare_station(root, out):
+    root, n, people = Path(root), 0, set()
+    for dirpath, _, files in os.walk(root):
+        for name in sorted(files):
+            f = Path(dirpath) / name
+            parts = f.relative_to(root).parts
+            if len(parts) < 3 or not name.lower().endswith(IMAGE_EXT + VIDEO_EXT):
+                continue
+            person, kind = parts[0], parts[1].lower()
+            label = label_of([kind])
+            if label is None:
+                continue
+            rest = [p.lower() for p in parts[2:-1]]
+            attack = "real" if label == 0 else next((p for p in rest if p in ATTACK_TYPES), "other")
+            phone = next((p for p in rest if p not in ATTACK_TYPES), "unknown").replace("__", "_")
+            h = int(hashlib.md5(person.encode()).hexdigest(), 16) % 100
+            split = "train" if h < 60 else ("dev" if h < 80 else "test")
+            # the folder name is a hash: no worker name leaves the recordings, and it can never look like a split name
+            folder = out / split / f"p{hashlib.md5(person.encode()).hexdigest()[:10]}" / ("live" if label == 0 else "spoof")
+            folder.mkdir(parents=True, exist_ok=True)
+            stem = f"{attack}__{phone}__{hashlib.md5(str(f.relative_to(root)).encode()).hexdigest()[:8]}"   # unique, no names
+            if name.lower().endswith(VIDEO_EXT):
+                cap, frames = cv2.VideoCapture(str(f)), []
+                while True:
+                    ok, frame = cap.read()
+                    if not ok:
+                        break
+                    frames.append(frame)
+                cap.release()
+                for k, i in enumerate(np.linspace(0, len(frames) - 1, min(STATION_FRAMES, len(frames))).round().astype(int)):
+                    cv2.imwrite(str(folder / f"{stem}_{k}.jpg"), frames[i], [cv2.IMWRITE_JPEG_QUALITY, 95]); n += 1
+            else:
+                shutil.copy2(f, folder / f"{stem}{f.suffix.lower()}"); n += 1
+            people.add(person)
+    print(f"  station recordings {root}: {n} frames from {len(people)} people")
+    return out if n else None
+
+for k, d in enumerate(s.strip() for s in LIVE_STATION_DIRS.split(";") if s.strip()):
+    _out = prepare_station(d, WORK / f"station_frames_{k}")
+    if _out:
+        sources.append((f"station_{k}" if k else "station", _out))
+
 index = []
 for name, root in sources:
     found = index_source(root, name)
     print(f"{name}: {len(found)} labelled images under {root}" + ("" if found else "  <-- no real/spoof + train/test folders, skipped"))
     index += found
+# 2.0.1: a few person ids can sit in both the training folders and the development / test people (the cropped
+# CelebA-Spoof copy has 2 of ~5,000). Their TRAINING images are dropped, so development / test stay on unseen people.
+# Only a small overlap is fixed this way; a large one means the layout is wrong and the audit below still stops the run.
+_overlap_dropped = {}
+for _src in sorted({r["source"] for r in index}):
+    _train_p = {r["person"] for r in index if r["source"] == _src and r["split"] == "train"}
+    _held_p = {r["person"] for r in index if r["source"] == _src and r["split"] in ("dev", "test")}
+    _shared = _train_p & _held_p
+    if _shared and len(_train_p) >= 10 and len(_held_p) >= 10 and len(_shared) <= max(5, len(_train_p) // 100):
+        _n0 = len(index)
+        index = [r for r in index if not (r["source"] == _src and r["split"] == "train" and r["person"] in _shared)]
+        _overlap_dropped[_src] = len(_shared)
+        print(f"  {_src}: {len(_shared)} people are in training and in development / test - "
+              f"dropped their {_n0 - len(index)} training images")
 assert any(r["source"] == "lcc_fasd" for r in index), "LCC-FASD has no labelled images"
 if LIVE_REQUIRE_EXTRA and RUN_MODE != "smoke" and not INIT_WEIGHTS and not any(r["source"] != "lcc_fasd" for r in index):
     raise SystemExit("No extra dataset found: CelebA-Spoof was not attached and the cropped copy could not be downloaded "
@@ -455,6 +559,14 @@ def _cap(key):
     return (CFG["max_per_group"] or 10**9) if key[0] == "lcc_fasd" else CFG["extra_cap"][key[1]]
 index = [r for key, g in sorted(groups.items(), key=lambda kv: str(kv[0]))
          for r in random.Random(SEED).sample(g, min(len(g), _cap(key)))]
+if LIVE_COMMERCIAL_ONLY:                     # 2.0: research-licensed data only measures, it never trains the model
+    _dropped = Counter(r["source"] for r in index if r["split"] == "train" and licence_of(r["source"]) != "commercial")
+    index = [r for r in index if r["split"] != "train" or licence_of(r["source"]) == "commercial"]
+    print("commercial only: training images dropped per source:", dict(_dropped))
+    assert any(r["split"] == "train" for r in index), "LIVE_COMMERCIAL_ONLY: no commercial training data (LIVE_STATION_DIRS)"
+training_licences = {src: licence_of(src) for src in sorted({r["source"] for r in index if r["split"] == "train"})}
+commercial_use_ok = bool(training_licences) and all(v == "commercial" for v in training_licences.values())
+print("training data licences:", training_licences, "| commercial use ok:", commercial_use_ok)
 counts = Counter((r["source"], r["split"], "spoof" if r["label"] else "real") for r in index)
 for k, v in sorted(counts.items()):
     print(f"  {k[0]:20} {k[1]:6} {k[2]:6} {v}")
@@ -480,6 +592,7 @@ for src in sorted({r["source"] for r in index}):
             if x == "train":
                 _overlap_errors.append(f"{src}: {n} people in both {x} and {y}")
     a["person_ids"] = "folders" if real_ids else "none (flat layout)"
+    a["overlap_people_dropped_from_train"] = _overlap_dropped.get(src, 0)
 if _overlap_errors and not LIVE_ALLOW_PERSON_OVERLAP:
     raise SystemExit("Training people also appear in development / test: " + "; ".join(_overlap_errors) +
                      ". Those numbers would be too optimistic. Check the dataset layout, or set "
@@ -789,7 +902,73 @@ def predict(net, loader):
 
 use_amp = DEVICE == "cuda"
 
-def train_view(name, scale):
+class Teacher_Net(nn.Module):
+    """2.0: a large ImageNet model (default ConvNeXt-Tiny, 28 M parameters) used only during training: the student
+    learns from its soft scores. Never exported."""
+    def __init__(self, arch):
+        super().__init__()
+        builder = getattr(torchvision.models, arch)
+        try:
+            self.net = builder(weights="DEFAULT" if CFG["pretrained"] else None)
+        except Exception as error:              # no internet for the weights
+            print(f"{arch}: ImageNet weights unavailable, teacher from scratch:", error)
+            self.net = builder(weights=None)
+        head = next(m for m in reversed(list(self.net.modules())) if isinstance(m, nn.Linear))
+        parent = self.net
+        path = [n for n, m in self.net.named_modules() if m is head][0].split(".")
+        for p in path[:-1]:
+            parent = getattr(parent, p)
+        setattr(parent, path[-1], nn.Linear(head.in_features, 2))
+    def forward(self, x):
+        return self.net(x)
+
+def train_teacher(name, scale):
+    """Plain fine-tuning (cross-entropy, label smoothing, EMA, AMP); best development EER kept."""
+    net = Teacher_Net(LIVE_TEACHER).to(DEVICE).to(memory_format=torch.channels_last)
+    train_loader, dev_loader = make_loader(rows["train"], scale, True), make_loader(rows["dev"], scale, False)
+    optimizer = torch.optim.AdamW(net.parameters(), lr=CFG["teacher_lr"], weight_decay=0.05)
+    steps = CFG["teacher_epochs"] * len(train_loader)
+    scheduler = torch.optim.lr_scheduler.OneCycleLR(optimizer, max_lr=CFG["teacher_lr"], total_steps=max(1, steps), pct_start=0.1)
+    scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
+    try:
+        from torch.optim.swa_utils import AveragedModel, get_ema_multi_avg_fn
+        ema = AveragedModel(net, multi_avg_fn=get_ema_multi_avg_fn(CFG["ema"]), use_buffers=True)
+    except Exception:
+        ema = None
+    best, history, path = float("inf"), [], RUNS / f"teacher_{name}.pt"
+    for epoch in range(CFG["teacher_epochs"]):
+        net.train()
+        total, seen, started = 0.0, 0, time.time()
+        for x, _, y in train_loader:
+            x, y = x.to(DEVICE).to(memory_format=torch.channels_last), y.to(DEVICE)
+            with torch.autocast(device_type="cuda" if use_amp else "cpu", enabled=use_amp):
+                logits = net(x)
+            loss = F.cross_entropy(logits.float(), y, label_smoothing=0.05)
+            optimizer.zero_grad(set_to_none=True)
+            scaler.scale(loss).backward(); scaler.step(optimizer); scaler.update(); scheduler.step()
+            if ema is not None:
+                ema.update_parameters(net)
+            total += float(loss.detach()) * len(y); seen += len(y)
+        evaluated = ema.module if ema is not None else net
+        p, l = predict(evaluated, dev_loader)
+        dev_eer = eer(p, l)[1] if len(set(l.tolist())) == 2 else float("nan")
+        history.append(dict(epoch=epoch + 1, loss=total / max(seen, 1), dev_eer=dev_eer, dev_auc=auc_score(p, l),
+                            minutes=(time.time() - started) / 60))
+        print(f"[teacher {name}] epoch {epoch + 1}/{CFG['teacher_epochs']}  loss {history[-1]['loss']:.3f}  "
+              f"dev EER {dev_eer:.4f}  dev AUC {history[-1]['dev_auc']:.4f}  ({history[-1]['minutes']:.1f} min)")
+        score = dev_eer if not math.isnan(dev_eer) else -epoch
+        if score <= best:
+            best = score
+            torch.save(evaluated.state_dict(), path)
+    net.load_state_dict(torch.load(path, map_location=DEVICE, weights_only=True))
+    return net.eval(), history
+
+def distill_loss(student_logits, teacher_logits, t):
+    """Hinton knowledge distillation: KL(teacher || student) at temperature t, scaled by t^2."""
+    return F.kl_div(F.log_softmax(student_logits.float() / t, dim=1), F.softmax(teacher_logits.float() / t, dim=1),
+                    reduction="batchmean") * t * t
+
+def train_view(name, scale, teacher=None):
     net = Liveness_Net(CFG["pretrained"]).to(DEVICE)
     train_loader, dev_loader = make_loader(rows["train"], scale, True), make_loader(rows["dev"], scale, False)
     backbone = list(net.low.parameters()) + list(net.high.parameters())
@@ -814,6 +993,10 @@ def train_view(name, scale):
                 logits, ft_pred, feat = net(x, with_fourier=True)
             loss = (F.cross_entropy(logits.float(), y, label_smoothing=0.05) + F.mse_loss(ft_pred.float(), ft)
                     + CFG["asym_w"] * asymmetric_loss(feat, y))
+            if teacher is not None:            # 2.0: learn the teacher's soft scores on the same augmented batch
+                with torch.no_grad(), torch.autocast(device_type="cuda" if use_amp else "cpu", enabled=use_amp):
+                    t_logits = teacher(x.to(memory_format=torch.channels_last))
+                loss = loss + CFG["kd_w"] * distill_loss(logits, t_logits, CFG["kd_t"])
             optimizer.zero_grad(set_to_none=True)
             scaler.scale(loss).backward(); scaler.step(optimizer); scaler.update(); scheduler.step()
             if ema is not None:
@@ -853,8 +1036,28 @@ if INIT_WEIGHTS:                               # test + export trained weights, 
     context_history = face_history = [{"loaded": str(init_path.name), "trained_in_this_run": False}]
     print(f"loaded {init_path}: training is skipped")
 else:
-    context_net, context_history = train_view("context", CONTEXT_SCALE)
-    face_net, face_history = train_view("face", FACE_SCALE)
+    teacher_report = {}
+    def _view(name, scale):
+        teacher = None
+        if LIVE_TEACHER:                       # 2.0: teacher first, then the student learns from it; teacher freed after
+            teacher, t_hist = train_teacher(name, scale)
+            best_t = min((h for h in t_hist if not math.isnan(h["dev_eer"])), key=lambda h: h["dev_eer"], default=None)
+            teacher_report[name] = dict(arch=LIVE_TEACHER, best_dev_eer=round(best_t["dev_eer"], 4) if best_t else None,
+                                        history=t_hist)
+        net, hist = train_view(name, scale, teacher)
+        if teacher is not None:
+            best_s = min((h for h in hist if not math.isnan(h["dev_eer"])), key=lambda h: h["dev_eer"], default=None)
+            teacher_report[name]["student_best_dev_eer"] = round(best_s["dev_eer"], 4) if best_s else None
+            print(f"[{name}] development EER: teacher {teacher_report[name]['best_dev_eer']} -> student "
+                  f"{teacher_report[name]['student_best_dev_eer']}")
+            del teacher
+            if DEVICE == "cuda":
+                torch.cuda.empty_cache()
+        return net, hist
+    context_net, context_history = _view("context", CONTEXT_SCALE)
+    face_net, face_history = _view("face", FACE_SCALE)
+if INIT_WEIGHTS:
+    teacher_report = {"note": "weights loaded with INIT_WEIGHTS: no teacher in this run"}
 
 # %% [markdown]
 # ## 6. Evaluation (ISO/IEC 30107-3) and robustness
@@ -1026,6 +1229,24 @@ print(f"\naccept if score < {threshold:.4f}, reject if >= {reject_threshold:.4f}
 print(f"{'test set':22} {'APCER':>7} {'real rejected':>13} {'real retry':>10} {'attack retry':>12}")
 for name, s in report["band"].items():
     print(f"{name:22} {s['apcer']:7.4f} {s['real_rejected']:13.4f} {s['retry_real']:10.4f} {s['retry_attacks']:12.4f}")
+
+# 2.0: station recordings per attack type (APCER: attacks accepted) and per phone model (both rates) - the numbers that
+# say whether a real station is safe: e.g. "screen replays on a Galaxy A15 pass 6 %" is a recording / training to-do.
+_attack = np.array([r.get("attack") or "" for r in rows["test"]])
+_phone = np.array([r.get("phone") or "" for r in rows["test"]])
+report["station_attack_types"], report["station_phones"] = {}, {}
+for a in sorted(set(_attack) - {"", "real"}):
+    sel = _attack == a
+    report["station_attack_types"][a] = dict(apcer=round(float((test_scores["fused"][sel] < threshold).mean()), 4),
+                                             apcer_95ci=wilson(int((test_scores["fused"][sel] < threshold).sum()), int(sel.sum())),
+                                             attacks=int(sel.sum()))
+for ph in sorted(set(_phone) - {""}):
+    sel = _phone == ph
+    if len(set(test_labels[sel].tolist())) == 2:
+        report["station_phones"][ph] = summary(test_scores["fused"][sel], test_labels[sel], threshold)
+if report["station_attack_types"]:
+    print("\nstation test, per attack type:", {a: s["apcer"] for a, s in report["station_attack_types"].items()})
+    print("station test, per phone (APCER / BPCER):", {p: (s["apcer"], s["bpcer"]) for p, s in report["station_phones"].items()})
 
 # Robustness: the camera frame is degraded before both crops are cut
 def _dark(bgr, r):
@@ -1425,11 +1646,31 @@ release_checks += [
           bool(int8_report.get("usable")), required=False),
 ]
 release_checks += [check(f"challenge: {n}", ok, "pass", ok) for n, ok in challenge_tests.items()]
+for a, s in report.get("station_attack_types", {}).items():
+    release_checks.append(check(f"station {a} attacks: APCER", s["apcer"], f"<= {APCER_TARGET}", s["apcer"] <= APCER_TARGET))
 release_ready = all(c["passed"] for c in release_checks if c["required"])
+# 2.0 production: the release checks, plus licence-clean training data and enough real station data to trust the numbers
+_st = [r for r in rows["test"] if r["source"].startswith("station")]
+_st_people, _st_att, _st_real = len({r["person"] for r in _st}), sum(r["label"] == 1 for r in _st), sum(r["label"] == 0 for r in _st)
+production_checks = [
+    check("release checks all pass", release_ready, "true", release_ready),
+    check("trained on commercially licensed data only", training_licences, "commercial", commercial_use_ok),
+    check("station recordings in test: people", _st_people, f">= {PROD_MIN_TEST_PEOPLE}", _st_people >= PROD_MIN_TEST_PEOPLE),
+    check("station recordings in test: attacks", _st_att, f">= {PROD_MIN_TEST_ATTACKS}", _st_att >= PROD_MIN_TEST_ATTACKS),
+    check("station recordings in test: real faces", _st_real, f">= {PROD_MIN_TEST_REAL}", _st_real >= PROD_MIN_TEST_REAL),
+    check("station attack types tested (print, screen, replay)", sorted(report.get("station_attack_types", {})),
+          "all three", {"print", "screen", "replay"} <= set(report.get("station_attack_types", {}))),
+]
+production_ready = all(c["passed"] for c in production_checks)
 print(f"\n{'release check':46} {'value':>10} {'target':>10}  result")
 for c in release_checks:
     print(f"{c['name']:46} {str(c['value']):>10} {c['target']:>10}  {'PASS' if c['passed'] else 'FAIL'}{'' if c['required'] else ' (report)'}")
 print(f"\nRELEASE READY: {release_ready}" + ("" if release_ready else " (see the FAIL lines; required checks only)"))
+print(f"\n{'production check':46} {'value':>10} {'target':>10}  result")
+for c in production_checks:
+    print(f"{c['name']:46} {str(c['value'])[:10]:>10} {c['target']:>10}  {'PASS' if c['passed'] else 'FAIL'}")
+print(f"PRODUCTION READY: {production_ready}" + ("" if production_ready else
+      " - test / pilot use only (see Docs/Liveness_Data_Collection.md for the station recordings it needs)"))
 
 def sha256(path):
     h = hashlib.sha256()
@@ -1444,7 +1685,11 @@ shutil.copy2(RUNS / "crops_preview.jpg", PKG / "crops_preview.jpg")
 shutil.copy2(RUNS / "augmentation_examples.jpg", PKG / "augmentation_examples.jpg")
 model_card = {
     "name": "face_liveness", "version": MODEL_VERSION, "created": time.strftime("%Y-%m-%d %H:%M"),
-    "architecture": "2 x MobileNetV3-Small (context + face crop) with Fourier auxiliary loss, weighted score",
+    "architecture": "2 x MobileNetV3-Small (context + face crop) with Fourier auxiliary loss, weighted score"
+                    + (f"; distilled from a {LIVE_TEACHER} teacher per crop" if LIVE_TEACHER and not INIT_WEIGHTS else ""),
+    "teacher": teacher_report,
+    "training_licences": training_licences, "commercial_use_ok": commercial_use_ok,
+    "production_checks": production_checks, "production_ready": production_ready,
     "fusion": {"face_weight": round(FACE_WEIGHT, 2), "context_weight": round(1 - FACE_WEIGHT, 2),
                "rule": "spoof_score = context_weight x view_scores[0] + face_weight x view_scores[1]",
                "how_chosen": "lowest development EER over face weights 0.3-0.9"},
@@ -1493,7 +1738,7 @@ print(sorted(f.name for f in PKG.iterdir()))
 # %% [markdown]
 # ## 9. Download the model
 # * **Colab**: the zip downloads to your computer; if Google Drive is mounted it is also copied to
-#   `MyDrive/GarageOS_Models/` (survives the session).
+#   `MyDrive/Warshtek_Models/` (survives the session).
 # * **Kaggle**: click the link below (interactive session), or *Save Version* and download from the *Output* tab.
 # * **Local run**: the path is printed.
 #
@@ -1510,7 +1755,7 @@ def download_package(path):
     if colab_files is not None:
         drive = Path("/content/drive/MyDrive")
         if drive.exists():
-            target = drive / "GarageOS_Models"
+            target = drive / "Warshtek_Models"
             target.mkdir(exist_ok=True)
             shutil.copy2(path, target / path.name)
             print("copied to Google Drive:", target / path.name)

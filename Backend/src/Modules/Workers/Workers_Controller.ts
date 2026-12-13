@@ -10,6 +10,7 @@ import { Idempotent } from '../../Common/Idempotency/Idempotency_Interceptor';
 import { parseBody } from '../../Common/Validation/Zod_Body';
 import { Face_Service } from './Face_Service';
 import { STAFF_ROLES, Workers_Service } from './Workers_Service';
+import { Feature } from '../../Common/Plans/Plan_Features';
 
 /** Kuwait mobile (+965 then 8 digits starting 4, 5, 6 or 9) or any E.164 number. */
 const Phone = z.string().trim().transform((v) => v.replace(/[\s-]/g, '')).pipe(
@@ -165,13 +166,13 @@ export class Workers_Controller {
 
   /* ------------------------------------------------------------------------------- face (W4) */
 
-  @Get('workers/:id/face') @Requires('workers.view')
+  @Get('workers/:id/face') @Requires('workers.view') @Feature('face_attendance')
   faceStatus(@Param('id', ParseUUIDPipe) id: string) {
     return this.db.inCurrentTenant(async (db) => { await this.workers.row(db, id); return this.face.status(db, id); });
   }
 
   /** POST /v1/workers/{id}/face/enrollments - consent + 3-5 frames; only the encrypted template is kept. */
-  @Post('workers/:id/face/enrollments') @Requires('workers.face.enroll') @Idempotent()
+  @Post('workers/:id/face/enrollments') @Requires('workers.face.enroll') @Feature('face_attendance') @Idempotent()
   enrol(@Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
     const input = parseBody(Face_Schema, body);
     return this.db.inCurrentTenant(async (db) => {
@@ -186,7 +187,7 @@ export class Workers_Controller {
    * private Inference Service measures them (one face, quality gates, passive liveness) and only the averaged, encrypted
    * template is stored. Frames stay in memory and are wiped after the call.
    */
-  @Post('workers/:id/face/enrollments/frames') @Requires('workers.face.enroll') @Idempotent()
+  @Post('workers/:id/face/enrollments/frames') @Requires('workers.face.enroll') @Feature('face_attendance') @Idempotent()
   @UseInterceptors(FilesInterceptor('frames', 5, { limits: { fileSize: MAX_FACE_FRAME, files: 5, fields: 2, parts: 7 } }))
   async enrolFrames(@Param('id', ParseUUIDPipe) id: string, @Body('meta') meta: unknown, @UploadedFiles() files?: Array<{ buffer: Buffer }>) {
     let parsed: unknown;
@@ -223,7 +224,7 @@ export class Workers_Controller {
     }));
   }
 
-  @Delete('workers/:id/face') @Requires('workers.face.enroll') @HttpCode(200)
+  @Delete('workers/:id/face') @Requires('workers.face.enroll') @Feature('face_attendance') @HttpCode(200)
   removeFace(@Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
     const input = parseBody(Reason_Schema, body ?? {});
     return this.db.inCurrentTenant(async (db) => { await this.workers.row(db, id); return this.face.remove(db, id, input.reason ?? 'reset by manager'); });

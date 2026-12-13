@@ -19,7 +19,7 @@ data class StationProfile(
 )
 
 @Serializable
-data class TaxSettings(val enabled: Boolean = false, val ratePct: Double = 0.0, val pricesIncludeTax: Boolean = true)
+data class TaxSettings(val enabled: Boolean = false, val ratePct: Double = 0.0, val pricesIncludeTax: Boolean = false)
 
 @Serializable
 data class SetupSteps(val details: Boolean = false, val tax: Boolean = false, val branch: Boolean = false)

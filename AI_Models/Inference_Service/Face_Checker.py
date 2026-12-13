@@ -16,6 +16,7 @@ package folders next to this service. Thresholds are read from each package's mo
 """
 from __future__ import annotations
 
+import base64
 import json
 import os
 import threading
@@ -105,6 +106,8 @@ class Face_Checker:
         self.face_version = self.face_card["version"]
         self.live_version = lc["version"]
         self.live_release_ready = bool(lc.get("release_ready"))
+        # 2.0: release checks + licence-clean training data + enough station recordings (1.x cards: false)
+        self.live_production_ready = bool(lc.get("production_ready"))
         self._local = threading.local()          # cv2.FaceDetectorYN is not thread-safe: one per worker thread
 
     @classmethod
@@ -116,7 +119,8 @@ class Face_Checker:
         return cls(Path(face), Path(live), threads=int(os.environ.get("ORT_THREADS", "2")))
 
     def versions(self) -> dict:
-        return {"face": self.face_version, "liveness": self.live_version, "livenessReleaseReady": self.live_release_ready}
+        return {"face": self.face_version, "liveness": self.live_version, "livenessReleaseReady": self.live_release_ready,
+                "livenessProductionReady": self.live_production_ready}
 
     def thresholds(self) -> dict:
         return {"faceMatch": self.face_card["decision"]["threshold_far_0.1pct"], "livenessAcceptBelow": self.accept_below,
@@ -211,7 +215,17 @@ class Face_Checker:
         return {"outcome": outcome, "reason": None if outcome == "accept" else ("spoof_suspected" if outcome == "reject" else "unsure"),
                 "spoofScore": round(spoof, 4), "framesScored": len(scores)}
 
-    def analyze(self, images: List[np.ndarray], with_embeddings: bool = True) -> dict:
+    def data_crop(self, bgr, box) -> str:
+        """Training-data crop (only for workers who agreed to donate): the liveness context crop (face + a little
+        border, no room or place), 256 px, re-encoded JPEG = no EXIF / location / device metadata."""
+        ok, jpg = cv2.imencode(".jpg", square_crop(bgr, box, self.crop_context, 256), [cv2.IMWRITE_JPEG_QUALITY, 92])
+        return base64.b64encode(jpg.tobytes()).decode("ascii") if ok else ""
+
+    def analyze(self, images: List[np.ndarray], with_embeddings: bool = True, with_crops: bool = False) -> dict:
         frames = [self.analyze_frame(img) for img in images]
-        return {"frames": [f.public(with_embeddings) for f in frames], "liveness": self.liveness_decision(frames),
+        out = [f.public(with_embeddings) for f in frames]
+        if with_crops:
+            for d, f, img in zip(out, frames, images):
+                d["crop"] = self.data_crop(img, f.box) if f.found and f.box else None
+        return {"frames": out, "liveness": self.liveness_decision(frames),
                 "versions": self.versions(), "thresholds": self.thresholds()}

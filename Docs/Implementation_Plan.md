@@ -39,7 +39,8 @@ The apps never call Supabase directly. The tenant comes **only** from our JWT `t
 | **P6 Attendance** | 19–23 | challenge nonce, check-in sequence (spec 10.2), pings, corrections | 03–06, 17 | face + liveness v1 on device and server |
 | **P7 Accounting & dashboards** | 23–26 | ledger, journal, cash closures, reports | 16, 18, 23, 24, S11 | — |
 | **P8 Excel, audit, offline** | 26–28 | import / export jobs, notifications | 25, 26, S5, S7, S10 | — |
-| **P9 Per-station AI** | 28–31 | tenant_ai_models, training jobs, registry | S8 | fine-tune pipeline, promotion / rollback |
+| **P9 Per-station AI** ✅ | 28–31 | tenant_ai_models, training jobs, registry, bundle / package round trip, routing, monitor | S8 + Admin "AI training" | Kaggle notebook 07 (reader fine-tune), owner-approved promotion / rollback |
+| **Plans & onboarding** ✅ | — | live plan / feature catalogue, per-station features enforced by the guard, owner activation email (see `Plans_And_Features.md`) | features hide screens; typed-plate fallback | — |
 | **P10 Hardening & pilot** | 31–35 | pen-test, cert pinning, load tests | S9 | attack testing |
 | **P11 Launch** | 35–37 | production, runbooks | store releases | monitoring |
 

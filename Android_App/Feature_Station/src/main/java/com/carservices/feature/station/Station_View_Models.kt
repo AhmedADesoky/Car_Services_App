@@ -245,8 +245,8 @@ class SetupViewModel(private val repo: StationRepository) : ViewModel() {
         saveStationProfile(StationProfile(nameAr.trim(), phone.replace(" ", ""), address.trim().ifBlank { null }, governorate), _state.value.setup?.version?.toString())
     }
 
-    fun saveTax(enabled: Boolean, ratePct: Double) = run {
-        saveTax(TaxSettings(enabled, if (enabled) ratePct else 0.0), _state.value.setup?.version?.toString())
+    fun saveTax(enabled: Boolean, ratePct: Double, pricesIncludeTax: Boolean) = run {
+        saveTax(TaxSettings(enabled, if (enabled) ratePct else 0.0, enabled && pricesIncludeTax), _state.value.setup?.version?.toString())
     }
 
     /** First branch: name + address + centre (radius 100 m); the owner fine-tunes the area in S4. */

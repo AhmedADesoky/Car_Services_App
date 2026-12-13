@@ -6,7 +6,10 @@ import { APP_CONFIG, App_Config } from '../../Common/Config/App_Config';
 import { Db_Client } from '../../Common/Database/Db_Client';
 import { Api_Error } from '../../Common/Errors/Problem_Json_Filter';
 import { currentTenant } from '../../Common/Tenant_Context/Tenant_Store';
+import { Station_Ai } from '../Ai/Station_Ai';
+import { Ai_Data_Donation, Face_Data_Consent_Controller } from '../Ai/Ai_Data_Donation';
 import { Plate_Training, Plate_Training_Controller } from './Plate_Training';
+import { Feature } from '../../Common/Plans/Plan_Features';
 
 export const MAX_PLATE_IMAGE = 5 * 1024 * 1024;
 const JPEG = Buffer.from([0xff, 0xd8, 0xff]);
@@ -25,13 +28,15 @@ export class Inference_Client {
 
   get enabled() { return !!this.config.INFERENCE_URL && !!this.config.INFERENCE_KEY; }
 
-  async recognizePlate(image: Buffer, tenantId: string): Promise<Recognition> {
+  /** modelVersion = the station's own active package (phase 9, server reader only); null = platform package. */
+  async recognizePlate(image: Buffer, tenantId: string, modelVersion: string | null = null): Promise<Recognition> {
     if (!this.enabled) throw new Api_Error(HttpStatus.SERVICE_UNAVAILABLE, 'INFERENCE_UNAVAILABLE', 'Server plate reading is not available. Type the plate instead.');
     let res: Response;
     try {
       res = await fetch(`${this.config.INFERENCE_URL}/plate/recognize`, {
         method: 'POST',
-        headers: { 'content-type': 'application/octet-stream', 'x-inference-key': this.config.INFERENCE_KEY!, 'x-tenant-id': tenantId },
+        headers: { 'content-type': 'application/octet-stream', 'x-inference-key': this.config.INFERENCE_KEY!, 'x-tenant-id': tenantId,
+          ...(modelVersion ? { 'x-model-version': modelVersion } : {}) },
         body: new Uint8Array(image),
         signal: AbortSignal.timeout(this.config.INFERENCE_TIMEOUT_MS),
       });
@@ -52,9 +57,9 @@ export class Inference_Client {
  */
 @Controller('plates')
 export class Plates_Controller {
-  constructor(private readonly db: Db_Client, private readonly inference: Inference_Client) {}
+  constructor(private readonly db: Db_Client, private readonly inference: Inference_Client, private readonly ai: Station_Ai) {}
 
-  @Post('recognize') @Requires('orders.create') @HttpCode(200)
+  @Post('recognize') @Requires('orders.create') @Feature('plate_scan') @HttpCode(200)
   @Throttle({ default: { ttl: 60_000, limit: 30 } })
   @UseInterceptors(FileInterceptor('image', { limits: { fileSize: MAX_PLATE_IMAGE, files: 1, fields: 2, parts: 3 } }))
   async recognize(@UploadedFile() file?: Uploaded) {
@@ -65,7 +70,8 @@ export class Plates_Controller {
       throw new Api_Error(HttpStatus.UNSUPPORTED_MEDIA_TYPE, 'IMAGE_TYPE', 'JPEG or PNG photos only');
     }
     const ctx = currentTenant();
-    const result = await this.inference.recognizePlate(file.buffer, ctx.tenantId);
+    const version = await this.db.inCurrentTenant((db) => this.ai.activeVersion(db));
+    const result = await this.inference.recognizePlate(file.buffer, ctx.tenantId, version);
     file.buffer.fill(0);                                         // drop the frame as soon as it is read
     // counted only when the service really read the photo; over the plan limit the answer is refused (rolled back)
     const quota = await this.db.inCurrentTenant(async (db) => {
@@ -80,5 +86,6 @@ export class Plates_Controller {
   }
 }
 
-@Module({ controllers: [Plates_Controller, Plate_Training_Controller], providers: [Inference_Client, Plate_Training], exports: [Inference_Client, Plate_Training] })
+@Module({ controllers: [Plates_Controller, Plate_Training_Controller, Face_Data_Consent_Controller], providers: [Inference_Client, Plate_Training, Station_Ai, Ai_Data_Donation],
+  exports: [Inference_Client, Plate_Training, Station_Ai, Ai_Data_Donation] })
 export class Plates_Module {}

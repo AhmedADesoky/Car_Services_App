@@ -4,7 +4,7 @@ import { clearAll, readCookie, setSession, setStepToken } from '@/lib/Session_Co
 
 type Login_Result =
   | { next: 'setup'; setupToken: string; mustChangePassword: boolean; mfaEnabled: boolean }
-  | { next: 'mfa'; mfaToken: string }
+  | { next: 'mfa'; mfaToken: string; methods?: string[]; emailHint?: string }
   | { next: 'done'; accessToken: string; refreshToken: string; expiresIn: number };
 
 /** Turns an API sign-in result into cookies; the browser only learns which step comes next. */
@@ -17,7 +17,7 @@ async function handleResult(status: number, body: unknown): Promise<NextResponse
   }
   if (result.next === 'mfa') {
     await setStepToken('mfa', result.mfaToken);
-    return NextResponse.json({ next: 'mfa' });
+    return NextResponse.json({ next: 'mfa', methods: result.methods ?? ['totp'], emailHint: result.emailHint });
   }
   await setSession(result.accessToken, result.refreshToken, result.expiresIn);
   return NextResponse.json({ next: 'done' });
@@ -55,8 +55,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ ste
     case 'mfa-verify': {
       const token = await readCookie('mfa');
       if (!token) return NextResponse.json({ code: 'SIGNED_OUT' }, { status: 401 });
-      const r = await callPlatform('auth/mfa/verify', { method: 'POST', token, body: { code: body.code }, ip, ua });
+      const method = body.method === 'email' ? 'email' : 'totp';
+      const r = await callPlatform('auth/mfa/verify', { method: 'POST', token, body: { code: body.code, method }, ip, ua });
       return handleResult(r.status, r.body);
+    }
+    case 'mfa-email-send': {
+      const token = await readCookie('mfa');
+      if (!token) return NextResponse.json({ code: 'SIGNED_OUT', detail: 'The sign-in took too long. Start again.' }, { status: 401 });
+      return json(await callPlatform('auth/mfa/email/send', { method: 'POST', token, ip, ua }));
     }
     case 'logout': {
       const token = await readCookie('access');

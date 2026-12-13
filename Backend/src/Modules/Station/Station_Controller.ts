@@ -22,7 +22,7 @@ const Profile_Schema = z.object({
 const Tax_Schema = z.object({
   enabled: z.boolean(),
   ratePct: z.number().min(0).max(25).multipleOf(0.01),
-  pricesIncludeTax: z.boolean().default(true),
+  pricesIncludeTax: z.boolean().default(false),   // false: tax added on top of the price; true: the price includes it
 }).strict().refine((t) => t.enabled || t.ratePct === 0, { message: 'ratePct must be 0 when tax is off' });
 
 interface Settings_Row { profile: Record<string, unknown>; tax: Record<string, unknown>; setup_completed_at: Date | null; version: number }
@@ -71,7 +71,7 @@ export class Station_Controller {
         `UPDATE app.station_settings SET tax = $2::jsonb || jsonb_build_object('confirmed', true), version = version + 1, updated_at = now(), updated_by = $3
           WHERE tenant_id = $1`, [ctx.tenantId, JSON.stringify(input), ctx.userId]);
       // the versioned rate is what prices use from now on (orders snapshot it)
-      await this.catalog.setTaxRate(db, ctx.tenantId, 'standard', input.enabled ? input.ratePct : 0, null, ctx.userId);
+      await this.catalog.setTaxRate(db, ctx.tenantId, 'standard', input.enabled ? input.ratePct : 0, null, ctx.userId, input.pricesIncludeTax);
       await this.audit.record(db, ctx.tenantId, { action: 'station.tax_update', targetType: 'station', targetId: ctx.tenantId, details: input });
       return this.state(db, ctx.tenantId);
     });

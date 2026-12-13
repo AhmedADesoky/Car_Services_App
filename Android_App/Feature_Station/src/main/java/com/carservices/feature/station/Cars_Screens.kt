@@ -162,7 +162,7 @@ fun NewCarScreen(nav: StationNav, repo: StationRepository) {
         item { SoftField(l("Mobile", "الهاتف"), f.phone, { v -> vm.edit { it.copy(phone = v.filter { c -> c.isDigit() || c == '+' || c == ' ' }.take(16)) } }, icon = Icons.Outlined.Phone, placeholder = "+965 xxxx xxxx", keyboardType = KeyboardType.Phone) }
         item {
             GlassCard(padding = 8.dp) {
-                ToggleRow(l("Send receipts on WhatsApp", "إرسال الإيصالات على واتساب"), l("Only if the customer agrees", "فقط بموافقة العميل"), Icons.AutoMirrored.Outlined.Chat, f.whatsapp) { v -> vm.edit { it.copy(whatsapp = v) } }
+                if (LocalAccess.current.can("feature.whatsapp_receipts")) ToggleRow(l("Send receipts on WhatsApp", "إرسال الإيصالات على واتساب"), l("Only if the customer agrees", "فقط بموافقة العميل"), Icons.AutoMirrored.Outlined.Chat, f.whatsapp) { v -> vm.edit { it.copy(whatsapp = v) } }
             }
         }
         s.existingCustomer?.let { c ->

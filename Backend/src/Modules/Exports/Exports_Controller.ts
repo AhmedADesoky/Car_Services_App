@@ -14,6 +14,7 @@ import { currentTenant } from '../../Common/Tenant_Context/Tenant_Store';
 import { parseBody } from '../../Common/Validation/Zod_Body';
 import { Dashboard_Service } from '../Money/Dashboard_Service';
 import { Money_Module } from '../Money/Money_Controller';
+import { Feature } from '../../Common/Plans/Plan_Features';
 
 const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((d) => !Number.isNaN(Date.parse(d)), 'Invalid date');
 const Export_Query = z.object({
@@ -50,7 +51,7 @@ export class Exports_Controller {
               private readonly crypto: Crypto_Service, @Inject(APP_CONFIG) private readonly config: App_Config) {}
 
   /** GET /v1/exports/finance-summary.pdf?from&to&lang - month-end pack for the accountant. */
-  @Get('finance-summary.pdf') @Any_User()
+  @Get('finance-summary.pdf') @Any_User() @Feature('accounting')
   async financePdf(@Query() query: unknown, @Res() res: Response) {
     const q = parseBody(Pdf_Query, query);
     need(['data.export', 'reports.finance']);
@@ -68,7 +69,7 @@ export class Exports_Controller {
   }
 
   /** GET /v1/exports/{dataset}?format=xlsx|csv&lang=en|ar&from&to&branchId&archived */
-  @Get(':dataset') @Any_User()
+  @Get(':dataset') @Any_User() @Feature('excel')
   async export(@Param('dataset') dataset: string, @Query() query: unknown, @Res() res: Response) {
     if (!(dataset in DATASETS)) throw new Api_Error(HttpStatus.NOT_FOUND, 'NOT_FOUND', 'Unknown export');
     const d = dataset as Dataset;

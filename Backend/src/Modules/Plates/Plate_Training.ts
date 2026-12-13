@@ -8,6 +8,7 @@ import { Api_Error } from '../../Common/Errors/Problem_Json_Filter';
 import { Storage_Service } from '../../Common/Storage/Storage_Service';
 import { currentTenant } from '../../Common/Tenant_Context/Tenant_Store';
 import { parseBody } from '../../Common/Validation/Zod_Body';
+import { Ai_Data_Donation, DONATION_TEXT } from '../Ai/Ai_Data_Donation';
 
 export const CONSENT_VERSION = 'plate-training-v1';
 
@@ -22,8 +23,10 @@ export class Plate_Training {
   constructor(private readonly storage: Storage_Service, private readonly audit: Station_Audit) {}
 
   async consent(db: PoolClient) {
-    const { rows } = await db.query<{ plate_training: boolean; text_version: string; set_at: Date }>(`SELECT * FROM app.ai_consents`);
-    return { plateTraining: rows[0]?.plate_training ?? false, textVersion: rows[0]?.text_version ?? CONSENT_VERSION, setAt: rows[0]?.set_at ?? null };
+    const { rows } = await db.query<{ plate_training: boolean; text_version: string; set_at: Date; data_donation: boolean; donation_set_at: Date | null }>(
+      `SELECT * FROM app.ai_consents`);
+    return { plateTraining: rows[0]?.plate_training ?? false, textVersion: rows[0]?.text_version ?? CONSENT_VERSION, setAt: rows[0]?.set_at ?? null,
+      dataDonation: rows[0]?.data_donation ?? false, donationTextVersion: DONATION_TEXT, donationSetAt: rows[0]?.donation_set_at ?? null };
   }
 
   async setConsent(db: PoolClient, on: boolean) {
@@ -34,9 +37,12 @@ export class Plate_Training {
       [ctx.tenantId, on, CONSENT_VERSION, ctx.userId]);
     let removed = 0;
     if (!on) {
-      const { rows } = await db.query<{ storage_path: string }>(`SELECT storage_path FROM app.plate_training_samples WHERE exported_at IS NULL`);
+      // photos not exported yet are deleted and withdrawn; a training request not started yet is cancelled (phase 9)
+      const { rows } = await db.query<{ storage_path: string }>(
+        `UPDATE app.plate_training_samples SET withdrawn_at = now() WHERE exported_at IS NULL AND withdrawn_at IS NULL RETURNING storage_path`);
       await this.storage.remove(rows.map((r) => r.storage_path));
       removed = rows.length;
+      await db.query(`UPDATE app.ai_training_jobs SET status = 'cancelled', finished_at = now(), error = 'consent switched off' WHERE status = 'queued'`);
     }
     await this.audit.record(db, ctx.tenantId, { action: on ? 'ai.plate_training.consent_on' : 'ai.plate_training.consent_off', targetType: 'station',
       targetId: ctx.tenantId, details: { textVersion: CONSENT_VERSION, removedPhotos: removed } });
@@ -60,7 +66,7 @@ export class Plate_Training {
 /** GET/PUT /v1/station/ai-consent - the owner's switch for sharing plate photos for model training. */
 @Controller('station')
 export class Plate_Training_Controller {
-  constructor(private readonly db: Db_Client, private readonly training: Plate_Training) {}
+  constructor(private readonly db: Db_Client, private readonly training: Plate_Training, private readonly donation: Ai_Data_Donation) {}
 
   @Get('ai-consent') @Any_User()
   get() {
@@ -69,10 +75,23 @@ export class Plate_Training_Controller {
 
   @Put('ai-consent') @Requires('settings.manage')
   set(@Body() body: unknown) {
-    const input = parseBody(z.object({ plateTraining: z.boolean(), acceptText: z.literal(CONSENT_VERSION).optional() }).strict(), body);
-    if (input.plateTraining && input.acceptText !== CONSENT_VERSION) {
-      throw new Api_Error(HttpStatus.BAD_REQUEST, 'CONSENT_TEXT_REQUIRED', `Send acceptText "${CONSENT_VERSION}" after showing the consent text`);
+    const input = parseBody(z.object({
+      plateTraining: z.boolean(), acceptText: z.literal(CONSENT_VERSION).optional(),
+      dataDonation: z.boolean().optional(), acceptDonationText: z.literal(DONATION_TEXT).optional(),   // shared anonymised pool
+    }).strict(), body);
+    if (input.dataDonation && input.acceptDonationText !== DONATION_TEXT) {
+      throw new Api_Error(HttpStatus.BAD_REQUEST, 'CONSENT_TEXT_REQUIRED', `Send acceptDonationText "${DONATION_TEXT}" after showing the donation text`);
     }
-    return this.db.inCurrentTenant((db) => this.training.setConsent(db, input.plateTraining));
+    return this.db.inCurrentTenant(async (db) => {
+      const current = await this.training.consent(db);
+      if (input.plateTraining !== current.plateTraining) {
+        if (input.plateTraining && input.acceptText !== CONSENT_VERSION) {
+          throw new Api_Error(HttpStatus.BAD_REQUEST, 'CONSENT_TEXT_REQUIRED', `Send acceptText "${CONSENT_VERSION}" after showing the consent text`);
+        }
+        await this.training.setConsent(db, input.plateTraining);
+      }
+      if (input.dataDonation !== undefined) await this.donation.setStationDonation(db, input.dataDonation);
+      return this.training.consent(db);
+    });
   }
 }

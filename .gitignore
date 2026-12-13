@@ -60,3 +60,6 @@ plate_package_*.zip
 
 # Inference deploy secrets
 Deploy/*.env
+
+# Test plate photos (made from third-party car photos) - kept local
+Docs/Test_Plates/*.jpg

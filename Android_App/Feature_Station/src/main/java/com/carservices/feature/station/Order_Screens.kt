@@ -69,6 +69,7 @@ private fun methodName(m: String) = when (m) { "cash" -> l("Cash", "نقدي"); 
 
 @Composable
 fun CheckoutScreen(nav: StationNav, repo: StationRepository) {
+    val canWhatsapp = LocalAccess.current.can("feature.whatsapp_receipts")   // WhatsApp receipts are a subscription feature
     val id = nav.orderId ?: return EmptyHint(l("No order selected.", "لم يتم اختيار طلب."), Icons.AutoMirrored.Outlined.ReceiptLong)
     val vm = viewModel(key = "checkout-$id") { CheckoutViewModel(repo, id) }
     val s by vm.state.collectAsStateWithLifecycle()
@@ -105,7 +106,7 @@ fun CheckoutScreen(nav: StationNav, repo: StationRepository) {
             }
             item {
                 GlassCard(padding = 8.dp) {
-                    if (s.whatsappAvailable) ToggleRow(l("Send on WhatsApp", "إرسال على واتساب"), l("Customer agreed", "وافق العميل"), Icons.AutoMirrored.Outlined.Chat, s.sendWhatsapp) { v -> vm.edit { it.copy(sendWhatsapp = v) } }
+                    if (s.whatsappAvailable && canWhatsapp) ToggleRow(l("Send on WhatsApp", "إرسال على واتساب"), l("Customer agreed", "وافق العميل"), Icons.AutoMirrored.Outlined.Chat, s.sendWhatsapp) { v -> vm.edit { it.copy(sendWhatsapp = v) } }
                     else CarRow(l("No WhatsApp receipt", "لا يوجد إيصال واتساب"), l("The customer has no mobile or did not agree", "لا يوجد رقم للعميل أو لم يوافق"), icon = Icons.AutoMirrored.Outlined.Chat)
                 }
             }
@@ -117,6 +118,7 @@ fun CheckoutScreen(nav: StationNav, repo: StationRepository) {
 
 @Composable
 fun PaymentScreen(nav: StationNav, repo: StationRepository) {
+    val canWhatsapp = LocalAccess.current.can("feature.whatsapp_receipts")   // WhatsApp receipts are a subscription feature
     val id = nav.orderId ?: return EmptyHint(l("No order selected.", "لم يتم اختيار طلب."), Icons.Outlined.CreditCard)
     val vm = viewModel(key = "checkout-$id") { CheckoutViewModel(repo, id) }
     val s by vm.state.collectAsStateWithLifecycle()
@@ -157,7 +159,7 @@ fun PaymentScreen(nav: StationNav, repo: StationRepository) {
             }
         }
         item { ErrorNote(s.error) }
-        if (s.whatsappAvailable) item {
+        if (s.whatsappAvailable && canWhatsapp) item {
             GlassCard(padding = 8.dp) { ToggleRow(l("WhatsApp receipt", "إيصال واتساب"), l("Sent after the payment is saved", "يُرسل بعد حفظ الدفع"), Icons.AutoMirrored.Outlined.Chat, s.sendWhatsapp) { v -> vm.edit { it.copy(sendWhatsapp = v) } } }
         }
     }
