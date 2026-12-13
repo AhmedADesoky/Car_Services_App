@@ -1,0 +1,16 @@
+{
+  "worker": {
+    "id": "u-2",
+    "username": "ali",
+    "employeeCode": "E-002",
+    "fullNameEn": "Ali",
+    "roles": [
+      "worker"
+    ]
+  },
+  "temporaryPassword": "Tmp-7KQ2-9XM4",
+  "seats": {
+    "used": 6,
+    "limit": 10
+  }
+}

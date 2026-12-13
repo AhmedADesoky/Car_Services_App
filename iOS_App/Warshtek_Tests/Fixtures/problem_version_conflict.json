@@ -1,0 +1,7 @@
+{
+  "type": "about:blank",
+  "title": "Version conflict",
+  "status": 409,
+  "code": "VERSION_CONFLICT",
+  "detail": "Someone else changed it"
+}

@@ -1,0 +1,11 @@
+{
+  "id": "v-1",
+  "plateKey": "12-34567",
+  "plateCode": "12",
+  "plateNumber": "34567",
+  "make": "Toyota",
+  "model": "Land Cruiser",
+  "year": 2022,
+  "color": "white",
+  "version": 1
+}

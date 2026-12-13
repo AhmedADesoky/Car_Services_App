@@ -1,0 +1,11 @@
+{
+  "status": "open",
+  "branchId": "b-1",
+  "date": "2026-12-14",
+  "cashSalesFils": 120000,
+  "cashRefundsFils": 5000,
+  "knetFils": 80000,
+  "receipts": 9,
+  "previousLeftFils": 20000,
+  "noteAboveFils": 1000
+}

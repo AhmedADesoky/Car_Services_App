@@ -1,0 +1,22 @@
+{
+  "today": "2026-12-14",
+  "checkedIn": true,
+  "open": {
+    "id": "ar-1",
+    "userId": "u-1",
+    "workDate": "2026-12-14",
+    "checkInAt": "2026-12-14T05:02:00Z",
+    "lateMinutes": 2,
+    "status": "open",
+    "methodIn": "face"
+  },
+  "faceEnrolled": true,
+  "pingMinutes": 10,
+  "branches": [
+    {
+      "id": "b-1",
+      "name": "Shuwaikh"
+    }
+  ],
+  "recent": []
+}

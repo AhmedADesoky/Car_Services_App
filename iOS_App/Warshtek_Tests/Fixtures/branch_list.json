@@ -1,0 +1,20 @@
+{
+  "items": [
+    {
+      "id": "b-1",
+      "name": "Shuwaikh",
+      "isActive": true,
+      "version": 2,
+      "workers": 5,
+      "geofence": {
+        "lat": 29.3375,
+        "lng": 47.9333,
+        "radiusM": 120
+      }
+    }
+  ],
+  "usage": {
+    "used": 1,
+    "limit": 3
+  }
+}

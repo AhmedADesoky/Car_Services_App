@@ -1,0 +1,23 @@
+{
+  "station": {
+    "code": "DEMO01",
+    "displayName": "Shuwaikh Auto"
+  },
+  "profile": {
+    "displayNameAr": "شويخ أوتو",
+    "phone": "+96522334455",
+    "governorate": "capital"
+  },
+  "tax": {
+    "enabled": false,
+    "ratePct": 0,
+    "pricesIncludeTax": false
+  },
+  "steps": {
+    "details": true,
+    "tax": false,
+    "branch": false
+  },
+  "version": 4,
+  "nextStep": "tax"
+}

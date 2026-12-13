@@ -1,0 +1,15 @@
+{
+  "from": "2026-12-08",
+  "to": "2026-12-14",
+  "workers": [
+    {
+      "userId": "u-1",
+      "name": "Sara",
+      "servicesDone": 30,
+      "serviceRevenueFils": 450000,
+      "averageServiceMinutes": 25,
+      "daysPresent": 6,
+      "lateDays": 1
+    }
+  ]
+}

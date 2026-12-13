@@ -1,0 +1,10 @@
+{
+  "active": {
+    "id": "g-1",
+    "grantedAt": "2026-12-14T06:00:00Z",
+    "expiresAt": "2026-12-14T08:00:00Z",
+    "readOnly": true,
+    "includeMoney": false
+  },
+  "history": []
+}

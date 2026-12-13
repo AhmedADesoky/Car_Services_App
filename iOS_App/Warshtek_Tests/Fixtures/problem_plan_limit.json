@@ -1,0 +1,12 @@
+{
+  "title": "Plan limit",
+  "status": 403,
+  "code": "PLAN_LIMIT",
+  "errors": [
+    {
+      "resource": "workers",
+      "used": 10,
+      "limit": 10
+    }
+  ]
+}

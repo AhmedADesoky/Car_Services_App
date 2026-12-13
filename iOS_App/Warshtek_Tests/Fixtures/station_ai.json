@@ -1,0 +1,49 @@
+{
+  "consent": true,
+  "plan": "pro",
+  "fineTune": "quarterly",
+  "samples": {
+    "total": 420,
+    "new": 180,
+    "needed": 300
+  },
+  "canRequest": false,
+  "blockers": [
+    "NOT_ENOUGH_SAMPLES"
+  ],
+  "platformVersion": "kw-plate-1.4",
+  "models": [
+    {
+      "id": "m-1",
+      "version": "st-1",
+      "baseVersion": "kw-plate-1.4",
+      "jobId": "j-1",
+      "status": "candidate",
+      "eligible": true,
+      "metrics": {
+        "stationTest": {
+          "n": 60,
+          "baseExact": 0.9,
+          "newExact": 0.95
+        }
+      },
+      "createdAt": "2026-12-10T00:00:00Z"
+    }
+  ],
+  "accuracy": {
+    "byVersion": [
+      {
+        "version": "kw-plate-1.4",
+        "scans": 500,
+        "accuracy": 0.91
+      }
+    ],
+    "weekly": [
+      {
+        "week": "2026-12-07",
+        "scans": 80,
+        "accuracy": 0.92
+      }
+    ]
+  }
+}

@@ -325,7 +325,8 @@ export class Attendance_Service {
           challenge: attempt.challengePassed ?? null, liveness: analysis?.liveness.outcome ?? null, faceMatched: attempt.faceMatched ?? null,
         },
         models: analysis ? { face: analysis.versions.face, liveness: analysis.versions.liveness, livenessReleaseReady: analysis.versions.livenessReleaseReady,
-          livenessProductionReady: analysis.versions.livenessProductionReady ?? false } : null,
+          livenessProductionReady: analysis.versions.livenessProductionReady ?? false,
+          livenessApproved: analysis.versions.livenessApproved ?? false } : null,
         ms: attempt.ms,
       };
     });

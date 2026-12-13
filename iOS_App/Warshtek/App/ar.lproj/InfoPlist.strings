@@ -1,0 +1,7 @@
+/* نصوص الأذونات (العربية). */
+"CFBundleDisplayName" = "ورشتك";
+"NSCameraUsageDescription" = "يستخدم ورشتك الكاميرا لقراءة لوحات السيارات ولتسجيل حضورك بالوجه.";
+"NSLocationWhenInUseUsageDescription" = "يتحقق ورشتك من وجودك داخل فرعك عند تسجيل الحضور أو الانصراف.";
+"NSPhotoLibraryUsageDescription" = "يقرأ ورشتك لوحة السيارة أو يضيف صورة إلى الطلب من صورة تختارها.";
+"NSPhotoLibraryAddUsageDescription" = "يحفظ ورشتك التقارير والإيصالات التي تختار الاحتفاظ بها.";
+"NSMicrophoneUsageDescription" = "يسجل ورشتك ملاحظات صوتية للطلب عند الضغط على زر التسجيل.";

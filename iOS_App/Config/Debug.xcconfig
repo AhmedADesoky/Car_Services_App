@@ -1,0 +1,7 @@
+// Debug = Android's "debug" build type: local backend, ".debug" bundle id so it installs next to the store app.
+// The simulator reaches the Mac's localhost directly (Android's emulator needs 10.0.2.2 for the same thing).
+// On a real iPhone, put your Mac's address in Config/Local.xcconfig, e.g.  API_BASE_URL = http:/$()/my-mac.local:3000/v1/
+API_BASE_URL = http:/$()/localhost:3000/v1/
+PRODUCT_BUNDLE_IDENTIFIER = com.carservices.app.debug
+SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG
+#include "Shared.xcconfig"

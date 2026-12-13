@@ -1,0 +1,21 @@
+[
+  {
+    "id": "r-1",
+    "name": "owner",
+    "isSystem": true,
+    "permissions": [
+      "orders.view",
+      "payments.record"
+    ],
+    "users": 1
+  },
+  {
+    "id": "r-2",
+    "name": "Washers",
+    "isSystem": false,
+    "permissions": [
+      "orders.view"
+    ],
+    "users": 0
+  }
+]

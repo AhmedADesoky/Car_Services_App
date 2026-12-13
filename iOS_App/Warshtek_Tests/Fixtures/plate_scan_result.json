@@ -1,0 +1,11 @@
+{
+  "scanId": "sc-1",
+  "plateKey": "12-34567",
+  "wasCorrected": false,
+  "vehicle": {
+    "id": "v-1",
+    "plateKey": "12-34567",
+    "plateCode": "12",
+    "plateNumber": "34567"
+  }
+}

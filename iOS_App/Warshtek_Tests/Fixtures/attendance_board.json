@@ -1,0 +1,36 @@
+{
+  "date": "2026-12-14",
+  "totals": {
+    "workers": 6,
+    "inside": 3,
+    "late": 1,
+    "out": 0,
+    "absent": 1,
+    "notYet": 1,
+    "off": 1
+  },
+  "workers": [
+    {
+      "userId": "u-1",
+      "name": "Sara",
+      "state": "in_late",
+      "shifts": [
+        {
+          "start": "08:00:00",
+          "end": "16:00:00"
+        }
+      ],
+      "records": [
+        {
+          "id": "ar-1",
+          "userId": "u-1",
+          "checkInAt": "2026-12-14T05:12:00Z",
+          "lateMinutes": 12,
+          "methodIn": "face",
+          "status": "open"
+        }
+      ],
+      "minutesWorked": 120
+    }
+  ]
+}

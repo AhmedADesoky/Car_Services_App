@@ -4,7 +4,10 @@
 #
 # Deploy/inference.env (git-ignored, never committed):
 #   INFERENCE_KEY=<same value as INFERENCE_KEY in the Core API environment, 32+ random characters>
-#   PLATE_PACKAGE_HOST_DIR=../AI_Models/Plate_Recognition/plate_package_2.0.1-kw
+#   PLATE_PACKAGE_HOST_DIR=../AI_Models/Plate_Recognition/plate_package_2.1.0-kw
+#   FACE_PACKAGE_HOST_DIR=../AI_Models/Face_Recognition/face_package_1.3.0-kw
+#   LIVENESS_PACKAGE_HOST_DIR=../AI_Models/Face_Liveness/liveness_package_2.0.0-kw
+#   LIVENESS_APPROVED_VERSION=2.0.0-kw   # your sign-off for this liveness version (empty = the app shows "pilot")
 #   INFERENCE_BIND=127.0.0.1        # the Core API runs on this host
 #                                   # or the host's PRIVATE network address (10.x / 172.16-31.x / 192.168.x) when the
 #                                   # API runs on another server in the same private network - NEVER 0.0.0.0 / a public IP
@@ -21,10 +24,15 @@ services:
     environment:
       INFERENCE_KEY: ${INFERENCE_KEY:?set INFERENCE_KEY in Deploy/inference.env}
       PLATE_PACKAGE_DIR: /models/plate
+      FACE_PACKAGE_DIR: /models/face
+      LIVENESS_PACKAGE_DIR: /models/liveness
+      LIVENESS_APPROVED_VERSION: ${LIVENESS_APPROVED_VERSION:-}
       ORT_THREADS: "2"
       LOG_LEVEL: INFO
     volumes:
       - ${PLATE_PACKAGE_HOST_DIR:?set PLATE_PACKAGE_HOST_DIR}:/models/plate:ro
+      - ${FACE_PACKAGE_HOST_DIR:?set FACE_PACKAGE_HOST_DIR}:/models/face:ro
+      - ${LIVENESS_PACKAGE_HOST_DIR:?set LIVENESS_PACKAGE_HOST_DIR}:/models/liveness:ro
     ports:
       - "${INFERENCE_BIND:-127.0.0.1}:8090:8090"
     read_only: true

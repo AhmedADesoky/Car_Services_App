@@ -1,0 +1,14 @@
+{
+  "items": [
+    {
+      "id": "p-1",
+      "kind": "payment",
+      "method": "knet",
+      "amountFils": 15000,
+      "at": "2026-12-14T07:00:00Z",
+      "receiptId": "rc-1",
+      "receipt": "SHW-R-0001",
+      "plateKey": "12-34567"
+    }
+  ]
+}

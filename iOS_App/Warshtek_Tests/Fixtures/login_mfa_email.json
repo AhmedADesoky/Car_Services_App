@@ -1,0 +1,27 @@
+{
+  "mfaRequired": true,
+  "mfaToken": "m1",
+  "mfaMethod": "email",
+  "code": {
+    "sentTo": "sa***@gmail.com",
+    "resendInSeconds": 60
+  },
+  "user": {
+    "id": "u-1",
+    "username": "sara",
+    "displayName": "Sara Al-Ali",
+    "roles": [
+      "worker"
+    ],
+    "permissions": [
+      "orders.view",
+      "orders.create",
+      "attendance.checkin"
+    ],
+    "features": [
+      "feature.plate_scan"
+    ],
+    "stationName": "Shuwaikh Auto",
+    "locale": "ar"
+  }
+}

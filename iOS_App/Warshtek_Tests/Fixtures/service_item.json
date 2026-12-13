@@ -1,0 +1,9 @@
+{
+  "id": "s-1",
+  "code": "OIL",
+  "nameEn": "Oil change",
+  "nameAr": "تغيير زيت",
+  "durationMin": 30,
+  "priceFils": 15000,
+  "priceSince": "2026-11-01T00:00:00Z"
+}

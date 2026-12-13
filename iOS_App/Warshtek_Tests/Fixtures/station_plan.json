@@ -1,0 +1,32 @@
+{
+  "plan": {
+    "code": "pro",
+    "name": "Pro",
+    "priceMonthly": 25,
+    "currency": "KWD"
+  },
+  "status": "active",
+  "customRoles": true,
+  "usage": {
+    "workers": {
+      "used": 5,
+      "limit": 10
+    },
+    "branches": {
+      "used": 1,
+      "limit": 3
+    },
+    "plateScansThisMonth": {
+      "used": 120
+    }
+  },
+  "features": [
+    {
+      "code": "feature.plate_scan",
+      "nameEn": "Plate scan",
+      "nameAr": "مسح اللوحات",
+      "priceMonthly": 0
+    }
+  ],
+  "totalMonthly": 25
+}

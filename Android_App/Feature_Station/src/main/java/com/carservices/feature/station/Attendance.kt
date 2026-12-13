@@ -400,7 +400,7 @@ fun CheckInResultScreen(nav: StationNav, ok: Boolean) {
                 if (ok && out && r?.record?.minutesWorked != null) KeyValue(l("Worked", "مدة العمل"), "${r.record!!.minutesWorked!! / 60}:${(r.record!!.minutesWorked!! % 60).toString().padStart(2, '0')}")
                 r?.checks?.liveness?.let { KeyValue(l("Live check", "التحقق الحي"), if (it == "accept") l("Passed", "ناجح") else l("Not passed", "غير ناجح"), valueColor = if (it == "accept") CarColors.Teal else CarColors.Orange) }
                 r?.checks?.faceMatched?.let { KeyValue(l("Face match", "تطابق الوجه"), if (it) l("Matched", "مطابق") else l("No match", "غير مطابق"), valueColor = if (it) CarColors.Teal else CarColors.Orange) }
-                if (r?.models?.livenessReleaseReady == false) Text(l("Pilot face check (model ${r.models!!.liveness})", "فحص تجريبي (نموذج ${r.models!!.liveness})"), color = CarColors.TextSecondary, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
+                if (r?.models != null && !r.models!!.livenessReleaseReady && !r.models!!.livenessApproved) Text(l("Pilot face check (model ${r.models!!.liveness})", "فحص تجريبي (نموذج ${r.models!!.liveness})"), color = CarColors.TextSecondary, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
             }
         }
         if (!ok) item {

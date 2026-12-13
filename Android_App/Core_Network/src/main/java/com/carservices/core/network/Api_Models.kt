@@ -149,7 +149,7 @@ data class CheckPlace(val inside: Boolean = false, val branchId: String? = null,
 data class CheckSteps(val integrity: String? = null, val location: CheckPlace? = null, val challenge: Boolean? = null, val liveness: String? = null, val faceMatched: Boolean? = null)
 
 @Serializable
-data class CheckModels(val face: String, val liveness: String, val livenessReleaseReady: Boolean = false)
+data class CheckModels(val face: String, val liveness: String, val livenessReleaseReady: Boolean = false, val livenessApproved: Boolean = false)
 
 /** result = accepted | retry | rejected. Scores are never sent to the phone. */
 @Serializable

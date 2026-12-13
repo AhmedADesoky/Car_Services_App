@@ -1,0 +1,23 @@
+{
+  "items": [
+    {
+      "id": "u-1",
+      "username": "sara",
+      "employeeCode": "E-001",
+      "fullNameEn": "Sara Al-Ali",
+      "status": "active",
+      "roles": [
+        "worker"
+      ],
+      "primaryBranch": {
+        "id": "b-1",
+        "name": "Shuwaikh"
+      },
+      "faceEnrolled": false
+    }
+  ],
+  "seats": {
+    "used": 5,
+    "limit": 10
+  }
+}

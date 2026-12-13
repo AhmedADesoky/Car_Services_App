@@ -1,0 +1,1430 @@
+{
+ "name": "face_liveness",
+ "version": "2.0.0-kw",
+ "created": "2026-12-12 04:04",
+ "architecture": "2 x MobileNetV3-Small (context + face crop) with Fourier auxiliary loss, weighted score; distilled from a convnext_tiny teacher per crop",
+ "teacher": {
+  "context": {
+   "arch": "convnext_tiny",
+   "best_dev_eer": 0.0516,
+   "history": [
+    {
+     "epoch": 1,
+     "loss": 0.34369624853809944,
+     "dev_eer": 0.16083933695224772,
+     "dev_auc": 0.9150634460239202,
+     "minutes": 2.8205875317255655
+    },
+    {
+     "epoch": 2,
+     "loss": 0.20454026005165377,
+     "dev_eer": 0.09980492702573265,
+     "dev_auc": 0.967589780179751,
+     "minutes": 2.701407086849213
+    },
+    {
+     "epoch": 3,
+     "loss": 0.1787475775969542,
+     "dev_eer": 0.08013038443846393,
+     "dev_auc": 0.9774041491826831,
+     "minutes": 2.7047191063563027
+    },
+    {
+     "epoch": 4,
+     "loss": 0.16740919759416797,
+     "dev_eer": 0.06800886705456785,
+     "dev_auc": 0.9791510680175771,
+     "minutes": 2.6954335808753966
+    },
+    {
+     "epoch": 5,
+     "loss": 0.15409080459484978,
+     "dev_eer": 0.06036414920494545,
+     "dev_auc": 0.9789940634924964,
+     "minutes": 2.676318895816803
+    },
+    {
+     "epoch": 6,
+     "loss": 0.1465829453872445,
+     "dev_eer": 0.05637422509974184,
+     "dev_auc": 0.9789765319698447,
+     "minutes": 2.705530258019765
+    },
+    {
+     "epoch": 7,
+     "loss": 0.1390837716306148,
+     "dev_eer": 0.05314625436235765,
+     "dev_auc": 0.9839077875301897,
+     "minutes": 2.696461196740468
+    },
+    {
+     "epoch": 8,
+     "loss": 0.13807511000203437,
+     "dev_eer": 0.051562295204683306,
+     "dev_auc": 0.9847987784702884,
+     "minutes": 2.6861127773920694
+    }
+   ],
+   "student_best_dev_eer": 0.0865
+  },
+  "face": {
+   "arch": "convnext_tiny",
+   "best_dev_eer": 0.0455,
+   "history": [
+    {
+     "epoch": 1,
+     "loss": 0.3463994426792171,
+     "dev_eer": 0.20932540648783216,
+     "dev_auc": 0.8756934899890831,
+     "minutes": 2.692330062389374
+    },
+    {
+     "epoch": 2,
+     "loss": 0.20786468137283715,
+     "dev_eer": 0.09100307302547052,
+     "dev_auc": 0.9738748588781996,
+     "minutes": 2.6797900597254434
+    },
+    {
+     "epoch": 3,
+     "loss": 0.1814392913225827,
+     "dev_eer": 0.06633321525064373,
+     "dev_auc": 0.9844313400177597,
+     "minutes": 2.6658823172251385
+    },
+    {
+     "epoch": 4,
+     "loss": 0.1683616363981954,
+     "dev_eer": 0.058963575339770646,
+     "dev_auc": 0.9871123829040382,
+     "minutes": 2.682871957619985
+    },
+    {
+     "epoch": 5,
+     "loss": 0.15678818060967928,
+     "dev_eer": 0.0533896920768927,
+     "dev_auc": 0.9888111596211744,
+     "minutes": 2.66609779993693
+    },
+    {
+     "epoch": 6,
+     "loss": 0.14716642802737467,
+     "dev_eer": 0.04799919410651429,
+     "dev_auc": 0.9885490772714384,
+     "minutes": 2.683019785086314
+    },
+    {
+     "epoch": 7,
+     "loss": 0.14067530478276905,
+     "dev_eer": 0.046323542302590184,
+     "dev_auc": 0.9875254033154613,
+     "minutes": 2.6833733797073362
+    },
+    {
+     "epoch": 8,
+     "loss": 0.1377787907141136,
+     "dev_eer": 0.04550153651273526,
+     "dev_auc": 0.9862923528889584,
+     "minutes": 2.6821898142496745
+    }
+   ],
+   "student_best_dev_eer": 0.0501
+  }
+ },
+ "training_licences": {
+  "celeba_spoof_cropped": "research (non-commercial)",
+  "lcc_fasd": "research",
+  "zalo_2022": "unclear (check the challenge terms)"
+ },
+ "commercial_use_ok": false,
+ "production_checks": [
+  {
+   "name": "release checks all pass",
+   "value": false,
+   "target": "true",
+   "passed": false,
+   "required": true
+  },
+  {
+   "name": "trained on commercially licensed data only",
+   "value": {
+    "celeba_spoof_cropped": "research (non-commercial)",
+    "lcc_fasd": "research",
+    "zalo_2022": "unclear (check the challenge terms)"
+   },
+   "target": "commercial",
+   "passed": false,
+   "required": true
+  },
+  {
+   "name": "station recordings in test: people",
+   "value": 0,
+   "target": ">= 15",
+   "passed": false,
+   "required": true
+  },
+  {
+   "name": "station recordings in test: attacks",
+   "value": 0,
+   "target": ">= 300",
+   "passed": false,
+   "required": true
+  },
+  {
+   "name": "station recordings in test: real faces",
+   "value": 0,
+   "target": ">= 300",
+   "passed": false,
+   "required": true
+  },
+  {
+   "name": "station attack types tested (print, screen, replay)",
+   "value": [],
+   "target": "all three",
+   "passed": false,
+   "required": true
+  }
+ ],
+ "production_ready": false,
+ "fusion": {
+  "face_weight": 0.9,
+  "context_weight": 0.1,
+  "rule": "spoof_score = context_weight x view_scores[0] + face_weight x view_scores[1]",
+  "how_chosen": "lowest development EER over face weights 0.3-0.9"
+ },
+ "brightness_gate": {
+  "min_face_luma": 45.0,
+  "signal": "mean grey (0-255) of the 1.2 x face-box square crop (BGR->grey, resized to 48 px)",
+  "action": "below the gate: do not run liveness, ask the worker to move to better light and retry",
+  "clean_real_retry": 0.024
+ },
+ "blur_gate": {
+  "min_face_sharpness": 97.464,
+  "signal": "variance of the Laplacian (CV_64F) of the 1.2 x face-box square crop, BGR->grey, resized to 112 px",
+  "action": "below the gate: do not run liveness, ask the worker to hold the phone still and retry",
+  "how_chosen": "2% least sharp real faces on development"
+ },
+ "decision_band": {
+  "accept_below": 0.031,
+  "reject_at_or_above": 0.1375,
+  "between": "retry: score another set of frames (the app should allow a few retries, then a supervisor)",
+  "frames_averaged": 5,
+  "frames_rule": "mean spoof_score of up to N sharpest frontal frames that pass both gates"
+ },
+ "labels": "spoof_score: 0 = real (bona fide), 1 = attack",
+ "input_size": 224,
+ "crop_scales": {
+  "context": 2.2,
+  "face": 1.2
+ },
+ "inputs": {
+  "context_rgb": "N x 3 x 224 x 224, RGB 0-255, square crop 2.2 x face box",
+  "face_rgb": "N x 3 x 224 x 224, RGB 0-255, square crop 1.2 x face box",
+  "crop": "centre = YuNet box centre, side = scale x max(box w, box h), border replicated"
+ },
+ "outputs": {
+  "spoof_score": "N x 1, 0 = real, 1 = attack",
+  "view_scores": "N x 2 (context, face)"
+ },
+ "decision": {
+  "threshold": 0.031,
+  "rule": "attack if spoof_score >= threshold",
+  "how_chosen": "APCER <= 2 % on the development split of every judged dataset (lowest: celeba_spoof_cropped; celeba_spoof_cropped 0.0310, lcc_fasd 0.1398)",
+  "combine_with": "brightness and blur gates first, then the decision band on the averaged frames, and the head-turn challenge must also pass"
+ },
+ "active_challenge": {
+  "signal": "(nose x - eye centre x) / eye distance, image coordinates",
+  "frontal_max": 0.2,
+  "turn_min": 0.5,
+  "max_frames": 90,
+  "need_return": true
+ },
+ "detector": {
+  "file": "face_detector_yunet.onnx",
+  "source": "https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx",
+  "licence": "MIT"
+ },
+ "training_data": {
+  "lcc_fasd": "/kaggle/input/lcc-fasd",
+  "celeba_spoof_cropped": "/kaggle/input/celeba-spoof-cropped",
+  "zalo_2022": "/content/Kaggle_Work_Liveness/zalo_frames"
+ },
+ "training_data_note": "check each dataset's licence before commercial use (CelebA-Spoof: non-commercial research only)",
+ "training": {
+  "config": {
+   "size": 224,
+   "epochs": 20,
+   "batch": 96,
+   "lr": 0.001,
+   "workers": null,
+   "max_per_group": 50000,
+   "pretrained": true,
+   "extra_cap": {
+    "train": 15000,
+    "dev": 2500,
+    "test": 5000
+   },
+   "backbone_lr_mult": 0.3,
+   "ema": 0.999,
+   "asym_w": 0.1,
+   "teacher_epochs": 8,
+   "teacher_lr": 0.0002,
+   "kd_w": 1.0,
+   "kd_t": 2.0
+  },
+  "seed": 42,
+  "init_weights": null,
+  "balanced_by": "dataset x label"
+ },
+ "metrics": {
+  "threshold": 0.031,
+  "threshold_rule": "APCER <= 2 % on the development split of every judged dataset (lowest: celeba_spoof_cropped; celeba_spoof_cropped 0.0310, lcc_fasd 0.1398)",
+  "dev_eer": 0.0495,
+  "reject_threshold": 0.1375,
+  "threshold_on": "every: celeba_spoof_cropped, lcc_fasd",
+  "threshold_per_dataset": {
+   "celeba_spoof_cropped": 0.031,
+   "lcc_fasd": 0.1398
+  },
+  "reject_per_dataset": {
+   "celeba_spoof_cropped": 0.1173,
+   "lcc_fasd": 0.1375
+  },
+  "split_audit": {
+   "celeba_spoof_cropped": {
+    "train": {
+     "images": 30000,
+     "people": 4858
+    },
+    "dev": {
+     "images": 5000,
+     "people": 278
+    },
+    "test": {
+     "images": 10000,
+     "people": 714
+    },
+    "train_dev_shared_people": 0,
+    "train_test_shared_people": 0,
+    "dev_test_shared_people": 0,
+    "person_ids": "folders",
+    "overlap_people_dropped_from_train": 2
+   },
+   "lcc_fasd": {
+    "train": {
+     "images": 8299,
+     "people": 1
+    },
+    "dev": {
+     "images": 2948,
+     "people": 1
+    },
+    "test": {
+     "images": 7580,
+     "people": 1
+    },
+    "train_dev_shared_people": 0,
+    "train_test_shared_people": 0,
+    "dev_test_shared_people": 0,
+    "person_ids": "none (flat layout)",
+    "overlap_people_dropped_from_train": 0
+   },
+   "zalo_2022": {
+    "train": {
+     "images": 4040,
+     "people": 808
+    },
+    "dev": {
+     "images": 800,
+     "people": 160
+    },
+    "test": {
+     "images": 1000,
+     "people": 200
+    },
+    "train_dev_shared_people": 0,
+    "train_test_shared_people": 0,
+    "dev_test_shared_people": 0,
+    "person_ids": "folders",
+    "overlap_people_dropped_from_train": 0
+   }
+  },
+  "dev_per_dataset": {
+   "celeba_spoof_cropped": {
+    "apcer": 0.02,
+    "apcer_95ci": [
+     0.0152,
+     0.0263
+    ],
+    "bpcer": 0.1948,
+    "bpcer_95ci": [
+     0.1797,
+     0.2108
+    ],
+    "acer": 0.1074,
+    "auc": 0.9797,
+    "attacks": 2500,
+    "real": 2500
+   },
+   "lcc_fasd": {
+    "apcer": 0.0039,
+    "apcer_95ci": [
+     0.0021,
+     0.0072
+    ],
+    "bpcer": 0.1753,
+    "bpcer_95ci": [
+     0.1414,
+     0.2153
+    ],
+    "acer": 0.0896,
+    "auc": 0.9909,
+    "attacks": 2543,
+    "real": 405
+   },
+   "zalo_2022": {
+    "apcer": 0.0195,
+    "apcer_95ci": [
+     0.0099,
+     0.038
+    ],
+    "bpcer": 0.2308,
+    "bpcer_95ci": [
+     0.1917,
+     0.2751
+    ],
+    "acer": 0.1251,
+    "auc": 0.9782,
+    "attacks": 410,
+    "real": 390
+   }
+  },
+  "test_all": {
+   "apcer": 0.0114,
+   "apcer_95ci": [
+    0.0097,
+    0.0134
+   ],
+   "bpcer": 0.2004,
+   "bpcer_95ci": [
+    0.1903,
+    0.2108
+   ],
+   "acer": 0.1059,
+   "auc": 0.9873,
+   "attacks": 12711,
+   "real": 5869
+  },
+  "per_dataset": {
+   "celeba_spoof_cropped": {
+    "apcer": 0.0184,
+    "apcer_95ci": [
+     0.015,
+     0.0225
+    ],
+    "bpcer": 0.191,
+    "bpcer_95ci": [
+     0.1803,
+     0.2021
+    ],
+    "acer": 0.1047,
+    "auc": 0.9843,
+    "attacks": 5000,
+    "real": 5000
+   },
+   "lcc_fasd": {
+    "apcer": 0.0065,
+    "apcer_95ci": [
+     0.0049,
+     0.0086
+    ],
+    "bpcer": 0.2006,
+    "bpcer_95ci": [
+     0.1601,
+     0.2484
+    ],
+    "acer": 0.1036,
+    "auc": 0.9848,
+    "attacks": 7266,
+    "real": 314
+   },
+   "zalo_2022": {
+    "apcer": 0.0135,
+    "apcer_95ci": [
+     0.0062,
+     0.0291
+    ],
+    "bpcer": 0.2847,
+    "bpcer_95ci": [
+     0.2487,
+     0.3236
+    ],
+    "acer": 0.1491,
+    "auc": 0.9793,
+    "attacks": 445,
+    "real": 555
+   },
+   "zalo_2022_per_video": {
+    "apcer": 0.0,
+    "apcer_95ci": [
+     0.0,
+     0.0414
+    ],
+    "bpcer": 0.3423,
+    "bpcer_95ci": [
+     0.2607,
+     0.4346
+    ],
+    "acer": 0.1712,
+    "auc": 0.9865,
+    "attacks": 89,
+    "real": 111
+   }
+  },
+  "views": {
+   "context": {
+    "apcer": 0.0278,
+    "apcer_95ci": [
+     0.0251,
+     0.0309
+    ],
+    "bpcer": 0.2346,
+    "bpcer_95ci": [
+     0.224,
+     0.2456
+    ],
+    "acer": 0.1312,
+    "auc": 0.9697,
+    "attacks": 12711,
+    "real": 5869
+   },
+   "face": {
+    "apcer": 0.0175,
+    "apcer_95ci": [
+     0.0153,
+     0.0199
+    ],
+    "bpcer": 0.1431,
+    "bpcer_95ci": [
+     0.1344,
+     0.1523
+    ],
+    "acer": 0.0803,
+    "auc": 0.9856,
+    "attacks": 12711,
+    "real": 5869
+   }
+  },
+  "fused_at_dev_eer_threshold": {
+   "apcer": 0.0389,
+   "bpcer": 0.0634,
+   "acer": 0.0511
+  },
+  "meets_spec": false,
+  "run_mode": "full",
+  "band": {
+   "all": {
+    "apcer": 0.0114,
+    "retry_attacks": 0.0284,
+    "real_rejected": 0.0598,
+    "retry_real": 0.1406,
+    "real_rejected_95ci": [
+     0.054,
+     0.0662
+    ],
+    "attacks": 12711,
+    "real": 5869
+   },
+   "celeba_spoof_cropped": {
+    "apcer": 0.0184,
+    "retry_attacks": 0.055,
+    "real_rejected": 0.0456,
+    "retry_real": 0.1454,
+    "real_rejected_95ci": [
+     0.0402,
+     0.0517
+    ],
+    "attacks": 5000,
+    "real": 5000
+   },
+   "lcc_fasd": {
+    "apcer": 0.0065,
+    "retry_attacks": 0.0105,
+    "real_rejected": 0.1146,
+    "retry_real": 0.086,
+    "real_rejected_95ci": [
+     0.084,
+     0.1546
+    ],
+    "attacks": 7266,
+    "real": 314
+   },
+   "zalo_2022": {
+    "apcer": 0.0135,
+    "retry_attacks": 0.0225,
+    "real_rejected": 0.1568,
+    "retry_real": 0.1279,
+    "real_rejected_95ci": [
+     0.1289,
+     0.1894
+    ],
+    "attacks": 445,
+    "real": 555
+   }
+  },
+  "station_attack_types": {},
+  "station_phones": {},
+  "robustness": {
+   "clean": {
+    "retry_real": 0.024,
+    "retry_attacks": 0.0639,
+    "apcer": 0.0118,
+    "apcer_95ci": [
+     0.01,
+     0.0139
+    ],
+    "bpcer": 0.1934,
+    "bpcer_95ci": [
+     0.1834,
+     0.2039
+    ],
+    "acer": 0.1026,
+    "auc": 0.9873,
+    "attacks": 11899,
+    "real": 5728,
+    "judged": true
+   },
+   "dark": {
+    "retry_real": 0.6306,
+    "retry_attacks": 0.6967,
+    "apcer": 0.0083,
+    "apcer_95ci": [
+     0.0059,
+     0.0117
+    ],
+    "bpcer": 0.5314,
+    "bpcer_95ci": [
+     0.5103,
+     0.5523
+    ],
+    "acer": 0.2698,
+    "auc": 0.9715,
+    "attacks": 3855,
+    "real": 2168,
+    "judged": true,
+    "ungated": {
+     "apcer": 0.0074,
+     "bpcer": 0.5209,
+     "auc": 0.9707
+    },
+    "seen_in_training": true
+   },
+   "low_res": {
+    "retry_real": 0.6805,
+    "retry_attacks": 0.375,
+    "apcer": 0.0121,
+    "apcer_95ci": [
+     0.0099,
+     0.0147
+    ],
+    "bpcer": 0.2997,
+    "bpcer_95ci": [
+     0.2794,
+     0.3209
+    ],
+    "acer": 0.1559,
+    "auc": 0.98,
+    "attacks": 7945,
+    "real": 1875,
+    "judged": true,
+    "ungated": {
+     "apcer": 0.015,
+     "bpcer": 0.4263,
+     "auc": 0.9695
+    },
+    "seen_in_training": true
+   },
+   "motion_blur": {
+    "retry_real": 0.2958,
+    "retry_attacks": 0.2158,
+    "apcer": 0.0164,
+    "apcer_95ci": [
+     0.014,
+     0.019
+    ],
+    "bpcer": 0.2664,
+    "bpcer_95ci": [
+     0.2531,
+     0.2801
+    ],
+    "acer": 0.1414,
+    "auc": 0.9799,
+    "attacks": 9968,
+    "real": 4133,
+    "judged": true,
+    "ungated": {
+     "apcer": 0.016,
+     "bpcer": 0.3174,
+     "auc": 0.9754
+    },
+    "seen_in_training": true
+   },
+   "jpeg_q30": {
+    "retry_real": 0.0291,
+    "retry_attacks": 0.0606,
+    "apcer": 0.018,
+    "apcer_95ci": [
+     0.0158,
+     0.0205
+    ],
+    "bpcer": 0.2543,
+    "bpcer_95ci": [
+     0.2432,
+     0.2658
+    ],
+    "acer": 0.1362,
+    "auc": 0.9789,
+    "attacks": 11941,
+    "real": 5698,
+    "judged": true,
+    "ungated": {
+     "apcer": 0.0178,
+     "bpcer": 0.2632,
+     "auc": 0.9782
+    },
+    "seen_in_training": true
+   },
+   "colour_cast": {
+    "retry_real": 0.0244,
+    "retry_attacks": 0.061,
+    "apcer": 0.015,
+    "apcer_95ci": [
+     0.013,
+     0.0173
+    ],
+    "bpcer": 0.2291,
+    "bpcer_95ci": [
+     0.2184,
+     0.2402
+    ],
+    "acer": 0.1221,
+    "auc": 0.9834,
+    "attacks": 11936,
+    "real": 5726,
+    "judged": true,
+    "ungated": {
+     "apcer": 0.0143,
+     "bpcer": 0.2389,
+     "auc": 0.9833
+    },
+    "seen_in_training": true
+   },
+   "defocus": {
+    "retry_real": 0.8451,
+    "retry_attacks": 0.5443,
+    "apcer": 0.0109,
+    "apcer_95ci": [
+     0.0085,
+     0.0139
+    ],
+    "bpcer": 0.2618,
+    "bpcer_95ci": [
+     0.2343,
+     0.2914
+    ],
+    "acer": 0.1364,
+    "auc": 0.9823,
+    "attacks": 5793,
+    "real": 909,
+    "judged": true,
+    "ungated": {
+     "apcer": 0.014,
+     "bpcer": 0.5105,
+     "auc": 0.9642
+    },
+    "seen_in_training": false
+   }
+  },
+  "brightness_gate": {
+   "min_face_luma": 45.0,
+   "clean_real_retry": 0.024
+  },
+  "blur_gate": {
+   "min_face_sharpness": 97.464,
+   "rule": "2% least sharp real faces on development"
+  }
+ },
+ "history": {
+  "context": [
+   {
+    "epoch": 1,
+    "loss": 1.3770204946027051,
+    "dev_eer": 0.28732490391751614,
+    "dev_auc": 0.7900728170401947,
+    "minutes": 2.654040551185608
+   },
+   {
+    "epoch": 2,
+    "loss": 0.5926440819726239,
+    "dev_eer": 0.17801622194573744,
+    "dev_auc": 0.9040148578263082,
+    "minutes": 2.574877448876699
+   },
+   {
+    "epoch": 3,
+    "loss": 0.42815008945340743,
+    "dev_eer": 0.1493880802899213,
+    "dev_auc": 0.9325597386634357,
+    "minutes": 2.583439020315806
+   },
+   {
+    "epoch": 4,
+    "loss": 0.3704612672058633,
+    "dev_eer": 0.13102241892157762,
+    "dev_auc": 0.9487640415669619,
+    "minutes": 2.573298724492391
+   },
+   {
+    "epoch": 5,
+    "loss": 0.34321019344048703,
+    "dev_eer": 0.12173368949224536,
+    "dev_auc": 0.9580133389842347,
+    "minutes": 2.566874372959137
+   },
+   {
+    "epoch": 6,
+    "loss": 0.3145917116784725,
+    "dev_eer": 0.11317527320651827,
+    "dev_auc": 0.9627293185775423,
+    "minutes": 2.568574766318003
+   },
+   {
+    "epoch": 7,
+    "loss": 0.29738964836478504,
+    "dev_eer": 0.10470854956704095,
+    "dev_auc": 0.9658891668269085,
+    "minutes": 2.56568572918574
+   },
+   {
+    "epoch": 8,
+    "loss": 0.28226410538431196,
+    "dev_eer": 0.10355141341640121,
+    "dev_auc": 0.966467985352552,
+    "minutes": 2.556744460264842
+   },
+   {
+    "epoch": 9,
+    "loss": 0.2779376668657035,
+    "dev_eer": 0.0995614893111976,
+    "dev_auc": 0.9673169006382866,
+    "minutes": 2.534121831258138
+   },
+   {
+    "epoch": 10,
+    "loss": 0.25924842627275557,
+    "dev_eer": 0.09715552436366834,
+    "dev_auc": 0.9666653958631729,
+    "minutes": 2.561601010958354
+   },
+   {
+    "epoch": 11,
+    "loss": 0.25173219011213777,
+    "dev_eer": 0.0946578667698893,
+    "dev_auc": 0.9673293674988389,
+    "minutes": 2.5374441425005596
+   },
+   {
+    "epoch": 12,
+    "loss": 0.2441231524255,
+    "dev_eer": 0.0946578667698893,
+    "dev_auc": 0.9666694030683504,
+    "minutes": 2.557641168435415
+   },
+   {
+    "epoch": 13,
+    "loss": 0.23234450972539766,
+    "dev_eer": 0.09191677146157522,
+    "dev_auc": 0.9676842834351878,
+    "minutes": 2.54636820157369
+   },
+   {
+    "epoch": 14,
+    "loss": 0.224970650645881,
+    "dev_eer": 0.09075963531093546,
+    "dev_auc": 0.9680659140727202,
+    "minutes": 2.5735806186993915
+   },
+   {
+    "epoch": 15,
+    "loss": 0.22392016220119804,
+    "dev_eer": 0.09075963531093546,
+    "dev_auc": 0.9683661761828978,
+    "minutes": 2.5557963530222576
+   },
+   {
+    "epoch": 16,
+    "loss": 0.21512289760875053,
+    "dev_eer": 0.08801854000262138,
+    "dev_auc": 0.9681776149170439,
+    "minutes": 2.5547640999158223
+   },
+   {
+    "epoch": 17,
+    "loss": 0.21294997233787633,
+    "dev_eer": 0.08859710807794126,
+    "dev_auc": 0.9693862325230894,
+    "minutes": 2.5461223284403482
+   },
+   {
+    "epoch": 18,
+    "loss": 0.21032974154365305,
+    "dev_eer": 0.0879268473563716,
+    "dev_auc": 0.9701222781963236,
+    "minutes": 2.5595206379890443
+   },
+   {
+    "epoch": 19,
+    "loss": 0.21333137259326554,
+    "dev_eer": 0.08652627349119682,
+    "dev_auc": 0.970705159582772,
+    "minutes": 2.58689904610316
+   },
+   {
+    "epoch": 20,
+    "loss": 0.2095328453514311,
+    "dev_eer": 0.08686140385198163,
+    "dev_auc": 0.9709770929785695,
+    "minutes": 2.5652184883753457
+   }
+  ],
+  "face": [
+   {
+    "epoch": 1,
+    "loss": 1.326266192119408,
+    "dev_eer": 0.30538384712289623,
+    "dev_auc": 0.7573189793759724,
+    "minutes": 2.5693617979685466
+   },
+   {
+    "epoch": 2,
+    "loss": 0.5707219240346463,
+    "dev_eer": 0.1714685878247193,
+    "dev_auc": 0.911643908616799,
+    "minutes": 2.5766857465108237
+   },
+   {
+    "epoch": 3,
+    "loss": 0.42821940374212203,
+    "dev_eer": 0.11265675755323391,
+    "dev_auc": 0.9559337108083507,
+    "minutes": 2.5694588899612425
+   },
+   {
+    "epoch": 4,
+    "loss": 0.35876751800918794,
+    "dev_eer": 0.09672870135663375,
+    "dev_auc": 0.9699220292487019,
+    "minutes": 2.558639661471049
+   },
+   {
+    "epoch": 5,
+    "loss": 0.3207760013623032,
+    "dev_eer": 0.08287147974677803,
+    "dev_auc": 0.9771857008448802,
+    "minutes": 2.5349915623664856
+   },
+   {
+    "epoch": 6,
+    "loss": 0.3061284275214418,
+    "dev_eer": 0.07772441949093467,
+    "dev_auc": 0.9802268912964895,
+    "minutes": 2.52072590192159
+   },
+   {
+    "epoch": 7,
+    "loss": 0.29235384506838663,
+    "dev_eer": 0.06940944091974263,
+    "dev_auc": 0.9828468799594382,
+    "minutes": 2.5161594708760577
+   },
+   {
+    "epoch": 8,
+    "loss": 0.27483628693621714,
+    "dev_eer": 0.06459751102468411,
+    "dev_auc": 0.9823474820141883,
+    "minutes": 2.5270915269851684
+   },
+   {
+    "epoch": 9,
+    "loss": 0.2593439085210532,
+    "dev_eer": 0.0628618067987245,
+    "dev_auc": 0.9803452151604816,
+    "minutes": 2.5594385067621865
+   },
+   {
+    "epoch": 10,
+    "loss": 0.2429545121330793,
+    "dev_eer": 0.05945045076884075,
+    "dev_auc": 0.9796822453261099,
+    "minutes": 2.550491627057393
+   },
+   {
+    "epoch": 11,
+    "loss": 0.2391828177264488,
+    "dev_eer": 0.056801048106776435,
+    "dev_auc": 0.9802109737870343,
+    "minutes": 2.554083164532979
+   },
+   {
+    "epoch": 12,
+    "loss": 0.22825705832770082,
+    "dev_eer": 0.054973651234567045,
+    "dev_auc": 0.9803853985235118,
+    "minutes": 2.560098123550415
+   },
+   {
+    "epoch": 13,
+    "loss": 0.2224936230855734,
+    "dev_eer": 0.053724822437677525,
+    "dev_auc": 0.9795428279793084,
+    "minutes": 2.5592742999394735
+   },
+   {
+    "epoch": 14,
+    "loss": 0.21261698375888963,
+    "dev_eer": 0.052475993640788005,
+    "dev_auc": 0.978968795837627,
+    "minutes": 2.575557196140289
+   },
+   {
+    "epoch": 15,
+    "loss": 0.20512617137832165,
+    "dev_eer": 0.05214086328000318,
+    "dev_auc": 0.9807024686331841,
+    "minutes": 2.550272802511851
+   },
+   {
+    "epoch": 16,
+    "loss": 0.20773337970650385,
+    "dev_eer": 0.05180573291921836,
+    "dev_auc": 0.9819928443559768,
+    "minutes": 2.5639733195304872
+   },
+   {
+    "epoch": 17,
+    "loss": 0.2014858106704526,
+    "dev_eer": 0.051318857490148265,
+    "dev_auc": 0.982870756223621,
+    "minutes": 2.551491995652517
+   },
+   {
+    "epoch": 18,
+    "loss": 0.1996016106029757,
+    "dev_eer": 0.05107541977561321,
+    "dev_auc": 0.9834320988822403,
+    "minutes": 2.526974312464396
+   },
+   {
+    "epoch": 19,
+    "loss": 0.19968494671542628,
+    "dev_eer": 0.050070028693258745,
+    "dev_auc": 0.9841901841839508,
+    "minutes": 2.5302301327387493
+   },
+   {
+    "epoch": 20,
+    "loss": 0.20086141228000054,
+    "dev_eer": 0.05074028941482839,
+    "dev_auc": 0.9846973739170458,
+    "minutes": 2.5509477257728577
+   }
+  ]
+ },
+ "onnx_parity_max_diff": 8.493661880493164e-07,
+ "onnx_score_max_diff": 0.007329344749450684,
+ "onnx_decision_changes": 0,
+ "size_mb": 8.03,
+ "latency_ms_1_thread": 5.0,
+ "int8": {
+  "status": "ok",
+  "compared_on": 2759,
+  "fp32": {
+   "apcer": 0.0104,
+   "bpcer": 0.2298
+  },
+  "candidates": {
+   "int8_conv": {
+    "file": "liveness_int8_conv.onnx",
+    "size_mb": 3.05,
+    "agreement": 0.5498,
+    "max_score_diff": 0.9472,
+    "apcer": 0.0,
+    "bpcer": 1.0,
+    "apcer_change": -0.0104,
+    "bpcer_change": 0.7702,
+    "usable": false
+   },
+   "fp16": {
+    "file": "liveness_fp16.onnx",
+    "size_mb": 4.07,
+    "agreement": 0.9975,
+    "max_score_diff": 0.0578,
+    "apcer": 0.0097,
+    "bpcer": 0.2306,
+    "apcer_change": -0.0007,
+    "bpcer_change": 0.0008,
+    "usable": true
+   }
+  },
+  "usable": true,
+  "chosen": "fp16",
+  "file": "liveness_fp16.onnx",
+  "size_mb": 4.07
+ },
+ "phone_model": "liveness_fp16.onnx",
+ "release_checks": [
+  {
+   "name": "test APCER, all data",
+   "value": 0.0114,
+   "target": "<= 0.02",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "test real faces rejected outright, all data",
+   "value": 0.0598,
+   "target": "<= 0.05",
+   "passed": false,
+   "required": true
+  },
+  {
+   "name": "test real faces asked to retry (band), all data",
+   "value": 0.1406,
+   "target": "<= 0.15",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "test BPCER without the retry band, all data",
+   "value": 0.2004,
+   "target": "<= 0.05",
+   "passed": false,
+   "required": false
+  },
+  {
+   "name": "test APCER, 95 % upper bound",
+   "value": 0.0134,
+   "target": "<= 0.04",
+   "passed": true,
+   "required": false
+  },
+  {
+   "name": "enough test attacks",
+   "value": 12711,
+   "target": ">= 200",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "enough test real faces",
+   "value": 5869,
+   "target": ">= 200",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "celeba_spoof_cropped: APCER",
+   "value": 0.0184,
+   "target": "<= 0.02",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "celeba_spoof_cropped: real rejected outright",
+   "value": 0.0456,
+   "target": "<= 0.05",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "celeba_spoof_cropped: real asked to retry (band)",
+   "value": 0.1454,
+   "target": "<= 0.15",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "lcc_fasd: APCER",
+   "value": 0.0065,
+   "target": "<= 0.02",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "lcc_fasd: real rejected outright",
+   "value": 0.1146,
+   "target": "<= 0.05",
+   "passed": false,
+   "required": true
+  },
+  {
+   "name": "lcc_fasd: real asked to retry (band)",
+   "value": 0.086,
+   "target": "<= 0.15",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "zalo_2022: APCER",
+   "value": 0.0135,
+   "target": "<= 0.02",
+   "passed": true,
+   "required": false
+  },
+  {
+   "name": "zalo_2022: real rejected outright",
+   "value": 0.1568,
+   "target": "<= 0.05",
+   "passed": false,
+   "required": false
+  },
+  {
+   "name": "zalo_2022: real asked to retry (band)",
+   "value": 0.1279,
+   "target": "<= 0.15",
+   "passed": true,
+   "required": false
+  },
+  {
+   "name": "zalo_2022_per_video: APCER",
+   "value": 0.0,
+   "target": "<= 0.02",
+   "passed": true,
+   "required": false
+  },
+  {
+   "name": "zalo_2022_per_video: BPCER",
+   "value": 0.3423,
+   "target": "<= 0.05",
+   "passed": false,
+   "required": false
+  },
+  {
+   "name": "normal conditions: real faces asked to retry (light + blur gates)",
+   "value": 0.024,
+   "target": "<= 0.03",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "robustness dark: APCER",
+   "value": 0.0083,
+   "target": "<= 0.05",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "robustness dark: BPCER",
+   "value": 0.5314,
+   "target": "<= 0.1",
+   "passed": false,
+   "required": true
+  },
+  {
+   "name": "robustness dark: real faces asked to retry",
+   "value": 0.6306,
+   "target": "report",
+   "passed": true,
+   "required": false
+  },
+  {
+   "name": "robustness low_res: APCER",
+   "value": 0.0121,
+   "target": "<= 0.05",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "robustness low_res: BPCER",
+   "value": 0.2997,
+   "target": "<= 0.1",
+   "passed": false,
+   "required": true
+  },
+  {
+   "name": "robustness low_res: real faces asked to retry",
+   "value": 0.6805,
+   "target": "report",
+   "passed": true,
+   "required": false
+  },
+  {
+   "name": "robustness motion_blur: APCER",
+   "value": 0.0164,
+   "target": "<= 0.05",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "robustness motion_blur: BPCER",
+   "value": 0.2664,
+   "target": "<= 0.1",
+   "passed": false,
+   "required": true
+  },
+  {
+   "name": "robustness motion_blur: real faces asked to retry",
+   "value": 0.2958,
+   "target": "report",
+   "passed": true,
+   "required": false
+  },
+  {
+   "name": "robustness jpeg_q30: APCER",
+   "value": 0.018,
+   "target": "<= 0.05",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "robustness jpeg_q30: BPCER",
+   "value": 0.2543,
+   "target": "<= 0.1",
+   "passed": false,
+   "required": true
+  },
+  {
+   "name": "robustness colour_cast: APCER",
+   "value": 0.015,
+   "target": "<= 0.05",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "robustness colour_cast: BPCER",
+   "value": 0.2291,
+   "target": "<= 0.1",
+   "passed": false,
+   "required": true
+  },
+  {
+   "name": "robustness defocus: APCER",
+   "value": 0.0109,
+   "target": "<= 0.05",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "robustness defocus: BPCER",
+   "value": 0.2618,
+   "target": "<= 0.1",
+   "passed": false,
+   "required": true
+  },
+  {
+   "name": "robustness defocus: real faces asked to retry",
+   "value": 0.8451,
+   "target": "report",
+   "passed": true,
+   "required": false
+  },
+  {
+   "name": "ONNX matches PyTorch (CPU fp32)",
+   "value": 8e-07,
+   "target": "< 1e-4",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "ONNX decides like the evaluated scores",
+   "value": 0,
+   "target": "0 changes",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "ONNX scores vs the evaluated (GPU) scores",
+   "value": 0.007329,
+   "target": "< 5e-3",
+   "passed": false,
+   "required": false
+  },
+  {
+   "name": "model size (MB)",
+   "value": 8.03,
+   "target": "<= 10",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "latency, 1 face, 1 CPU thread (ms)",
+   "value": 5.0,
+   "target": "<= 60",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "smaller phone model (int8 / fp16) decides like fp32",
+   "value": "fp16",
+   "target": "report",
+   "passed": true,
+   "required": false
+  },
+  {
+   "name": "challenge: turn right and back passes",
+   "value": true,
+   "target": "pass",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "challenge: turn left and back passes",
+   "value": true,
+   "target": "pass",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "challenge: wrong way fails",
+   "value": true,
+   "target": "pass",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "challenge: still photo (never turns) fails",
+   "value": true,
+   "target": "pass",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "challenge: no face fails",
+   "value": true,
+   "target": "pass",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "challenge: turn without coming back does not pass",
+   "value": true,
+   "target": "pass",
+   "passed": true,
+   "required": true
+  },
+  {
+   "name": "challenge: still real photo held to the camera is rejected",
+   "value": true,
+   "target": "pass",
+   "passed": true,
+   "required": true
+  }
+ ],
+ "release_ready": false,
+ "files_sha256": {
+  "face_detector_yunet.onnx": "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4",
+  "liveness.onnx": "89f3bf51e91fe38789495d0bfd4e5e208c4aae1f38f513a9195e6a2cd99c9e49",
+  "liveness_fp16.onnx": "f0b8d0847241ebaeb7d404ce78b0216e1183f5fc8bbc1a9fa29f5fad7e8459b7",
+  "liveness_models.pt": "2818a4a2d3dab6ac1cfc0fcd462f24ff928e6c399a2b1d53beeb5b1af288e825"
+ }
+}

@@ -25,6 +25,12 @@ $env:INFERENCE_KEY = "<same value as INFERENCE_KEY in Backend/.env>"
 
 The plate package defaults to `../Plate_Recognition/plate_package_2.1.0-kw` (override with `PLATE_PACKAGE_DIR`).
 
+Face check-in: the newest `face_package_*` and `liveness_package_*` folders are used (override with `FACE_PACKAGE_DIR` /
+`LIVENESS_PACKAGE_DIR`). The liveness model in use is **2.0.0-kw**. Its model card says `release_ready: false` (real faces
+in poor light are still refused too often); to approve it for real use anyway, set
+`$env:LIVENESS_APPROVED_VERSION = "2.0.0-kw"` before starting. `/health` then shows `livenessApproved: true` and the app
+stops labelling the check "pilot". Keep the head-turn challenge on: on its own the passive model let a still photo through.
+
 Per-station models (phase 9): also set `BACKEND_URL` (e.g. `http://127.0.0.1:3000/v1`, private network) and optionally
 `PLATE_PACKAGES_ROOT` (default: a folder in the system temp directory).
 Measured on 50 real Kuwaiti photos (CPU): 44/50 = 88 % exact, median 45 ms per photo.

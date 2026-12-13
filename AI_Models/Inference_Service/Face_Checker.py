@@ -108,6 +108,10 @@ class Face_Checker:
         self.live_release_ready = bool(lc.get("release_ready"))
         # 2.0: release checks + licence-clean training data + enough station recordings (1.x cards: false)
         self.live_production_ready = bool(lc.get("production_ready"))
+        # 2.0.1: the operator's own sign-off. LIVENESS_APPROVED_VERSION = the liveness version approved for real use even
+        # though its card's measured checks are not all green. The card's own numbers are never changed; the app stops
+        # labelling the check "pilot" only for exactly that version (a new package needs a new sign-off).
+        self.live_approved = os.environ.get("LIVENESS_APPROVED_VERSION", "").strip() == self.live_version
         self._local = threading.local()          # cv2.FaceDetectorYN is not thread-safe: one per worker thread
 
     @classmethod
@@ -120,7 +124,7 @@ class Face_Checker:
 
     def versions(self) -> dict:
         return {"face": self.face_version, "liveness": self.live_version, "livenessReleaseReady": self.live_release_ready,
-                "livenessProductionReady": self.live_production_ready}
+                "livenessProductionReady": self.live_production_ready, "livenessApproved": self.live_approved}
 
     def thresholds(self) -> dict:
         return {"faceMatch": self.face_card["decision"]["threshold_far_0.1pct"], "livenessAcceptBelow": self.accept_below,

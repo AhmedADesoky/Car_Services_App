@@ -1,0 +1,7 @@
+/* Permission texts (English). Keep in step with ar.lproj/InfoPlist.strings. */
+"CFBundleDisplayName" = "Warshtek";
+"NSCameraUsageDescription" = "Warshtek uses the camera to read number plates and to check you in with your face.";
+"NSLocationWhenInUseUsageDescription" = "Warshtek checks that you are inside your branch when you check in or out.";
+"NSPhotoLibraryUsageDescription" = "Warshtek reads a number plate or adds a photo to an order from a picture you choose.";
+"NSPhotoLibraryAddUsageDescription" = "Warshtek saves exported reports and receipts you choose to keep.";
+"NSMicrophoneUsageDescription" = "Warshtek records voice notes for an order when you hold the record button.";

@@ -1,0 +1,8 @@
+// Shared build settings for the Warshtek app target.
+// NOTE: "//" starts a comment in .xcconfig files, so URLs are written as  https:/$()/host  (Xcode joins them back).
+MARKETING_VERSION = 0.1.0
+CURRENT_PROJECT_VERSION = 1
+APP_DISPLAY_NAME = Warshtek
+
+// Optional, not checked in: Config/Local.xcconfig (DEVELOPMENT_TEAM = ABCDE12345, API_BASE_URL override, ...)
+#include? "Local.xcconfig"

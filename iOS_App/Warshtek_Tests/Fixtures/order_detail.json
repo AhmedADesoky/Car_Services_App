@@ -1,0 +1,37 @@
+{
+  "id": "o-1",
+  "number": "SHW-0001",
+  "status": "in_progress",
+  "subtotalFils": 15000,
+  "taxFils": 0,
+  "totalFils": 15000,
+  "openedAt": "2026-12-14T06:10:00Z",
+  "version": 3,
+  "vehicle": {
+    "id": "v-1",
+    "plateKey": "12-34567",
+    "plateCode": "12",
+    "plateNumber": "34567"
+  },
+  "items": [
+    {
+      "id": "i-1",
+      "serviceId": "s-1",
+      "nameEn": "Oil change",
+      "nameAr": "تغيير زيت",
+      "qty": 1,
+      "unitPriceFils": 15000,
+      "lineTotalFils": 15000,
+      "status": "in_progress",
+      "running": true,
+      "workedSeconds": 600,
+      "version": 2
+    }
+  ],
+  "events": [
+    {
+      "kind": "opened",
+      "at": "2026-12-14T06:10:00Z"
+    }
+  ]
+}

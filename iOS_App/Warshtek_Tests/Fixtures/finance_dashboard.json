@@ -1,0 +1,31 @@
+{
+  "from": "2026-12-01",
+  "to": "2026-12-14",
+  "receipts": 120,
+  "grossFils": 2100000,
+  "taxFils": 0,
+  "netSalesFils": 2100000,
+  "refunds": 2,
+  "refundsFils": 30000,
+  "netAfterRefundsFils": 2070000,
+  "byMethod": {
+    "cashFils": 900000,
+    "knetFils": 1100000,
+    "cardFils": 100000,
+    "cashRefundsFils": 15000
+  },
+  "byBranch": [
+    {
+      "branchId": "b-1",
+      "branch": "Shuwaikh",
+      "revenueFils": 2100000,
+      "receipts": 120
+    }
+  ],
+  "drawer": {
+    "closes": 13,
+    "differenceFils": -500,
+    "shortFils": -1500,
+    "overFils": 1000
+  }
+}

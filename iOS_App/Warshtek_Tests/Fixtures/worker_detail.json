@@ -1,0 +1,27 @@
+{
+  "id": "u-1",
+  "username": "sara",
+  "employeeCode": "E-001",
+  "fullNameEn": "Sara Al-Ali",
+  "status": "active",
+  "roles": [
+    "worker"
+  ],
+  "version": 7,
+  "mustChangePassword": true,
+  "phone": "+96551234567",
+  "branches": [
+    {
+      "id": "b-1",
+      "name": "Shuwaikh",
+      "isPrimary": true
+    }
+  ],
+  "schedule": [
+    {
+      "weekday": 0,
+      "start": "08:00",
+      "end": "16:00"
+    }
+  ]
+}

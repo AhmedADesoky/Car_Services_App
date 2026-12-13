@@ -1,0 +1,14 @@
+{
+  "id": "c-1",
+  "name": "Ahmad",
+  "phone": "+96551234567",
+  "preferredLocale": "ar",
+  "vehicles": [
+    {
+      "id": "v-1",
+      "plateKey": "12-34567",
+      "plateCode": "12",
+      "plateNumber": "34567"
+    }
+  ]
+}

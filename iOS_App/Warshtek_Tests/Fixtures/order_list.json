@@ -1,0 +1,33 @@
+{
+  "items": [
+    {
+      "id": "o-1",
+      "number": "SHW-0001",
+      "status": "in_progress",
+      "problem": "Noise from front left",
+      "totalFils": 16500,
+      "openedAt": "2026-12-14T06:10:00.000Z",
+      "startedAt": "2026-12-14T06:20:00Z",
+      "elapsedSeconds": 1800,
+      "vehicle": {
+        "id": "v-1",
+        "plateKey": "12-34567",
+        "plateCode": "12",
+        "plateNumber": "34567"
+      },
+      "services": [
+        "Oil change"
+      ],
+      "assignees": [
+        "Sara"
+      ]
+    }
+  ],
+  "counts": {
+    "open": 2,
+    "in_progress": 1,
+    "ready": 1
+  },
+  "nextCursor": null,
+  "serverTime": "2026-12-14T07:00:00Z"
+}

@@ -1,0 +1,15 @@
+{
+  "unread": 1,
+  "items": [
+    {
+      "id": "n-1",
+      "kind": "order.ready",
+      "titleEn": "Car ready to pay",
+      "titleAr": "سيارة جاهزة للدفع",
+      "data": {
+        "orderId": "o-1"
+      },
+      "createdAt": "2026-12-14T07:00:00Z"
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "id": "u-1",
+  "username": "sara",
+  "displayName": "Sara Al-Ali",
+  "roles": [
+    "worker"
+  ],
+  "permissions": [
+    "orders.view",
+    "orders.create",
+    "attendance.checkin"
+  ],
+  "features": [
+    "feature.plate_scan"
+  ],
+  "stationName": "Shuwaikh Auto",
+  "locale": "ar"
+}

@@ -1,0 +1,15 @@
+[
+  {
+    "taxCode": "standard",
+    "ratePct": 0,
+    "effectiveFrom": "2026-01-01T00:00:00Z",
+    "effectiveTo": "2026-12-01T00:00:00Z",
+    "pricesIncludeTax": false
+  },
+  {
+    "taxCode": "standard",
+    "ratePct": 5,
+    "effectiveFrom": "2026-12-01T00:00:00Z",
+    "pricesIncludeTax": true
+  }
+]

@@ -1,0 +1,22 @@
+{
+  "result": "refused",
+  "reason": "OUTSIDE_GEOFENCE",
+  "checks": {
+    "integrity": "pass",
+    "location": {
+      "inside": false,
+      "branchId": "b-1",
+      "branchName": "Shuwaikh",
+      "distanceM": 412
+    },
+    "challenge": true,
+    "liveness": "accept",
+    "faceMatched": true
+  },
+  "models": {
+    "face": "arcface-1.3",
+    "liveness": "warshtek-liveness-2.0.0-kw",
+    "livenessReleaseReady": false,
+    "livenessApproved": false
+  }
+}

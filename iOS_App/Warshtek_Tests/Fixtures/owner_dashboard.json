@@ -1,0 +1,42 @@
+{
+  "range": "today",
+  "from": "2026-12-14",
+  "to": "2026-12-14",
+  "revenueFils": 245500,
+  "receipts": 14,
+  "averageTicketFils": 17535,
+  "previousRevenueFils": 200000,
+  "changePct": 22.8,
+  "trend": [
+    {
+      "day": "2026-12-13",
+      "revenueFils": 200000,
+      "receipts": 12
+    },
+    {
+      "day": "2026-12-14",
+      "revenueFils": 245500,
+      "receipts": 14
+    }
+  ],
+  "topServices": [
+    {
+      "serviceId": "s-1",
+      "nameEn": "Oil change",
+      "nameAr": "تغيير زيت",
+      "qty": 9,
+      "revenueFils": 135000
+    }
+  ],
+  "orders": {
+    "open": 2,
+    "working": 3,
+    "ready": 1
+  },
+  "attendance": {
+    "present": 5,
+    "late": 1,
+    "team": 6
+  },
+  "averageOrderMinutes": 42
+}

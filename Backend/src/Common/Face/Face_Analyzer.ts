@@ -26,7 +26,7 @@ export interface Face_Frame_Result {
 export interface Face_Analysis {
   frames: Face_Frame_Result[];
   liveness: { outcome: 'accept' | 'retry' | 'reject'; reason: string | null; spoofScore?: number; framesScored?: number };
-  versions: { face: string; liveness: string; livenessReleaseReady: boolean; livenessProductionReady?: boolean };
+  versions: { face: string; liveness: string; livenessReleaseReady: boolean; livenessProductionReady?: boolean; livenessApproved?: boolean };
   thresholds: { faceMatch: number; livenessAcceptBelow: number; livenessRejectAt: number; frontalMax: number; turnMin: number };
   ms: number;
 }

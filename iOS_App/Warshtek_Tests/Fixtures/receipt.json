@@ -1,0 +1,35 @@
+{
+  "id": "rc-1",
+  "number": "SHW-R-0001",
+  "issuedAt": "2026-12-14T08:00:00Z",
+  "orderId": "o-1",
+  "orderNumber": "SHW-0001",
+  "plateKey": "12-34567",
+  "station": "Shuwaikh Auto",
+  "branch": "Shuwaikh",
+  "lines": [
+    {
+      "name": "Oil change",
+      "nameAr": "تغيير زيت",
+      "qty": 1,
+      "unitFils": 15000,
+      "lineFils": 15000,
+      "taxFils": 0
+    }
+  ],
+  "subtotalFils": 15000,
+  "taxFils": 0,
+  "totalFils": 15000,
+  "changeFils": 5000,
+  "payments": [
+    {
+      "method": "cash",
+      "amountFils": 15000,
+      "tenderedFils": 20000
+    }
+  ],
+  "refundableFils": 15000,
+  "permissions": {
+    "refund": true
+  }
+}
