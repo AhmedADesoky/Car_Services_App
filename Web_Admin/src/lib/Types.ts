@@ -27,6 +27,17 @@ export interface Station_Detail {
 export interface Plan {
   code: string; name: string; name_ar: string | null; tagline_en: string | null; tagline_ar: string | null; sort_order: number; is_public: boolean;
   highlight: boolean; limits: Record<string, unknown>; price_monthly: string; currency: string; is_active: boolean; stations: number; updated_at: string;
+  /** features every station on this plan gets (Free plan after a trial) */
+  included_features: string[];
+  trial_days: number;
+}
+
+/** A station's trial, as the Admin Console "Trial & plan" panel shows it. */
+export interface Trial_State {
+  stationId: string; status: string; plan: string; phase: 'none' | 'trial' | 'grace' | 'ended';
+  startedAt: string | null; endsAt: string | null; graceDays: number; graceEndsAt: string | null; daysLeft: number | null;
+  endedAt: string | null; outcome: 'free' | 'paid' | null; remindersSent: number[];
+  features: string[]; freeFeatures: string[]; hiddenAfterTrial: string[];
 }
 
 /** A paid feature a station can choose (plate scan, face check-in, ...). The station gets only the ones it subscribes to. */
@@ -43,7 +54,10 @@ export interface Permission { code: string; category: string; description: strin
 
 export interface Department { id: string; name: string; description: string | null; members: number }
 
-export interface Audit_Row { seq: string; actor_email: string | null; action: string; target_type: string; target_id: string | null; tenant_id: string | null; details: Record<string, unknown>; ip: string | null; at: string }
+export interface Bi_Text { en: string; ar: string }
+/** Readable form of an audit row, built by the backend (Audit_Text.ts): a sentence and "label: value" lines. */
+export interface Audit_Text { title: Bi_Text; lines: { label: Bi_Text; value: Bi_Text }[] }
+export interface Audit_Row { seq: string; actor_email: string | null; action: string; target_type: string; target_id: string | null; tenant_id: string | null; station_name?: string | null; details: Record<string, unknown>; ip: string | null; at: string; text?: Audit_Text }
 
 /** Phase 9: one station's training request (metadata only - no plates, no photos). */
 export interface Training_Job {

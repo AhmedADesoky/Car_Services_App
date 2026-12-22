@@ -13,10 +13,11 @@ import { api, Api_Problem, problemText, useApi } from '@/lib/Use_Api';
 interface Form {
   stationCode: string; legalName: string; displayName: string; taxRegNo: string; defaultLocale: 'ar' | 'en'; planCode: string; features: string[];
   status: 'trial' | 'active'; contactName: string; contactPhone: string; contactEmail: string; ownerName: string; ownerUsername: string; ownerPhone: string; ownerEmail: string;
+  trialDays: string; graceDays: string;
 }
 const EMPTY: Form = {
   stationCode: '', legalName: '', displayName: '', taxRegNo: '', defaultLocale: 'ar', planCode: 'pro', features: ['plate_scan', 'face_attendance', 'whatsapp_receipts'], status: 'trial',
-  contactName: '', contactPhone: '', contactEmail: '', ownerName: '', ownerUsername: 'owner', ownerPhone: '', ownerEmail: '',
+  contactName: '', contactPhone: '', contactEmail: '', ownerName: '', ownerUsername: 'owner', ownerPhone: '', ownerEmail: '', trialDays: '', graceDays: '7',
 };
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const STEPS = ['Business', 'Owner', 'Plan, features & review'];
@@ -68,6 +69,7 @@ function NewStation() {
       const result = await api<NonNullable<typeof done>>('stations', { method: 'POST', body: {
         stationCode: form.stationCode, legalName: form.legalName, displayName: form.displayName, taxRegNo: form.taxRegNo || undefined,
         defaultLocale: form.defaultLocale, planCode: form.planCode, status: form.status,
+        ...(form.status === 'trial' ? { trialDays: Number(form.trialDays) || plan?.trial_days || 30, trialGraceDays: Math.min(30, Math.max(0, Number(form.graceDays) || 0)) } : {}),
         features: form.features.filter((c) => !plan || offered.some((f) => f.code === c && featureAllowed(f, plan))),
         contact: { name: form.contactName, phone: form.contactPhone, email: form.contactEmail || undefined },
         owner: { fullName: form.ownerName, username: form.ownerUsername, phone: form.ownerPhone, email: form.ownerEmail.trim() }, requestId: requestId ?? undefined,
@@ -101,23 +103,23 @@ function NewStation() {
           <motion.div key={step} custom={dir} initial={{ opacity: 0, x: dir * 40 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: dir * -40 }} transition={{ duration: 0.28, ease: [0.2, 0, 0, 1] }}
             className="grid gap-5 md:grid-cols-2">
             {step === 0 && (<>
-              <Field label="Display name"><input className="field" value={form.displayName} onChange={(e) => { set('displayName', e.target.value); if (!form.stationCode) set('stationCode', suggestCode(e.target.value)); }} /></Field>
-              <Field label="Legal name"><input className="field" value={form.legalName} onChange={(e) => set('legalName', e.target.value)} /></Field>
+              <Field label="Display name"><input suppressHydrationWarning className="field" value={form.displayName} onChange={(e) => { set('displayName', e.target.value); if (!form.stationCode) set('stationCode', suggestCode(e.target.value)); }} /></Field>
+              <Field label="Legal name"><input suppressHydrationWarning className="field" value={form.legalName} onChange={(e) => set('legalName', e.target.value)} /></Field>
               <Field label="Station code" hint="4–12 letters/digits. Workers type it once to connect their phone.">
-                <input className="field font-mono uppercase" value={form.stationCode} onChange={(e) => set('stationCode', e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12))} /></Field>
-              <Field label="Tax registration no. (optional)"><input className="field" value={form.taxRegNo} onChange={(e) => set('taxRegNo', e.target.value)} /></Field>
-              <Field label="Business contact name"><input className="field" value={form.contactName} onChange={(e) => set('contactName', e.target.value)} /></Field>
-              <Field label="Business contact phone"><input className="field" inputMode="tel" placeholder="+965 xxxx xxxx" value={form.contactPhone} onChange={(e) => set('contactPhone', e.target.value)} /></Field>
-              <Field label="Business email (optional)"><input className="field" type="email" value={form.contactEmail} onChange={(e) => set('contactEmail', e.target.value)} /></Field>
+                <input suppressHydrationWarning className="field font-mono uppercase" value={form.stationCode} onChange={(e) => set('stationCode', e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12))} /></Field>
+              <Field label="Tax registration no. (optional)"><input suppressHydrationWarning className="field" value={form.taxRegNo} onChange={(e) => set('taxRegNo', e.target.value)} /></Field>
+              <Field label="Business contact name"><input suppressHydrationWarning className="field" value={form.contactName} onChange={(e) => set('contactName', e.target.value)} /></Field>
+              <Field label="Business contact phone"><input suppressHydrationWarning className="field" inputMode="tel" placeholder="+965 xxxx xxxx" value={form.contactPhone} onChange={(e) => set('contactPhone', e.target.value)} /></Field>
+              <Field label="Business email (optional)"><input suppressHydrationWarning className="field" type="email" value={form.contactEmail} onChange={(e) => set('contactEmail', e.target.value)} /></Field>
               <Field label="Default language">
                 <Fancy_Select theme="dark" value={form.defaultLocale} onChange={(v) => set('defaultLocale', v as Form['defaultLocale'])} options={[{ value: 'ar', label: 'Arabic' }, { value: 'en', label: 'English' }]} /></Field>
             </>)}
             {step === 1 && (<>
-              <Field label="Owner full name"><input className="field" value={form.ownerName} onChange={(e) => set('ownerName', e.target.value)} /></Field>
+              <Field label="Owner full name"><input suppressHydrationWarning className="field" value={form.ownerName} onChange={(e) => set('ownerName', e.target.value)} /></Field>
               <Field label="Owner username" hint="Lowercase. The owner signs in with station code + this username.">
-                <input className="field font-mono" value={form.ownerUsername} onChange={(e) => set('ownerUsername', e.target.value.toLowerCase())} /></Field>
-              <Field label="Owner email (receives the activation link)"><input className="field" type="email" value={form.ownerEmail} onChange={(e) => set('ownerEmail', e.target.value)} /></Field>
-              <Field label="Owner mobile (for password reset codes)"><input className="field" inputMode="tel" placeholder="+965 xxxx xxxx" value={form.ownerPhone} onChange={(e) => set('ownerPhone', e.target.value)} /></Field>
+                <input suppressHydrationWarning className="field font-mono" value={form.ownerUsername} onChange={(e) => set('ownerUsername', e.target.value.toLowerCase())} /></Field>
+              <Field label="Owner email (receives the activation link)"><input suppressHydrationWarning className="field" type="email" value={form.ownerEmail} onChange={(e) => set('ownerEmail', e.target.value)} /></Field>
+              <Field label="Owner mobile (for password reset codes)"><input suppressHydrationWarning className="field" inputMode="tel" placeholder="+965 xxxx xxxx" value={form.ownerPhone} onChange={(e) => set('ownerPhone', e.target.value)} /></Field>
               <div className="rounded-xl border border-glow/25 bg-glow/5 p-4 text-sm text-fog md:col-span-2">
                 No password is created here. The owner automatically receives an <b className="text-white">email with a one-time activation link (48 h)</b> and chooses their own password; nobody at the company ever knows it.
               </div>
@@ -131,7 +133,7 @@ function NewStation() {
               )}
               <div className="grid gap-3 md:col-span-2 md:grid-cols-3" role="radiogroup" aria-label="Plan">
                 {(plans.data ?? []).filter((p) => p.is_active || p.code === form.planCode).map((p) => (
-                  <button key={p.code} type="button" role="radio" aria-checked={form.planCode === p.code} onClick={() => set('planCode', p.code)}
+                  <button suppressHydrationWarning key={p.code} type="button" role="radio" aria-checked={form.planCode === p.code} onClick={() => set('planCode', p.code)}
                     className={`relative rounded-2xl border p-4 text-left transition-colors ${form.planCode === p.code ? 'border-glow bg-glow/10' : 'border-line hover:border-glow/40'}`}>
                     {form.planCode === p.code && <motion.span layoutId="plan-pick" className="absolute right-3 top-3 flex h-6 w-6 items-center justify-center rounded-full bg-glow text-ink"><Check size={14} /></motion.span>}
                     <div className="font-display text-lg font-semibold text-white">{p.name}</div>
@@ -150,7 +152,7 @@ function NewStation() {
                     const on = form.features.includes(f.code) && allowed;
                     return (
                       <label key={f.code} className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 text-sm ${on ? 'border-glow bg-glow/10' : 'border-line'} ${allowed ? '' : 'cursor-not-allowed opacity-50'}`}>
-                        <input type="checkbox" className="mt-1" checked={on} disabled={!allowed} onChange={() => toggle(f.code)} />
+                        <input suppressHydrationWarning type="checkbox" className="mt-1" checked={on} disabled={!allowed} onChange={() => toggle(f.code)} />
                         <span className="min-w-0 flex-1">
                           <span className="flex justify-between gap-2 text-white"><span>{f.name_en}</span><span className="text-glow">{money(f.price_monthly)}</span></span>
                           <span className="block text-xs text-mist">{allowed ? f.description_en : 'Needs a plan that allows AI training'}</span>
@@ -162,6 +164,13 @@ function NewStation() {
               </fieldset>
               <Field label="Start as">
                 <Fancy_Select theme="dark" value={form.status} onChange={(v) => set('status', v as Form['status'])} options={[{ value: 'trial', label: 'Trial' }, { value: 'active', label: 'Active (paid)' }]} /></Field>
+              {form.status === 'trial' && (
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="Trial days" hint={`Empty = plan default (${plan?.trial_days ?? 30})`}>
+                    <input suppressHydrationWarning className="field" type="number" min={1} max={180} value={form.trialDays} onChange={(e) => set('trialDays', e.target.value)} /></Field>
+                  <Field label="Grace days" hint="0-30"><input suppressHydrationWarning className="field" type="number" min={0} max={30} value={form.graceDays} onChange={(e) => set('graceDays', e.target.value)} /></Field>
+                </div>
+              )}
               <dl className="grid grid-cols-2 gap-3 rounded-xl border border-line bg-ink/40 p-4 text-sm md:col-span-2">
                 {[['Station', `${form.displayName} (${form.stationCode})`], ['Legal name', form.legalName], ['Owner', `${form.ownerName} · ${form.ownerUsername}`], ['Owner mobile', form.ownerPhone], ['Owner email', form.ownerEmail], ['Plan', plan?.name ?? form.planCode], ['Language', form.defaultLocale === 'ar' ? 'Arabic' : 'English'],
                   ['Features', form.features.filter((c) => offered.some((f) => f.code === c && featureAllowed(f, plan))).length + ' selected'], ['Monthly total', money(total)]].map(([k, v]) => (
@@ -173,10 +182,10 @@ function NewStation() {
         </AnimatePresence>
         {error && <p role="alert" className="mt-5 rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-[#ffb3b3]">{error}</p>}
         <div className="mt-6 flex justify-between">
-          <button className="btn btn-ghost" disabled={step === 0} onClick={() => go(step - 1)}><ArrowLeft size={16} /> Back</button>
+          <button suppressHydrationWarning className="btn btn-ghost" disabled={step === 0} onClick={() => go(step - 1)}><ArrowLeft size={16} /> Back</button>
           {step < 2
-            ? <button className="btn btn-primary" disabled={!valid[step]} onClick={() => go(step + 1)}>Next <ArrowRight size={16} /></button>
-            : <button className="btn btn-primary" disabled={busy} onClick={create}>{busy ? 'Creating…' : 'Create station & send invitation'}</button>}
+            ? <button suppressHydrationWarning className="btn btn-primary" disabled={!valid[step]} onClick={() => go(step + 1)}>Next <ArrowRight size={16} /></button>
+            : <button suppressHydrationWarning className="btn btn-primary" disabled={busy} onClick={create}>{busy ? 'Creating…' : 'Create station & send invitation'}</button>}
         </div>
       </section>
 
@@ -190,10 +199,10 @@ function NewStation() {
           <div className="mt-4 rounded-xl border border-amber/40 bg-amber/5 p-3 text-xs text-amber">
             <div className="mb-2 font-semibold">Development only — the link is shown here too (never in production):</div>
             <code className="block break-all font-mono text-fog">{done.devActivationLink}</code>
-            <button className="btn btn-ghost mt-2 text-xs" onClick={() => { void navigator.clipboard.writeText(done.devActivationLink!); setCopied(true); }}><Copy size={14} /> {copied ? 'Copied' : 'Copy link'}</button>
+            <button suppressHydrationWarning className="btn btn-ghost mt-2 text-xs" onClick={() => { void navigator.clipboard.writeText(done.devActivationLink!); setCopied(true); }}><Copy size={14} /> {copied ? 'Copied' : 'Copy link'}</button>
           </div>
         )}
-        <div className="mt-5 flex justify-end"><button className="btn btn-primary" onClick={() => router.push(`/stations/${done?.stationId}`)}>Open station</button></div>
+        <div className="mt-5 flex justify-end"><button suppressHydrationWarning className="btn btn-primary" onClick={() => router.push(`/stations/${done?.stationId}`)}>Open station</button></div>
       </Modal>
     </>
   );

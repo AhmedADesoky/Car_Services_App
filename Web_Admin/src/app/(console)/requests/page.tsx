@@ -22,7 +22,7 @@ export default function RequestsPage() {
       <Page_Header title="Station requests" subtitle="From the public website. Approving one creates the station and invites its owner." />
       <div className="mb-5 flex flex-wrap gap-1 rounded-2xl border border-line bg-deep/60 p-1" role="tablist">
         {TABS.map((t) => (
-          <button key={t.key} role="tab" aria-selected={tab === t.key} onClick={() => setTab(t.key)}
+          <button suppressHydrationWarning key={t.key} role="tab" aria-selected={tab === t.key} onClick={() => setTab(t.key)}
             className={`relative min-h-10 rounded-xl px-4 text-sm font-medium ${tab === t.key ? 'text-ink' : 'text-mist hover:text-white'}`}>
             {tab === t.key && <motion.span layoutId="req-tab" className="absolute inset-0 rounded-xl bg-glow" transition={{ type: 'spring', stiffness: 420, damping: 34 }} />}
             <span className="relative">{t.label}</span>

@@ -8,6 +8,7 @@
  *               branches, accountant station-wide); another station gets 404 everywhere
  *   performance dashboards p95 < 800 ms over one year of data
  */
+import { activateLink } from '../Helpers/Account_Links';
 import 'dotenv/config';
 import 'reflect-metadata';
 import { INestApplication } from '@nestjs/common';
@@ -89,9 +90,9 @@ describeDb('Phase 7: journal, cash drawer, dashboards, reports', () => {
       fullNameEn: `${title} ${RUN}`, phone, jobTitle: title, branchIds: [branchId], primaryBranchId: branchId, role,
     }).expect(201);
     const device = (await S().post('/v1/devices/bind').send({ stationCode: A.code, platform: 'android', model: `jest-${role}` }).expect(200)).body.deviceId;
-    const first = await S().post('/v1/auth/login').send({ stationCode: A.code, deviceId: device, username: created.body.worker.username, password: created.body.temporaryPassword }).expect(200);
+    const first = await S().post('/v1/auth/login').send({ stationCode: A.code, deviceId: device, username: created.body.worker.username, password: (await activateLink(S, created.body)) }).expect(200);
     const changed = await S().post('/v1/auth/password').set({ Authorization: `Bearer ${first.body.accessToken}` })
-      .send({ currentPassword: created.body.temporaryPassword, newPassword: `${title}-${RUN}-Own#7` }).expect(200);
+      .send({ currentPassword: (await activateLink(S, created.body)), newPassword: `${title}-${RUN}-Own#7` }).expect(200);
     let token = changed.body.accessToken as string;
     if (changed.body.setup?.mfa) {
       const auth = { Authorization: `Bearer ${token}` };

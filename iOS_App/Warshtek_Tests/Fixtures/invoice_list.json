@@ -1,0 +1,42 @@
+{
+  "items": [
+    {
+      "id": "inv-1",
+      "number": "WS-2026-000012",
+      "kind": "subscribe",
+      "planCode": "pro",
+      "features": [
+        "fine_tune"
+      ],
+      "lines": [
+        {
+          "code": "plan:pro",
+          "nameEn": "Pro plan",
+          "nameAr": "باقة برو",
+          "amountFils": 35000
+        },
+        {
+          "code": "feature:fine_tune",
+          "nameEn": "Station AI",
+          "nameAr": "ذكاء المحطة",
+          "amountFils": 10000
+        }
+      ],
+      "amountFils": 45000,
+      "periodStart": "2026-12-19T10:00:00.000Z",
+      "periodEnd": "2027-01-19T10:00:00.000Z",
+      "status": "paid",
+      "createdAt": "2026-12-19T10:00:00.000Z",
+      "payments": [
+        {
+          "id": "p-1",
+          "status": "paid",
+          "method": "knet",
+          "at": "2026-12-19T10:05:00.000Z"
+        }
+      ],
+      "paidAt": "2026-12-19T10:05:00.000Z",
+      "paidMethod": "knet"
+    }
+  ]
+}

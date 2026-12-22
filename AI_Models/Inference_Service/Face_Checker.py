@@ -54,6 +54,21 @@ def square_crop(bgr, box, scale, size):
                           borderMode=cv2.BORDER_REPLICATE)
 
 
+def light_normalise(bgr, box, scale, rule):
+    """Liveness 2.1 light normalisation (same function as the notebook; numbers from the model card's
+    "light_normalisation"): a frame whose face crop is darker than apply_if_face_luma_below is brightened with one gamma
+    curve towards target_face_luma before the model crops are cut. rule None (packages before 2.1) = unchanged."""
+    if not rule:
+        return bgr
+    luma = float(cv2.cvtColor(square_crop(bgr, box, scale, 48), cv2.COLOR_BGR2GRAY).mean())
+    if luma >= float(rule["apply_if_face_luma_below"]):
+        return bgr
+    target = float(rule["target_face_luma"])
+    gamma = float(np.clip(np.log(target / 255.0) / np.log(max(luma, 1.0) / 255.0), float(rule.get("gamma_min", 0.35)), 1.0))
+    lut = np.clip(255.0 * (np.arange(256) / 255.0) ** gamma, 0, 255).astype(np.uint8)
+    return cv2.LUT(bgr, lut)
+
+
 @dataclass
 class Frame_Result:
     faces: int = 0
@@ -95,6 +110,7 @@ class Face_Checker:
         self.live_size = int(lc.get("input_size", 224))
         self.crop_context, self.crop_face = lc["crop_scales"]["context"], lc["crop_scales"]["face"]
         self.min_luma = float(lc["brightness_gate"]["min_face_luma"])
+        self.light_rule = lc.get("light_normalisation")     # 2.1+; None = frames are scored as they come
         self.min_live_sharp = float((lc.get("blur_gate") or {}).get("min_face_sharpness", 0.0))
         band = lc.get("decision_band") or {}
         self.accept_below = float(band.get("accept_below", lc["decision"]["threshold"]))
@@ -198,8 +214,10 @@ class Face_Checker:
         r.live_luma = round(float(face48.mean()), 1)
         r.live_sharpness = round(float(cv2.Laplacian(face112, cv2.CV_64F).var()), 1)
         r.live_gates_ok = r.live_luma >= self.min_luma and r.live_sharpness >= self.min_live_sharp
-        c = cv2.cvtColor(square_crop(bgr, box, self.crop_context, self.live_size), cv2.COLOR_BGR2RGB).transpose(2, 0, 1)[None]
-        fc = cv2.cvtColor(square_crop(bgr, box, self.crop_face, self.live_size), cv2.COLOR_BGR2RGB).transpose(2, 0, 1)[None]
+        # the gates above read the raw frame; the model crops come from the light-normalised frame (2.1+)
+        lit = light_normalise(bgr, box, self.crop_face, self.light_rule)
+        c = cv2.cvtColor(square_crop(lit, box, self.crop_context, self.live_size), cv2.COLOR_BGR2RGB).transpose(2, 0, 1)[None]
+        fc = cv2.cvtColor(square_crop(lit, box, self.crop_face, self.live_size), cv2.COLOR_BGR2RGB).transpose(2, 0, 1)[None]
         out = self.liveness.run(None, {"context_rgb": c.astype(np.float32), "face_rgb": fc.astype(np.float32)})[0]
         r.spoof_score = round(float(out[0, 0]), 4)
         return r

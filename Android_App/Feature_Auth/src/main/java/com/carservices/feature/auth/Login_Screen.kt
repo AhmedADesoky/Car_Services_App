@@ -65,6 +65,7 @@ import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.MarkEmailRead
 import androidx.compose.ui.text.input.KeyboardType
+import com.carservices.core.designsystem.PillTabs
 import com.carservices.core.designsystem.Glyph
 import com.carservices.core.designsystem.l
 import androidx.compose.foundation.background
@@ -124,6 +125,7 @@ fun LoginScreen(viewModel: LoginViewModel, stationName: String, onSignedIn: () -
     LaunchedEffect(state.signedIn) { if (state.signedIn) onSignedIn() }
     LaunchedEffect(state.needsSetup) { if (state.needsSetup) { viewModel.setupHandled(); onNeedsSetup() } }
     if (state.mfaToken != null) { CodeStep(viewModel, state, stationName); return }
+    state.forgot?.let { ForgotStep(viewModel, state, it, stationName); return }
 
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
@@ -171,6 +173,9 @@ fun LoginScreen(viewModel: LoginViewModel, stationName: String, onSignedIn: () -
                     }
                 }
                 IgnitionButton(tr("sign_in"), loading = state.loading, onClick = viewModel::signIn)
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    TextButton(onClick = viewModel::openForgot) { Text(tr("forgot_password"), color = CarColors.TealGlow, style = MaterialTheme.typography.labelLarge) }
+                }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                     // Face sign-in comes later (the face check is used for attendance now); shown, not active
                     Row(Modifier.clip(CircleShape).border(1.dp, CarColors.TealGlow.copy(alpha = 0.25f), CircleShape).padding(horizontal = 12.dp, vertical = 8.dp),
@@ -270,6 +275,67 @@ private fun IgnitionButton(text: String, loading: Boolean, onClick: () -> Unit) 
             Text(text, color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Spacer(Modifier.width(10.dp))
             Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, tint = Color.White, modifier = Modifier.size(20.dp))
+        }
+    }
+}
+
+/** 01c - Forgot password: a code by SMS or email (any role, the owner too), then a new password of their own. */
+@Composable
+private fun ForgotStep(viewModel: LoginViewModel, state: LoginUiState, f: ForgotUi, stationName: String) {
+    val arabic = LocalAppLanguage.current == AppLanguage.Arabic
+    BackHandler { viewModel.closeForgot() }
+    Column(Modifier.fillMaxSize().paperBackground(dark = true).statusBarsPadding().imePadding()) {
+        Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
+            StationBadge(stationName, rememberStationLogo(viewModel), Modifier.weight(1f))
+        }
+        Column(Modifier.padding(horizontal = 24.dp, vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Glyph(if (f.done) Icons.Outlined.Shield else Icons.Outlined.Lock, size = 64.dp, dark = true, active = true)
+            Spacer(Modifier.height(8.dp))
+            Text(if (f.done) l("Password changed", "تم تغيير كلمة المرور") else l("Forgot password", "نسيت كلمة المرور"),
+                style = MaterialTheme.typography.displaySmall, color = CarColors.Surface)
+            Text(when {
+                f.done -> l("Sign in with your new password. You were signed out on every other phone.", "سجّل الدخول بكلمة المرور الجديدة. تم تسجيل خروجك من الهواتف الأخرى.")
+                f.codeSent -> if (f.channel == "email") l("If this account has an email, a 6-digit code was sent to it. It expires in 10 minutes.", "إذا كان لهذا الحساب بريد إلكتروني فقد أُرسل إليه رمز من ٦ أرقام. ينتهي خلال ١٠ دقائق.")
+                    else l("If this account has a mobile number, a 6-digit code was sent by SMS. It expires in 10 minutes.", "إذا كان لهذا الحساب رقم هاتف فقد أُرسل رمز من ٦ أرقام برسالة نصية. ينتهي خلال ١٠ دقائق.")
+                else -> l("We send a code to the mobile number or email saved on your account. Only you will know the new password.", "نرسل رمزاً إلى الهاتف أو البريد المحفوظ في حسابك. كلمة المرور الجديدة لك وحدك.")
+            }, style = MaterialTheme.typography.bodyMedium, color = CarColors.OnNavyMuted)
+        }
+        Spacer(Modifier.weight(1f))
+        Column(
+            Modifier.fillMaxWidth()
+                .background(CarColors.Background, RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp))
+                .navigationBarsPadding()
+                .padding(horizontal = 24.dp, vertical = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            when {
+                f.done -> CarPrimaryButton(l("Back to sign in", "العودة لتسجيل الدخول"), onClick = viewModel::closeForgot)
+                !f.codeSent -> {
+                    CarTextField(state.username, viewModel::onUsernameChange, tr("username"), Icons.Outlined.Person, placeholder = l("e.g. karim.adel", "مثال: karim.adel"))
+                    PillTabs(listOf(l("Code by SMS", "رمز برسالة نصية"), l("Code by email", "رمز بالبريد الإلكتروني")), if (f.channel == "email") 1 else 0,
+                        { i -> viewModel.editForgot { it.copy(channel = if (i == 1) "email" else "sms") } })
+                    errorText(state.errorCode, arabic)?.let { Text(it, color = CarColors.OrangeDark, style = MaterialTheme.typography.bodyMedium) }
+                    CarPrimaryButton(l("Send code", "أرسل الرمز"), onClick = viewModel::sendResetCode, loading = state.loading, enabled = state.username.isNotBlank())
+                }
+                else -> {
+                    CarTextField(f.code, { v -> viewModel.editForgot { it.copy(code = v.filter(Char::isDigit).take(6)) } }, l("Code", "الرمز"), Icons.Outlined.Pin,
+                        keyboardType = KeyboardType.Number, placeholder = "123456")
+                    CarTextField(f.newPassword, { v -> viewModel.editForgot { it.copy(newPassword = v) } }, l("New password", "كلمة المرور الجديدة"), Icons.Outlined.Lock, isPassword = true)
+                    CarTextField(f.confirm, { v -> viewModel.editForgot { it.copy(confirm = v) } }, l("Confirm new password", "أكد كلمة المرور الجديدة"), Icons.Outlined.Lock, isPassword = true)
+                    Text(l("At least 8 characters (10 for owners and accountants), a mix of letters, numbers and symbols, and not your username.",
+                        "٨ أحرف على الأقل (١٠ للمالك والمحاسب)، مزيج من حروف وأرقام ورموز، ولا تحتوي على اسم المستخدم."),
+                        color = CarColors.TextSecondary, style = MaterialTheme.typography.bodyMedium)
+                    errorText(state.errorCode, arabic)?.let { Text(it, color = CarColors.OrangeDark, style = MaterialTheme.typography.bodyMedium) }
+                    CarPrimaryButton(l("Save new password", "احفظ كلمة المرور"), onClick = viewModel::submitNewPassword, loading = state.loading,
+                        enabled = f.code.length == 6 && f.newPassword.isNotBlank() && f.confirm.isNotBlank())
+                    TextButton(onClick = viewModel::sendResetCode, enabled = !state.loading) {
+                        Icon(Icons.Outlined.Refresh, null, modifier = Modifier.size(18.dp)); Text("  " + l("Send a new code", "إرسال رمز جديد"))
+                    }
+                }
+            }
+            if (!f.done) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                TextButton(onClick = viewModel::closeForgot) { Text(l("Back to sign in", "العودة لتسجيل الدخول"), color = CarColors.Navy) }
+            }
         }
     }
 }

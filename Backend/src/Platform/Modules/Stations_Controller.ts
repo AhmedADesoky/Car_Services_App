@@ -24,6 +24,8 @@ const Create_Schema = z.object({
   planCode,
   features: features.default([]),
   status: z.enum(['trial', 'active']).default('trial'),
+  trialDays: z.number().int().min(1).max(180).optional(),
+  trialGraceDays: z.number().int().min(0).max(30).optional(),
   contact: z.object({ name: z.string().trim().min(2).max(120), phone, email: z.string().email().max(200).optional() }),
   owner: z.object({
     fullName: z.string().trim().min(2).max(120),

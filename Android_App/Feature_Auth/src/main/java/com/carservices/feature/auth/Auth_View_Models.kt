@@ -54,6 +54,17 @@ data class LoginUiState(
     val errorCode: String? = null,
     val signedIn: Boolean = false,
     val needsSetup: Boolean = false,    // -> screen S2 (change password / 2-step set-up)
+    val forgot: ForgotUi? = null,       // set -> "forgot password" steps
+)
+
+/** Forgot password: choose SMS or email, get a code, then choose a new password. */
+data class ForgotUi(
+    val channel: String = "sms",
+    val codeSent: Boolean = false,
+    val code: String = "",
+    val newPassword: String = "",
+    val confirm: String = "",
+    val done: Boolean = false,
 )
 
 /** Screen 01 - Sign in, with the 2-step verification code step. */
@@ -113,6 +124,40 @@ class LoginViewModel(private val repository: AuthRepository) : ViewModel() {
     }
 
     fun setupHandled() = _state.update { it.copy(needsSetup = false) }
+
+    /* ---------------------------------------------------------------- forgot password */
+    fun openForgot() = _state.update { it.copy(forgot = ForgotUi(), errorCode = null) }
+    fun closeForgot() = _state.update { it.copy(forgot = null, errorCode = null, password = "") }
+    fun editForgot(change: (ForgotUi) -> ForgotUi) = _state.update { s -> s.copy(forgot = s.forgot?.let(change), errorCode = null) }
+
+    fun sendResetCode() {
+        val s = _state.value
+        val f = s.forgot ?: return
+        if (s.username.isBlank()) { _state.update { it.copy(errorCode = "VALIDATION_FAILED") }; return }
+        _state.update { it.copy(loading = true, errorCode = null) }
+        viewModelScope.launch {
+            when (val r = repository.forgotPassword(s.username, f.channel)) {
+                is ApiResult.Success -> _state.update { it.copy(loading = false, forgot = it.forgot?.copy(codeSent = true, code = "")) }
+                is ApiResult.Failure -> _state.update { it.copy(loading = false, errorCode = r.problem.code) }
+                ApiResult.NetworkError -> _state.update { it.copy(loading = false, errorCode = "NETWORK") }
+            }
+        }
+    }
+
+    fun submitNewPassword() {
+        val s = _state.value
+        val f = s.forgot ?: return
+        if (f.code.length < 6 || f.newPassword.isBlank()) { _state.update { it.copy(errorCode = "VALIDATION_FAILED") }; return }
+        if (f.newPassword != f.confirm) { _state.update { it.copy(errorCode = "PASSWORD_MISMATCH") }; return }
+        _state.update { it.copy(loading = true, errorCode = null) }
+        viewModelScope.launch {
+            when (val r = repository.resetPassword(s.username, f.code, f.newPassword)) {
+                is ApiResult.Success -> _state.update { it.copy(loading = false, forgot = it.forgot?.copy(done = true, code = "", newPassword = "", confirm = "")) }
+                is ApiResult.Failure -> _state.update { it.copy(loading = false, errorCode = r.problem.code) }
+                ApiResult.NetworkError -> _state.update { it.copy(loading = false, errorCode = "NETWORK") }
+            }
+        }
+    }
 
     private fun runStep(call: suspend () -> ApiResult<SignInStep>) {
         _state.update { it.copy(loading = true, errorCode = null) }
@@ -269,6 +314,8 @@ internal fun errorText(code: String?, arabic: Boolean): String? = when (code) {
     "MFA_EXPIRED", "SETUP_EXPIRED", "TOKEN_STALE" -> if (arabic) "انتهت المهلة. سجّل الدخول مرة أخرى." else "This step timed out. Please sign in again."
     "PASSWORD_POLICY" -> if (arabic) "كلمة المرور لا تطابق الشروط بالأسفل." else "The new password does not meet the rules below."
     "PASSWORD_MISMATCH" -> if (arabic) "كلمتا المرور غير متطابقتين." else "The two passwords do not match."
+    "RESET_INVALID" -> if (arabic) "الرمز غير صحيح أو انتهت صلاحيته. اطلب رمزاً جديداً." else "The code is wrong or expired. Ask for a new code."
+    "RESET_LOCKED" -> if (arabic) "محاولات خاطئة كثيرة. اطلب رمزاً جديداً." else "Too many wrong codes. Ask for a new code."
     "SIGNED_OUT" -> if (arabic) "تم تسجيل خروجك من هذا الهاتف." else "You were signed out on this phone."
     else -> if (arabic) "حدث خطأ ($code)." else "Something went wrong ($code)."
 }

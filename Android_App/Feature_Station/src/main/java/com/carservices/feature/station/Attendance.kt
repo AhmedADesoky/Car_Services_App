@@ -1,6 +1,10 @@
 package com.carservices.feature.station
 
 import android.Manifest
+import android.app.Activity
+import android.content.ContextWrapper
+import android.graphics.BitmapFactory
+import android.view.WindowManager
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
@@ -19,6 +23,7 @@ import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -59,7 +64,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -191,10 +203,58 @@ fun FaceCamera(shutter: FaceShutter, modifier: Modifier = Modifier) {
 
 /** A round camera window with a ring that shows how far the check is. */
 @Composable
-private fun FaceWindow(shutter: FaceShutter, progress: Float, tint: Color) {
-    Box(Modifier.fillMaxWidth().padding(horizontal = 40.dp).aspectRatio(1f), contentAlignment = Alignment.Center) {
+private fun FaceWindow(shutter: FaceShutter, progress: Float, tint: Color, modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxWidth().padding(horizontal = 40.dp).aspectRatio(1f), contentAlignment = Alignment.Center) {
         RingProgress(progress, Modifier.fillMaxSize(), size = 300.dp, stroke = 6.dp, color = tint) {}
         FaceCamera(shutter, Modifier.fillMaxSize().padding(14.dp).clip(CircleShape).border(2.dp, Color.White, CircleShape))
+    }
+}
+
+/* ------------------------------------------------------------------------------------------- screen light */
+
+/** Mean brightness (0-255) of the middle of a JPEG frame, where the face is: decides whether the screen must light it. */
+internal fun centreLuma(jpeg: ByteArray): Double {
+    val bmp = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, BitmapFactory.Options().apply { inSampleSize = 8 }) ?: return 255.0
+    val x0 = bmp.width * 3 / 10; val y0 = bmp.height * 3 / 10; val w = maxOf(1, bmp.width * 4 / 10); val h = maxOf(1, bmp.height * 4 / 10)
+    val px = IntArray(w * h)
+    bmp.getPixels(px, 0, w, x0, y0, w, h)
+    bmp.recycle()
+    return px.sumOf { c -> 0.299 * ((c shr 16) and 0xFF) + 0.587 * ((c shr 8) and 0xFF) + 0.114 * (c and 0xFF) } / px.size
+}
+
+/** Below this the room is too dark for the liveness check: the screen lights the face (white + full brightness). */
+internal const val DARK_ROOM_LUMA = 70.0
+
+private tailrec fun Context.activity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.activity()
+    else -> null
+}
+
+/** Full screen brightness while the screen light is on; restored afterwards. */
+internal fun setScreenLight(context: Context, on: Boolean) {
+    val window = context.activity()?.window ?: return
+    window.attributes = window.attributes.apply {
+        screenBrightness = if (on) 1f else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+    }
+}
+
+/** White screen with a round hole over the camera window, so the phone's screen lights the face in a dark room. */
+@Composable
+private fun ScreenLight(hole: Rect?, prompt: String) {
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    Box(Modifier.fillMaxSize().onGloballyPositioned { origin = it.boundsInRoot().topLeft }) {
+        Canvas(Modifier.fillMaxSize().graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)) {
+            drawRect(Color.White)
+            hole?.let { drawCircle(Color.Black, radius = it.width / 2f, center = it.center - origin, blendMode = BlendMode.Clear) }
+        }
+        Column(Modifier.align(Alignment.BottomCenter).padding(bottom = 120.dp, start = 24.dp, end = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(prompt, color = CarColors.NavyInk, fontWeight = FontWeight.SemiBold, fontSize = 20.sp, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(6.dp))
+            Text(l("Low light: the screen is lighting your face", "إضاءة منخفضة: الشاشة تضيء وجهك"),
+                color = CarColors.TextSecondary, fontSize = 13.sp, textAlign = TextAlign.Center)
+        }
     }
 }
 
@@ -252,6 +312,9 @@ fun CheckInScreen(nav: StationNav, repo: StationRepository) {
     var stage by remember { mutableStateOf(Stage.Ready) }
     var direction by remember { mutableStateOf("left") }
     var error by remember { mutableStateOf<UiError?>(null) }
+    var light by remember { mutableStateOf(false) }          // screen light on (dark room)
+    var hole by remember { mutableStateOf<Rect?>(null) }
+    DisposableEffect(Unit) { onDispose { setScreenLight(context, false) } }
     var granted by remember { mutableStateOf(hasLocation(context) && ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r -> granted = r.values.all { it } }
     LaunchedEffect(Unit) {
@@ -272,9 +335,18 @@ fun CheckInScreen(nav: StationNav, repo: StationRepository) {
         direction = challenge.direction
         val frames = mutableListOf<ByteArray>()
         suspend fun take() { shutter.shot()?.let { frames += it } }
-        stage = Stage.Look; delay(900); take(); delay(250); take()
-        stage = Stage.Turn; delay(1_600); take()
-        stage = Stage.Back; delay(1_300); take(); delay(250); take()
+        stage = Stage.Look
+        // dark room: light the face with the screen for the whole burst (the camera needs ~0.5 s to adjust)
+        val probe = shutter.shot()
+        if (probe != null && centreLuma(probe) < DARK_ROOM_LUMA) { light = true; setScreenLight(context, true); delay(500) }
+        probe?.fill(0)
+        try {
+            delay(600); take(); delay(250); take()
+            stage = Stage.Turn; delay(1_600); take()
+            stage = Stage.Back; delay(1_300); take(); delay(250); take()
+        } finally {
+            if (light) { light = false; setScreenLight(context, false) }
+        }
         if (frames.size < 3) { error = UiError("CAMERA_UNAVAILABLE"); stage = Stage.Ready; return@launch }
         stage = Stage.Sending
         val meta = jsonPart(CheckMeta(challenge.challengeId, challenge.nonce, fix, CheckIntegrity(rooted = looksRooted().takeIf { it })))
@@ -302,6 +374,7 @@ fun CheckInScreen(nav: StationNav, repo: StationRepository) {
     }
     val progress = when (stage) { Stage.Ready -> 0f; Stage.Locating -> 0.1f; Stage.Look -> 0.3f; Stage.Turn -> 0.55f; Stage.Back -> 0.8f; Stage.Sending -> 0.95f }
     val branch = me?.branches?.firstOrNull()?.name
+    Box(Modifier.fillMaxSize()) {
     CarPage(
         title = if (kind == "out") l("Face check-out", "تسجيل الانصراف بالوجه") else l("Face check-in", "تسجيل الحضور بالوجه"),
         subtitle = branch, onBack = nav::back,
@@ -327,7 +400,8 @@ fun CheckInScreen(nav: StationNav, repo: StationRepository) {
             }
         }
         item { ErrorNote(error) }
-        if (granted) item { FaceWindow(shutter, progress, if (stage == Stage.Turn) CarColors.Amber else CarColors.Teal) }
+        if (granted) item { FaceWindow(shutter, progress, if (stage == Stage.Turn) CarColors.Amber else CarColors.Teal,
+            Modifier.onGloballyPositioned { hole = it.boundsInRoot() }) }
         item { Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) { FaceCueLine(cue, prompt, light = true) } }
         item {
             GlassCard(padding = 14.dp) {
@@ -348,6 +422,8 @@ fun CheckInScreen(nav: StationNav, repo: StationRepository) {
                     color = CarColors.TextSecondary, fontSize = 12.sp, textAlign = TextAlign.Center)
             }
         }
+    }
+    if (light) ScreenLight(hole, prompt)
     }
 }
 

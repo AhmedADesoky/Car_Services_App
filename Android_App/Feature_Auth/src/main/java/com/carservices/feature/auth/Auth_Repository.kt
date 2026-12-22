@@ -5,6 +5,9 @@ import com.carservices.core.network.ApiResult
 import com.carservices.core.network.BindRequest
 import com.carservices.core.network.Car_Services_Api
 import com.carservices.core.network.EmailCodeSent
+import com.carservices.core.network.ForgotPasswordRequest
+import com.carservices.core.network.ForgotPasswordSent
+import com.carservices.core.network.ResetPasswordRequest
 import com.carservices.core.network.LoginRequest
 import com.carservices.core.network.LoginResponse
 import com.carservices.core.network.MeResponse
@@ -63,6 +66,22 @@ class AuthRepository(
         val stationCode = session.stationCode ?: return ApiResult.Failure(Problem("DEVICE_NOT_BOUND"))
         val deviceId = session.deviceId ?: return ApiResult.Failure(Problem("DEVICE_NOT_BOUND"))
         return apiCall { api.login(LoginRequest(stationCode, deviceId, username.trim(), password)) }.andThen { handle(it) }
+    }
+
+    /** Forgot password: send a code to the account's phone (SMS) or email. */
+    suspend fun forgotPassword(username: String, channel: String): ApiResult<ForgotPasswordSent> {
+        val session = sessions.current()
+        val stationCode = session.stationCode ?: return ApiResult.Failure(Problem("DEVICE_NOT_BOUND"))
+        val deviceId = session.deviceId ?: return ApiResult.Failure(Problem("DEVICE_NOT_BOUND"))
+        return apiCall { api.forgotPassword(ForgotPasswordRequest(stationCode, deviceId, username.trim(), channel)) }
+    }
+
+    /** Forgot password, step 2: the code + a new password. Signs the account out everywhere. */
+    suspend fun resetPassword(username: String, code: String, newPassword: String): ApiResult<Unit> {
+        val session = sessions.current()
+        val stationCode = session.stationCode ?: return ApiResult.Failure(Problem("DEVICE_NOT_BOUND"))
+        val deviceId = session.deviceId ?: return ApiResult.Failure(Problem("DEVICE_NOT_BOUND"))
+        return apiCall { api.resetPassword(ResetPasswordRequest(stationCode, deviceId, username.trim(), code.trim(), newPassword)) }.map { }
     }
 
     /** 6-digit authenticator code, or a recovery code like ABCD-EF23. */

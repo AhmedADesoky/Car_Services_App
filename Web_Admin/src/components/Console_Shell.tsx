@@ -79,7 +79,7 @@ export function Console_Shell({ children }: { children: ReactNode }) {
             <div className="truncate text-xs text-mist">{me?.roles.join(', ')}</div>
           </div>
         </div>
-        <button onClick={signOut} className="btn btn-ghost mt-3 w-full text-sm"><LogOut size={16} /> Sign out</button>
+        <button suppressHydrationWarning onClick={signOut} className="btn btn-ghost mt-3 w-full text-sm"><LogOut size={16} /> Sign out</button>
       </div>
     </div>
   );
@@ -92,14 +92,14 @@ export function Console_Shell({ children }: { children: ReactNode }) {
           <aside className="fixed inset-y-3 left-3 hidden w-[264px] rounded-[28px] bg-gradient-to-b from-white/[0.045] to-white/[0.015] shadow-[0_30px_60px_-30px_rgba(0,0,0,0.8)] ring-1 ring-white/[0.06] backdrop-blur-xl lg:block">{sidebar}</aside>
           <header className="sticky top-3 z-30 mx-3 flex items-center justify-between rounded-full bg-deep/70 px-3 py-2 ring-1 ring-white/[0.06] backdrop-blur-xl lg:hidden">
             <Brand_Mark compact />
-            <button className="flex h-10 w-10 items-center justify-center rounded-full text-fog hover:bg-white/5" onClick={() => setOpen(true)} aria-label="Open menu"><Menu size={18} /></button>
+            <button suppressHydrationWarning className="flex h-10 w-10 items-center justify-center rounded-full text-fog hover:bg-white/5" onClick={() => setOpen(true)} aria-label="Open menu"><Menu size={18} /></button>
           </header>
           <AnimatePresence>
             {open && (
               <motion.div className="fixed inset-0 z-40 bg-ink/70 lg:hidden" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setOpen(false)}>
                 <motion.aside className="h-full w-72 rounded-e-[28px] bg-deep ring-1 ring-white/[0.06]" initial={{ x: -300 }} animate={{ x: 0 }} exit={{ x: -300 }}
                   transition={{ type: 'spring', stiffness: 380, damping: 36 }} onClick={(e) => e.stopPropagation()}>
-                  <button className="absolute right-3 top-3 p-2 text-mist" onClick={() => setOpen(false)} aria-label="Close menu"><X size={18} /></button>
+                  <button suppressHydrationWarning className="absolute right-3 top-3 p-2 text-mist" onClick={() => setOpen(false)} aria-label="Close menu"><X size={18} /></button>
                   {sidebar}
                 </motion.aside>
               </motion.div>

@@ -48,7 +48,7 @@ export default function TeamPage() {
   return (
     <>
       <Page_Header title="Team" subtitle="Company staff who can sign in to this console. 2-step verification is mandatory."
-        actions={manage ? <button className="btn btn-primary" onClick={() => setAdding(true)}><UserPlus size={16} /> Add staff</button> : undefined} />
+        actions={manage ? <button suppressHydrationWarning className="btn btn-primary" onClick={() => setAdding(true)}><UserPlus size={16} /> Add staff</button> : undefined} />
 
       {!staff ? <Skeleton className="h-80" /> : (
         <Stagger className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -72,10 +72,10 @@ export default function TeamPage() {
               {manage && s.id !== me?.id && (
                 <div className="mt-4 flex flex-wrap gap-2">
                   {s.status === 'suspended'
-                    ? <button className="btn btn-ghost text-xs" onClick={() => run(`team/${s.id}/reactivate`, {}, 'Reactivated')}><PlayCircle size={14} /> Reactivate</button>
-                    : <button className="btn btn-danger text-xs" onClick={() => run(`team/${s.id}/suspend`, {}, 'Suspended and signed out')}><PauseCircle size={14} /> Suspend</button>}
-                  <button className="btn btn-ghost text-xs" onClick={() => reset(s, false)}><KeyRound size={14} /> Reset password</button>
-                  <button className="btn btn-ghost text-xs" onClick={() => reset(s, true)}><ShieldOff size={14} /> Reset 2FA</button>
+                    ? <button suppressHydrationWarning className="btn btn-ghost text-xs" onClick={() => run(`team/${s.id}/reactivate`, {}, 'Reactivated')}><PlayCircle size={14} /> Reactivate</button>
+                    : <button suppressHydrationWarning className="btn btn-danger text-xs" onClick={() => run(`team/${s.id}/suspend`, {}, 'Suspended and signed out')}><PauseCircle size={14} /> Suspend</button>}
+                  <button suppressHydrationWarning className="btn btn-ghost text-xs" onClick={() => reset(s, false)}><KeyRound size={14} /> Reset password</button>
+                  <button suppressHydrationWarning className="btn btn-ghost text-xs" onClick={() => reset(s, true)}><ShieldOff size={14} /> Reset 2FA</button>
                 </div>
               )}
             </motion.article>
@@ -85,27 +85,27 @@ export default function TeamPage() {
 
       <Modal open={adding} onClose={() => setAdding(false)} title="Add staff member">
         <div className="space-y-4">
-          <Field label="Work email"><input className="field" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></Field>
-          <Field label="Full name"><input className="field" value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.target.value })} /></Field>
+          <Field label="Work email"><input suppressHydrationWarning className="field" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></Field>
+          <Field label="Full name"><input suppressHydrationWarning className="field" value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.target.value })} /></Field>
           <Field label="Department"><Fancy_Select theme="dark" value={form.departmentId} onChange={(v) => setForm({ ...form, departmentId: v })} options={[{ value: '', label: 'No department' }, ...(departments ?? []).map((d) => ({ value: d.id, label: d.name }))]} /></Field>
           <fieldset><legend className="mb-2 text-xs font-semibold uppercase tracking-wider text-mist">Roles</legend>
             <div className="grid grid-cols-2 gap-2">{roles?.map((r) => (
               <label key={r.id} className={`flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border px-3 text-sm ${form.roleIds.includes(r.id) ? 'border-glow bg-glow/10 text-white' : 'border-line text-fog'}`}>
-                <input type="checkbox" className="accent-[#7FD3CF]" checked={form.roleIds.includes(r.id)}
+                <input suppressHydrationWarning type="checkbox" className="accent-[#7FD3CF]" checked={form.roleIds.includes(r.id)}
                   onChange={(e) => setForm({ ...form, roleIds: e.target.checked ? [...form.roleIds, r.id] : form.roleIds.filter((x) => x !== r.id) })} />{r.name}</label>))}</div>
           </fieldset>
         </div>
-        <div className="mt-5 flex justify-end gap-2"><button className="btn btn-ghost" onClick={() => setAdding(false)}>Cancel</button>
-          <button className="btn btn-primary" disabled={!form.email || form.fullName.length < 2 || !form.roleIds.length} onClick={add}>Create account</button></div>
+        <div className="mt-5 flex justify-end gap-2"><button suppressHydrationWarning className="btn btn-ghost" onClick={() => setAdding(false)}>Cancel</button>
+          <button suppressHydrationWarning className="btn btn-primary" disabled={!form.email || form.fullName.length < 2 || !form.roleIds.length} onClick={add}>Create account</button></div>
       </Modal>
 
       <Modal open={!!secret} onClose={() => setSecret(null)} title="Temporary password — shown once">
         <p className="text-sm text-mist">Give it to <b className="text-white">{secret?.email}</b> in person or by phone call. At first sign-in they must choose a new password and turn on 2-step verification.</p>
         <div className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-amber/40 bg-amber/5 p-4">
           <code className="select-all font-mono text-lg text-amber">{secret?.password}</code>
-          <button className="btn btn-ghost text-xs" onClick={() => secret && navigator.clipboard.writeText(secret.password)}><Copy size={14} /> Copy</button>
+          <button suppressHydrationWarning className="btn btn-ghost text-xs" onClick={() => secret && navigator.clipboard.writeText(secret.password)}><Copy size={14} /> Copy</button>
         </div>
-        <div className="mt-5 flex justify-end"><button className="btn btn-primary" onClick={() => setSecret(null)}>I handed it over</button></div>
+        <div className="mt-5 flex justify-end"><button suppressHydrationWarning className="btn btn-primary" onClick={() => setSecret(null)}>I handed it over</button></div>
       </Modal>
       <Toast message={toast?.text ?? null} tone={toast?.tone} onDone={() => setToast(null)} />
     </>

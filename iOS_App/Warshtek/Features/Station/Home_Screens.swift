@@ -25,6 +25,7 @@ struct Worker_Home_Screen: View {
         Car_Page(title: [greeting, first].filter { !$0.isEmpty }.joined(separator: ", "),
                  subtitle: stationName.isEmpty ? l("Your station", "محطتك") : stationName,
                  actions: [Page_Action(systemImage: unread > 0 ? "bell.badge" : "bell", label: l("Notifications", "الإشعارات")) { nav.open(.notifications) }]) {
+            Subscription_Banner()
             // face check-in is a subscription feature (the server drops attendance permissions without it)
             if access.can("attendance.checkin") {
                 Shift_Card(me: me) { nav.open(me?.checkedIn == true ? .checkOut : .checkIn) }

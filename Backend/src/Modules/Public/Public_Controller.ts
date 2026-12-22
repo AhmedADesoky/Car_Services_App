@@ -4,12 +4,15 @@ import { Throttle } from '@nestjs/throttler';
 import * as argon2 from 'argon2';
 import { createHash, createHmac, randomUUID } from 'crypto';
 import { z } from 'zod';
+import { Station_Audit } from '../../Common/Audit/Station_Audit';
 import { Db_Client } from '../../Common/Database/Db_Client';
 import { Api_Error } from '../../Common/Errors/Problem_Json_Filter';
 import { checkPassword } from '../../Common/Security/Password_Policy';
 import { parseBody } from '../../Common/Validation/Zod_Body';
+import { MFA_REQUIRED_ROLES } from '../Auth/Auth_Service';
 
-const OWNER_PASSWORD_MIN = 10;
+const OWNER_PASSWORD_MIN = 10;     // owners, managers, accountants (same rule as Auth_Service.passwordMinLength)
+const STAFF_PASSWORD_MIN = 8;
 
 /**
  * Own secret for hashing visitor IPs (abuse limits). Never reuse the login-token secret for another purpose:
@@ -46,7 +49,7 @@ const sha256 = (value: string) => createHash('sha256').update(value).digest('hex
 @Controller('public')
 @Public()
 export class Public_Controller {
-  constructor(private readonly db: Db_Client) {}
+  constructor(private readonly db: Db_Client, private readonly audit: Station_Audit) {}
 
   /** "Request your station" form. Creates a REQUEST only - a company Super Admin / Sales reviews it. */
   @Post('station-requests') @HttpCode(202) @Throttle({ default: { ttl: 600_000, limit: 3 } })
@@ -107,15 +110,19 @@ export class Public_Controller {
   async invitation(@Param('token') token: string) {
     const found = await this.findInvitation(token);
     return { stationName: found.station_name, stationCode: found.station_code, username: found.username, displayName: found.display_name,
-      expiresAt: found.expires_at, passwordMinLength: OWNER_PASSWORD_MIN };
+      expiresAt: found.expires_at, passwordMinLength: found.min_length, purpose: found.purpose, forOwner: found.for_owner };
   }
 
-  /** Owner chooses their own password. Single use. Afterwards they sign in in the mobile app (2FA set-up there). */
+  /**
+   * The person chooses their own password from a one-time link. Single use. 'activate' turns an invited account on;
+   * 'reset' (a manager asked for a new password) replaces the password and signs the account out everywhere.
+   * Afterwards they sign in in the mobile app (owners / managers set up 2-step verification there).
+   */
   @Post('invitations/activate') @HttpCode(200) @Throttle({ default: { ttl: 60_000, limit: 10 } })
   async activate(@Body() body: unknown) {
     const input = parseBody(Activate_Schema, body);
     const found = await this.findInvitation(input.token);
-    const problems = checkPassword(input.password, { minLength: OWNER_PASSWORD_MIN, username: found.username });
+    const problems = checkPassword(input.password, { minLength: found.min_length, username: found.username });
     if (problems.length) throw new Api_Error(HttpStatus.UNPROCESSABLE_ENTITY, 'PASSWORD_POLICY', 'Password does not meet the policy', problems);
     const hash = await argon2.hash(input.password, { type: argon2.argon2id });
     await this.db.withTenant(found.tenant_id, async (db) => {
@@ -123,11 +130,20 @@ export class Public_Controller {
         `UPDATE app.owner_invitations SET used_at = now() WHERE id = $1 AND used_at IS NULL AND revoked_at IS NULL AND expires_at > now()`,
         [found.id]);
       if (!used.rowCount) throw new Api_Error(HttpStatus.GONE, 'INVITATION_INVALID', 'This link was already used or expired');
-      await db.query(
-        `UPDATE app.users SET password_hash = $2, status = 'active', must_change_password = false, perm_version = perm_version + 1
-          WHERE id = $1 AND status = 'invited'`, [found.user_id, hash]);
+      const changed = await db.query(
+        `UPDATE app.users SET password_hash = $2, status = 'active', must_change_password = false, password_changed_at = now(),
+                perm_version = perm_version + 1, updated_at = now()
+          WHERE id = $1 AND status = $3::app.user_status`, [found.user_id, hash, found.purpose === 'reset' ? 'active' : 'invited']);
+      if (!changed.rowCount) throw new Api_Error(HttpStatus.GONE, 'INVITATION_INVALID', 'This link was already used or expired');
+      if (found.purpose === 'reset') {
+        // every phone signs in again with the new password
+        await db.query(`UPDATE app.refresh_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL`, [found.user_id]);
+        await db.query(`UPDATE app.devices SET user_id = NULL WHERE user_id = $1`, [found.user_id]);
+      }
+      await this.audit.record(db, found.tenant_id, { action: found.purpose === 'reset' ? 'auth.password_link_used' : 'auth.account_activated',
+        targetType: 'user', targetId: found.user_id, actorKind: 'user', actorUserId: found.user_id, deviceId: null, ip: null });
     });
-    return { activated: true, stationCode: found.station_code, username: found.username };
+    return { activated: true, stationCode: found.station_code, username: found.username, purpose: found.purpose };
   }
 
   private async findInvitation(token: string) {
@@ -140,12 +156,17 @@ export class Public_Controller {
       `SELECT display_name, station_code, status::text AS status FROM app.tenants WHERE id = $1`, [tenantId]).catch(() => []);
     if (!station || !['trial', 'active'].includes(station.status)) throw invalid;
     const row = await this.db.withTenant(tenantId, async (db) => {
-      const { rows } = await db.query<{ id: string; user_id: string; expires_at: Date; username: string; display_name: string }>(
-        `SELECT i.id, i.user_id, i.expires_at, u.username, u.display_name FROM app.owner_invitations i
+      const { rows } = await db.query<{ id: string; user_id: string; expires_at: Date; username: string; display_name: string; purpose: 'activate' | 'reset';
+        strong: boolean; for_owner: boolean }>(
+        `SELECT i.id, i.user_id, i.expires_at, u.username, u.display_name, i.purpose, (i.created_by_platform_user IS NOT NULL) AS for_owner,
+                EXISTS (SELECT 1 FROM app.user_roles ur JOIN app.roles r ON r.tenant_id = ur.tenant_id AND r.id = ur.role_id
+                         WHERE ur.user_id = u.id AND r.name = ANY($2::text[])) AS strong
+           FROM app.owner_invitations i
            JOIN app.users u ON u.id = i.user_id
-          WHERE i.token_hash = $1 AND i.used_at IS NULL AND i.revoked_at IS NULL AND i.expires_at > now() AND u.status = 'invited'`,
-        [sha256(token)]);
-      return rows[0];
+          WHERE i.token_hash = $1 AND i.used_at IS NULL AND i.revoked_at IS NULL AND i.expires_at > now()
+            AND ((i.purpose = 'activate' AND u.status = 'invited') OR (i.purpose = 'reset' AND u.status = 'active'))`,
+        [sha256(token), MFA_REQUIRED_ROLES]);
+      return rows[0] ? { ...rows[0], min_length: rows[0].strong ? OWNER_PASSWORD_MIN : STAFF_PASSWORD_MIN } : undefined;
     });
     if (!row) throw invalid;
     return { ...row, tenant_id: tenantId, station_name: station.display_name, station_code: station.station_code };

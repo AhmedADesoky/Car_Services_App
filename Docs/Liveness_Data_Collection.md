@@ -3,7 +3,7 @@
 The public datasets the liveness model was trained on (LCC-FASD, CelebA-Spoof, Zalo) are **research-licensed**, and
 none of them was recorded on the phones, light and people of Kuwaiti stations. A production model must be trained on
 data you are allowed to use commercially and that looks like a real check-in. This guide says what to record and how
-to hand it to the training notebook (`AI_Models/Face_Liveness/Liveness_Full_Pipeline_Kaggle`, v2.0+).
+to hand it to the training notebook (`AI_Models/Face_Liveness/Liveness_Full_Pipeline_Kaggle`, v2.0+; 2.1 uses the same layout).
 
 The app never stores check-in frames. These recordings are made **separately, on purpose, with written consent**.
 

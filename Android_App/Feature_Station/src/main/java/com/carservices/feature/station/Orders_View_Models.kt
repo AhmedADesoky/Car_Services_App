@@ -297,6 +297,8 @@ class OrderViewModel(private val repo: StationRepository, private val orderId: S
 
     fun start() = act("order") { startOrder(orderId) }
     fun ready() = act("order") { readyOrder(orderId) }
+    /** Second plate scan / "car leaving": records car out (the server marks the order ready first if every job is done). */
+    fun carOut(scanId: String?) = act("order") { carOut(orderId, com.carservices.core.network.CarOutRequest(scanId)) }
     fun reopen() = act("order") { reopenOrder(orderId) }
     fun cancel(reason: String) = act("order") { cancelOrder(orderId, ReasonRequest(reason)) }
     fun startItem(id: String) = step(id, "start")

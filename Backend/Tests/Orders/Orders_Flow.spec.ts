@@ -6,6 +6,7 @@
  *   security    one active order per car (database), idempotent create, worker cannot cancel, IDOR on every order
  *               route -> 404, concurrent taps on the same job are applied once
  */
+import { activateLink } from '../Helpers/Account_Links';
 import 'dotenv/config';
 import 'reflect-metadata';
 import { INestApplication } from '@nestjs/common';
@@ -62,9 +63,9 @@ describeDb('Phase 4: orders', () => {
     }).expect(201);
     workerId = created.body.worker.id;
     const device = (await S().post('/v1/devices/bind').send({ stationCode: A.code, platform: 'android', model: 'jest-worker' }).expect(200)).body.deviceId;
-    const first = await S().post('/v1/auth/login').send({ stationCode: A.code, deviceId: device, username: created.body.worker.username, password: created.body.temporaryPassword }).expect(200);
+    const first = await S().post('/v1/auth/login').send({ stationCode: A.code, deviceId: device, username: created.body.worker.username, password: (await activateLink(S, created.body)) }).expect(200);
     const changed = await S().post('/v1/auth/password').set({ Authorization: `Bearer ${first.body.accessToken}` })
-      .send({ currentPassword: created.body.temporaryPassword, newPassword: `Worker-${RUN}-Own#7` }).expect(200);
+      .send({ currentPassword: (await activateLink(S, created.body)), newPassword: `Worker-${RUN}-Own#7` }).expect(200);
     worker = { Authorization: `Bearer ${changed.body.accessToken}` };
   }, 180_000);
 

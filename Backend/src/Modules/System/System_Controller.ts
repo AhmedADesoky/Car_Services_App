@@ -12,6 +12,7 @@ import { checkLogo, logoUrl, storeLogo } from '../../Common/Storage/Station_Logo
 import { Storage_Service } from '../../Common/Storage/Storage_Service';
 import { currentTenant } from '../../Common/Tenant_Context/Tenant_Store';
 import { parseBody } from '../../Common/Validation/Zod_Body';
+import { DEFAULT_STAY } from '../Orders/Stay_Time';
 
 /* --------------------------------------------------------------------------------------------- schemas */
 
@@ -27,10 +28,16 @@ const Settings_Schema = z.object({
   receiptLogo: z.boolean().optional(),
   askRating: z.boolean().optional(),
   notify: Notify_Prefs.optional(),
+  stayPricing: z.object({
+    enabled: z.boolean(),
+    hourlyFils: z.number().int().min(0).max(100_000),          // up to 100 KWD an hour
+    freeMinutes: z.number().int().min(0).max(1440),
+  }).partial().strict().optional(),
 }).strict();
 const Grant_Schema = z.object({ minutes: z.union([z.literal(30), z.literal(120), z.literal(1440)]), readOnly: z.boolean().default(true), includeMoney: z.boolean().default(false) }).strict();
 
-const DEFAULT_PREFS = { receiptLogo: true, askRating: false, notify: { orderReady: true, lateCheckIn: true, refunds: true, drawerReminder: true, aiModels: true } };
+const DEFAULT_PREFS = { receiptLogo: true, askRating: false, notify: { orderReady: true, lateCheckIn: true, refunds: true, drawerReminder: true, aiModels: true },
+  stayPricing: { ...DEFAULT_STAY } };
 type Prefs = typeof DEFAULT_PREFS;
 
 /**
@@ -150,7 +157,11 @@ export class System_Controller {
         receiptLogo: input.receiptLogo ?? cur.receiptLogo,
         askRating: input.askRating ?? cur.askRating,
         notify: { ...cur.notify, ...(input.notify ?? {}) },
+        stayPricing: { ...cur.stayPricing, ...(input.stayPricing ?? {}) },
       };
+      if (next.stayPricing.enabled && next.stayPricing.hourlyFils <= 0) {
+        throw new Api_Error(HttpStatus.UNPROCESSABLE_ENTITY, 'STAY_PRICE_REQUIRED', 'Set the price per hour before turning it on');
+      }
       await db.query(`UPDATE app.station_settings SET preferences = $2, version = version + 1, updated_at = now(), updated_by = $3 WHERE tenant_id = $1`,
         [ctx.tenantId, JSON.stringify(next), ctx.userId]);
       await this.audit.record(db, ctx.tenantId, { action: 'station.settings_update', targetType: 'station', targetId: null, details: { preferences: next } });
@@ -204,6 +215,7 @@ export class System_Controller {
     return {
       ...merge(s?.preferences ?? {}), version: s?.version ?? 0,
       whatsapp: { configured: process.env.MESSAGING_PROVIDER === 'whatsapp_cloud' },
+      sms: { configured: ['twilio', 'kwtsms'].includes(process.env.SMS_PROVIDER ?? '') },
       knet: { mode: 'manual_reference' as const },
       push: { android: !!process.env.FCM_PROJECT_ID, ios: !!process.env.APNS_KEY_FILE },
     };
@@ -291,7 +303,8 @@ export class System_Controller {
 }
 
 function merge(p: Partial<Prefs> | null | undefined): Prefs {
-  return { ...DEFAULT_PREFS, ...(p ?? {}), notify: { ...DEFAULT_PREFS.notify, ...(p?.notify ?? {}) } };
+  return { ...DEFAULT_PREFS, ...(p ?? {}), notify: { ...DEFAULT_PREFS.notify, ...(p?.notify ?? {}) },
+    stayPricing: { ...DEFAULT_PREFS.stayPricing, ...(p?.stayPricing ?? {}) } };
 }
 
 @Module({ controllers: [System_Controller] })

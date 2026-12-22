@@ -172,5 +172,5 @@ export class Money_Controller {
   }
 }
 
-@Module({ controllers: [Money_Controller], providers: [Money_Service, Dashboard_Service], exports: [Dashboard_Service] })
+@Module({ controllers: [Money_Controller], providers: [Money_Service, Dashboard_Service], exports: [Dashboard_Service, Money_Service] })
 export class Money_Module {}

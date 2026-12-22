@@ -62,6 +62,81 @@ EMAIL_FROM=Warshtek <no-reply@your-domain.com>   # a sender on a domain verified
 ```
 In production, sending refuses to run without a real provider.
 
+## Trials and the Free plan
+
+**Every station can start on a trial.** The company controls it from the station page in the Admin Console, in the **Trial & plan** panel:
+
+| Setting | Where | Rule |
+|---|---|---|
+| Trial length | New station form, or "Change trial" | 1–180 days, or an exact end date (Kuwait time). Default = the plan's *Free trial length* (30 days) |
+| Grace period | Same | 0–30 days (default 7). Features stay on while the owner decides |
+| Features to try | Same | Any active features; the panel shows which ones will be **hidden** after the trial |
+| End now | "End trial now" | Moves the station to the Free plan at once |
+| Convert | "Convert to a paid plan" | Ends the trial on a paid plan; a paying station cannot be put back on trial |
+
+Every change needs a reason and goes into the company audit log (`station.trial_start`, `station.trial_change`, `station.trial_ended`, `station.trial_converted`).
+
+**What happens when a trial ends**
+
+1. Reminders go to the owner's email (or the contact phone) 7, 3 and 1 days before the end, and on the last day. Each reminder is sent once.
+2. During the grace period nothing changes, apart from a "choose a plan" note in the apps (`/v1/auth/me` → `subscription.trial.phase = "grace"`).
+3. After the grace period, the station API hides every feature that is not in the Free plan **at once**. The check is in `Tenant_Context_Guard` and doesn't wait for any job.
+4. Every 10 minutes the company API moves those stations to the Free plan: status `active`, plan `free`, and features = the Free plan's included features.
+
+**No data is deleted.** The hidden features come back as soon as the station subscribes.
+
+**The Free plan** (code `free`, price 0, edited on the Plans page like any plan):
+
+| Limit | Default | Why |
+|---|---|---|
+| Branches | 1 | one-site workshops |
+| Workers | 2 | owner + one helper |
+| Orders per month | 150 | a small workshop's month; enforced when an order is opened (`PLAN_LIMIT_REACHED`, 402) |
+| Plate scans per month | 50 | enough to show the value of the plate reader |
+| Included features | Plate scan | face check-in, WhatsApp receipts, accounting, Excel and own AI model stay paid |
+
+Orders, customers, cars, checkout (cash) and receipts on screen are part of the core and always available.
+
+## Accounts: activation links, never shared passwords
+
+- **Owner:** the company creates the station, and the owner gets a one-time link (email, or SMS if there's no email) and chooses a password.
+- **Employees** (worker, cashier, branch manager, accountant): the owner or manager picks **SMS or email** when adding them. The person gets the station code, their username and a one-time link that is valid for 48 hours (`ACCOUNT_LINK_TTL_HOURS`). They choose their own password on the website's `/activate` page. Until then the account is `invited` and can't sign in.
+- **"New password" for an employee:** the manager sends a new one-time link by SMS or email. The old password keeps working until the link is used; after that, every session ends. The manager never sees or sets the password.
+- **Forgot password (every role, the owner included):** on the sign-in screen the person picks *Code by SMS* or *Code by email*.
+  - The code has 6 digits, lasts 10 minutes, allows 5 tries and is limited to 3 per hour.
+  - The answer is the same whether or not the account exists.
+  - People can add a recovery email in their profile. If their 2-step codes already go to that email, it can only be changed from the 2-step settings.
+
+## Paying for a plan (owner, in the app)
+
+- **Screen:** More → Plan & usage (Android S7, iPhone S7). It shows the current plan, trial or paid-until date, open
+  invoices, the public plans, the paid add-on features the chosen plan allows, usage, and the invoice history (PDF).
+- **Pay:** `POST /v1/billing/checkout` creates the invoice first, then the payment provider's own page opens in the
+  browser. The app checks `POST /v1/billing/payments/check` every 3 seconds; the provider's webhook and return page do
+  the same check on the server. A paid invoice switches the plan at once (`app.apply_paid_invoice`).
+- **Free plan:** switched at once, no payment.
+- **Card data:** typed only on the provider's page (Tap). We keep the provider reference, the brand and the last 4
+  digits, never the card number or CVV. `PAYMENT_PROVIDER=test` gives a practice page that takes no money and is
+  refused when `NODE_ENV=production`.
+- **Renewal:** KNET cannot charge again by itself, so each month is an invoice the owner pays. The platform sweep (every
+  10 minutes) issues the renewal invoice 7 days before `paid_until`, emails reminders at 7, 3, 1 and 0 days, and after
+  `billing_grace_days` moves the station to Free (paid features hidden, data kept) and expires the open invoice.
+- **In the app:** the banner on the home screens shows the trial days left, renewal due, grace or Free; a call refused
+  with 402 `FEATURE_NOT_IN_PLAN` shows a friendly "not in your plan" sheet with a button to the plan screen.
+
+## Accounting reports and car times
+
+- **Screen:** More → Accounting reports (code 27; needs `data.export` and `reports.finance`). Endpoint
+  `GET /v1/exports/reports/:report?format=&from=&to=&lang=`, at most 400 days, audited as `data.export`.
+- **Financial statements** (PDF, Excel, XBRL 2.1 with IFRS tags, KWD): profit and loss (revenue 4000, refunds 4900,
+  cash over/short 6900, profit) and financial position (cash 1000, KNET/card clearing 1010, tax payable 2100,
+  retained earnings).
+- **Sales summary** per day, **trial balance**, **general journal**, **payments** and **orders** (PDF or Excel).
+- **Orders report** has the car times: car in (the first plate scan), work started, work finished, car out (the second
+  scan), waiting / repair / worked / at-station minutes, services, the time charge, total and receipt number.
+- **Time charge:** Settings → Time at the station. The owner sets a price per started hour (KWD) after some free
+  minutes. It is added as an automatic `stay_time` line when the car leaves, and only to orders that are not yet paid.
+
 ## Test it end to end
 1. Start the station API (3000), Admin API (3001), Admin Console and the public website.
 2. Admin Console → Plans & billing: change a plan's price or tagline. Reload the website after about a minute and check that it changed.

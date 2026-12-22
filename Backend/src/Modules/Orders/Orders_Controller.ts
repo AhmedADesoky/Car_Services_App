@@ -92,6 +92,13 @@ export class Orders_Controller {
     return this.db.inCurrentTenant((db) => this.orders.ready(db, id));
   }
 
+  /** POST /v1/orders/{id}/car-out {scanId?} - the second scan of the car: records when it left (time at the station). */
+  @Post('orders/:id/car-out') @Requires('orders.create') @HttpCode(200)
+  carOut(@Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    const input = parseBody(z.object({ scanId: z.string().uuid().optional() }).strict(), body ?? {});
+    return this.db.inCurrentTenant((db) => this.orders.carOut(db, id, input.scanId));
+  }
+
   @Post('orders/:id/reopen') @Requires('orders.create') @HttpCode(200)
   reopen(@Param('id', ParseUUIDPipe) id: string) {
     return this.db.inCurrentTenant((db) => this.orders.reopen(db, id));

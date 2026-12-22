@@ -54,6 +54,7 @@ import androidx.compose.material.icons.outlined.Build
 import androidx.compose.runtime.Composable
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -107,6 +108,7 @@ enum class Screen(val code: String, val en: String, val ar: String, val icon: Im
     Tax("21", "Tax & permissions", "الضريبة والصلاحيات", Icons.Outlined.Percent, Group.Setup, "tax.manage"),
     Roles("S12", "Custom roles", "أدوار مخصصة", Icons.Outlined.AdminPanelSettings, Group.Setup, "roles.manage"),
     Excel("25", "Excel import & export", "استيراد وتصدير Excel", Icons.Outlined.TableView, Group.System, "data.export"),
+    Reports("27", "Accounting reports", "التقارير المحاسبية", Icons.Outlined.BarChart, Group.Owner, "data.export", "reports.finance"),
     Activity("26", "Activity log", "سجل النشاط", Icons.Outlined.History, Group.System, "audit.view"),
     Notifications("S5", "Notifications", "الإشعارات", Icons.Outlined.Notifications, Group.System),
     Settings("S6", "Settings", "الإعدادات", Icons.Outlined.Settings, Group.System, "settings.manage"),
@@ -177,7 +179,10 @@ class StationNav(val stack: SnapshotStateList<Screen>) {
     }
     fun openCustomer(id: String, vehicle: String? = null) { customerId = id; vehicleId = vehicle; scanId = null; open(Screen.Customer) }
     fun newCar(plate: String, replace: Boolean = true, scanId: String? = null) { plateKey = plate; this.scanId = scanId; if (replace) replace(Screen.NewCar) else open(Screen.NewCar) }
-    fun openOrder(id: String, screen: Screen, replace: Boolean = false) { orderId = id; if (replace) replace(screen) else open(screen) }
+    fun openOrder(id: String, screen: Screen, replace: Boolean = false) { orderId = id; exitScanId = null; if (replace) replace(screen) else open(screen) }
+    /** The plate scan that found this car already has an order = the car is leaving: the order screen offers "car out". */
+    var exitScanId by mutableStateOf<String?>(null)
+    fun openLeavingCar(orderId: String, scanId: String?) { openOrder(orderId, Screen.InProgress, replace = true); exitScanId = scanId }
     fun open(screen: Screen) { stack.add(screen) }
     fun back() { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) }
     fun replace(screen: Screen) { back(); open(screen) }
@@ -192,10 +197,13 @@ class StationNav(val stack: SnapshotStateList<Screen>) {
 fun StationApp(
     repository: StationRepository, userName: String, stationName: String, permissions: Set<String>,
     loading: Boolean = false, onRetry: () -> Unit = {}, onSignOut: () -> Unit,
+    subscription: com.carservices.core.network.Subscription? = null,
 ) {
     if (permissions.isEmpty()) { AccessLoading(loading, onRetry, onSignOut); return }
     val access = remember(permissions) { Access(permissions) }
-    androidx.compose.runtime.CompositionLocalProvider(LocalAccess provides access) { StationShell(repository, userName, stationName, access, onSignOut) }
+    androidx.compose.runtime.CompositionLocalProvider(LocalAccess provides access, LocalSubscription provides subscription, LocalRefreshSession provides onRetry) {
+        StationShell(repository, userName, stationName, access, onSignOut)
+    }
 }
 
 @Composable
@@ -217,6 +225,9 @@ private fun StationShell(repository: StationRepository, userName: String, statio
         while (true) { if (queue.items.value.any { it.failed == null }) queue.flush(repository); kotlinx.coroutines.delay(15_000) }
     }
     val signOut = { scope.launch { queue.flush(repository); queue.clear(); onSignOut() }; Unit }
+    // 402 from any call (feature not in the plan / plan full): a friendly explanation, never a raw error
+    val locked by repository.locked.collectAsState()
+    locked?.let { code -> FeatureLockedDialog(code, nav) { repository.locked.value = null } }
 
     Box(Modifier.fillMaxSize()) {
         val top = stack.lastOrNull()
@@ -263,7 +274,7 @@ private fun StationShell(repository: StationRepository, userName: String, statio
 @Composable
 private fun ScreenHost(screen: Screen, nav: StationNav, userName: String, repo: StationRepository) {
     when (screen) {
-        Screen.S2 -> PasswordScreen(nav)
+        Screen.S2 -> PasswordScreen(nav, repo)
         Screen.W7 -> MyProfileScreen(nav, userName, repo)
         Screen.CheckIn -> CheckInScreen(nav, repo)
         Screen.CheckInOk -> CheckInResultScreen(nav, ok = true)
@@ -298,6 +309,7 @@ private fun ScreenHost(screen: Screen, nav: StationNav, userName: String, repo: 
         Screen.Tax -> TaxPermissionsScreen(nav, repo)
         Screen.Roles -> RolesScreen(nav, repo)
         Screen.Excel -> ExcelScreen(nav, repo)
+        Screen.Reports -> ReportsScreen(nav, repo)
         Screen.Activity -> ActivityScreen(nav, repo)
         Screen.Notifications -> NotificationsScreen(nav, repo)
         Screen.Settings -> SettingsScreen(nav, repo)

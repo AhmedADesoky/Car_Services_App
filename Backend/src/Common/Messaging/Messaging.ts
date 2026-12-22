@@ -8,7 +8,7 @@ import { Logger } from '@nestjs/common';
 export interface Outgoing_Message {
   channel: 'sms' | 'whatsapp' | 'email';
   to: string;
-  template: 'owner_invitation' | 'otp' | 'password_reset' | 'receipt';
+  template: 'owner_invitation' | 'account_invitation' | 'password_link' | 'trial_notice' | 'billing_notice' | 'otp' | 'password_reset' | 'receipt';
   locale?: string;
   text: string;
   subject?: string;    // email only
@@ -66,6 +66,72 @@ async function sendSendgrid(message: Outgoing_Message): Promise<void> {
   logger.log(`[email] ${message.template} to ${maskEmail(message.to)} accepted`);
 }
 
+/** Phone number in international form (+965XXXXXXXX). Kuwaiti local numbers (8 digits) get +965. */
+export function toE164(phone: string): string {
+  // Arabic-Indic (٠-٩) and Persian (۰-۹) digits -> 0-9
+  const t = phone.trim().replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660)).replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06F0));
+  if (t.startsWith('+')) return '+' + t.slice(1).replace(/\D/g, '');
+  const d = t.replace(/\D/g, '');
+  if (d.startsWith('00')) return '+' + d.slice(2);
+  if (d.length === 8) return '+965' + d;
+  return '+' + d;
+}
+
+/**
+ * Twilio SMS (SMS_PROVIDER=twilio). TWILIO_ACCOUNT_SID + TWILIO_AUTH_TOKEN, and either TWILIO_FROM (a Twilio number or an
+ * approved sender name) or TWILIO_MESSAGING_SERVICE_SID. A trial account sends only to numbers verified in the Twilio console.
+ */
+async function sendTwilioSms(message: Outgoing_Message): Promise<void> {
+  const sid = process.env.TWILIO_ACCOUNT_SID;
+  const token = process.env.TWILIO_AUTH_TOKEN;
+  const from = process.env.TWILIO_FROM;
+  const service = process.env.TWILIO_MESSAGING_SERVICE_SID;
+  if (!sid || !token || (!from && !service)) throw new Error('Twilio SMS needs TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN and TWILIO_FROM or TWILIO_MESSAGING_SERVICE_SID');
+  const body = new URLSearchParams({ To: toE164(message.to), Body: message.text });
+  if (service) body.set('MessagingServiceSid', service); else body.set('From', from!);
+  const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(sid)}/Messages.json`, {
+    method: 'POST',
+    headers: { authorization: `Basic ${Buffer.from(`${sid}:${token}`).toString('base64')}`, 'content-type': 'application/x-www-form-urlencoded' },
+    body, signal: AbortSignal.timeout(10_000),
+  });
+  if (!res.ok) {
+    // Twilio's error text can repeat the number: keep only its code and message
+    const e = await res.json().catch(() => ({})) as { code?: number; message?: string };
+    throw new Error(`Twilio ${res.status} ${e.code ?? ''}: ${(e.message ?? '').replace(/\+?\d{7,}/g, '***').slice(0, 160)}`);
+  }
+  logger.log(`[sms] ${message.template} to ${maskPhone(message.to)} accepted`);
+}
+
+/**
+ * kwtSMS (Kuwaiti gateway, SMS_PROVIDER=kwtsms). JSON API: POST https://www.kwtsms.com/API/send/ with the API username /
+ * password from the kwtSMS "API information" page (not the website login) and KWTSMS_SENDER = the approved sender name
+ * (case-sensitive; "KWT-SMS" is their shared test sender, slow and not delivered to every network).
+ * Numbers go as digits with the country code (965XXXXXXXX). Arabic is detected by kwtSMS itself (70 characters per part).
+ * KWTSMS_TEST=1 queues without delivering (credits are held, then returned). Non-Kuwait numbers need the country
+ * activated by kwtSMS support (otherwise ERR026).
+ */
+async function sendKwtSms(message: Outgoing_Message): Promise<void> {
+  const username = process.env.KWTSMS_USERNAME;
+  const password = process.env.KWTSMS_PASSWORD;
+  const sender = process.env.KWTSMS_SENDER;
+  if (!username || !password || !sender) throw new Error('kwtSMS needs KWTSMS_USERNAME, KWTSMS_PASSWORD and KWTSMS_SENDER');
+  const mobile = toE164(message.to).slice(1);
+  // kwtSMS refuses emoji (ERR036) and HTML (ERR027): our texts have neither, but never let one block a code
+  const text = message.text.replace(/<[^>]*>/g, '').replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, '');
+  const res = await fetch('https://www.kwtsms.com/API/send/', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify({ username, password, sender, mobile, message: text, test: process.env.KWTSMS_TEST === '1' ? '1' : '0' }),
+    signal: AbortSignal.timeout(10_000),
+  });
+  const r = await res.json().catch(() => ({})) as { result?: string; code?: string; description?: string; 'balance-after'?: number; 'points-charged'?: number };
+  if (r.result !== 'OK') {
+    // the description can repeat the number: keep only the code and a cleaned message
+    throw new Error(`kwtSMS ${res.status} ${r.code ?? ''}: ${(r.description ?? '').replace(/\d{7,}/g, '***').slice(0, 160)}`);
+  }
+  logger.log(`[sms] ${message.template} to ${maskPhone(message.to)} accepted by kwtSMS (${r['points-charged'] ?? '?'} credit(s), balance ${r['balance-after'] ?? '?'})${process.env.KWTSMS_TEST === '1' ? ' [test mode: not delivered]' : ''}`);
+}
+
 export function maskPhone(phone: string): string {
   const digits = phone.replace(/\D/g, '');
   return digits.length <= 4 ? '****' : `${'*'.repeat(Math.max(0, digits.length - 4))}${digits.slice(-4)}`;
@@ -80,6 +146,8 @@ export async function sendMessage(message: Outgoing_Message): Promise<void> {
     return;
   }
   if (message.channel === 'whatsapp' && process.env.MESSAGING_PROVIDER === 'whatsapp_cloud') return sendWhatsappCloud(message);
+  if (message.channel === 'sms' && process.env.SMS_PROVIDER === 'twilio') return sendTwilioSms(message);
+  if (message.channel === 'sms' && process.env.SMS_PROVIDER === 'kwtsms') return sendKwtSms(message);
   if (message.channel === 'email') {
     const provider = process.env.EMAIL_PROVIDER ?? 'console';
     if (provider === 'resend') return sendResend(message);

@@ -62,11 +62,11 @@ export default function RequestDetailPage() {
           {open && reviewer && (
             <>
               {can(me, 'stations.create') && (
-                <button className="btn btn-primary" onClick={() => router.push(`/stations/new?request=${r.id}`)}><CheckCircle2 size={16} /> Approve &amp; create station</button>
+                <button suppressHydrationWarning className="btn btn-primary" onClick={() => router.push(`/stations/new?request=${r.id}`)}><CheckCircle2 size={16} /> Approve &amp; create station</button>
               )}
-              {r.status === 'new' && <button className="btn btn-ghost" onClick={() => act('in-review', undefined, 'Marked as in review')}><Eye size={16} /> Mark in review</button>}
-              <button className="btn btn-danger" onClick={() => setRejecting(true)}><XCircle size={16} /> Reject</button>
-              <button className="btn btn-ghost" onClick={() => act('spam', undefined, 'Marked as spam')}><Ban size={16} /> Spam</button>
+              {r.status === 'new' && <button suppressHydrationWarning className="btn btn-ghost" onClick={() => act('in-review', undefined, 'Marked as in review')}><Eye size={16} /> Mark in review</button>}
+              <button suppressHydrationWarning className="btn btn-danger" onClick={() => setRejecting(true)}><XCircle size={16} /> Reject</button>
+              <button suppressHydrationWarning className="btn btn-ghost" onClick={() => act('spam', undefined, 'Marked as spam')}><Ban size={16} /> Spam</button>
             </>
           )}
           {open && !reviewer && <p className="text-sm text-mist">Your role can view requests but not decide them.</p>}
@@ -74,10 +74,10 @@ export default function RequestDetailPage() {
       </div>
 
       <Modal open={rejecting} onClose={() => setRejecting(false)} title="Reject request">
-        <Field label="Reason (kept in the audit log)"><textarea className="field min-h-28" value={note} onChange={(e) => setNote(e.target.value)} /></Field>
+        <Field label="Reason (kept in the audit log)"><textarea suppressHydrationWarning className="field min-h-28" value={note} onChange={(e) => setNote(e.target.value)} /></Field>
         <div className="mt-4 flex justify-end gap-2">
-          <button className="btn btn-ghost" onClick={() => setRejecting(false)}>Cancel</button>
-          <button className="btn btn-danger" disabled={note.trim().length < 3} onClick={() => act('reject', { note }, 'Request rejected')}>Reject</button>
+          <button suppressHydrationWarning className="btn btn-ghost" onClick={() => setRejecting(false)}>Cancel</button>
+          <button suppressHydrationWarning className="btn btn-danger" disabled={note.trim().length < 3} onClick={() => act('reject', { note }, 'Request rejected')}>Reject</button>
         </div>
       </Modal>
       <Toast message={toast?.text ?? null} tone={toast?.tone} onDone={() => setToast(null)} />

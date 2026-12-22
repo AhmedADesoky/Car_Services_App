@@ -288,7 +288,19 @@ struct Order_Screen: View {
             if let vm {
                 if let e = vm.error { Error_Note(text: e.text) }
                 if vm.loading && o == nil { Loading_View() }
-                if let o { details(vm, o) }
+                if let o {
+                    if o.carOutAt == nil && o.status != "cancelled" {
+                        Glass_Card {
+                            Car_Row(title: dest.scanId != nil ? l("This car was scanned again", "تم مسح هذه السيارة مرة أخرى") : l("Car leaving?", "السيارة ستغادر؟"),
+                                    subtitle: l("Record the time the car leaves the station", "سجّل وقت خروج السيارة من المحطة"),
+                                    systemImage: "car.side", showsChevron: false)
+                            Car_Button(title: l("Car out now", "خروج السيارة الآن"), systemImage: "arrow.right.circle", busy: vm.busy == "order",
+                                       enabled: vm.busy == nil) { Task { await vm.carOut(scanId: dest.scanId) } }
+                        }
+                    }
+                    details(vm, o)
+                    Car_Times_Card(order: o)
+                }
             } else if dest.orderId == nil {
                 Empty_Hint(systemImage: "timer", title: l("No order selected.", "لم يتم اختيار طلب."))
             }
@@ -341,14 +353,14 @@ struct Order_Screen: View {
                 Section_Title(text: l("Jobs · \(o.progress.done)/\(o.progress.total)", "الأعمال · \(o.progress.done)/\(o.progress.total)"),
                               trailing: editable ? l("+ Add", "+ إضافة") : nil, onTrailing: { Task { await vm.openAdd(!vm.adding) } })
                 if vm.adding {
-                    let present = Set(o.items.filter { $0.status != "removed" }.map(\.serviceId))
+                    let present = Set(o.items.filter { $0.status != "removed" && $0.kind != "stay_time" }.map(\.serviceId))
                     ForEach(vm.services.filter { !present.contains($0.id) }) { svc in
                         Glass_Card(padding: 8) {
                             Car_Row(title: svc.label, subtitle: svc.priceFils.map { money($0) }, systemImage: "plus") { Task { await vm.addService(svc.id) } }
                         }
                     }
                 }
-                ForEach(o.items.filter { $0.status != "removed" }) { item in
+                ForEach(o.items.filter { $0.status != "removed" && $0.kind != "stay_time" }) { item in
                     Job_Card(vm: vm, item: item, orderStatus: o.status, tick: tick)
                 }
                 Order_Files(orderId: o.id, editable: ["open", "in_progress", "ready"].contains(o.status))

@@ -8,7 +8,10 @@
       "worker"
     ]
   },
-  "temporaryPassword": "Tmp-7KQ2-9XM4",
+  "invitation": {
+    "sentBy": "sms",
+    "expiresAt": "2026-12-22T09:00:00.000Z"
+  },
   "seats": {
     "used": 6,
     "limit": 10

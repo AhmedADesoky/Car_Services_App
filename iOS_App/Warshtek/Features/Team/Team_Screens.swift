@@ -114,10 +114,15 @@ struct Add_Worker_Screen: View {
                 Key_Value(key: l("Employee code", "رقم الموظف"), value: created.worker.employeeCode)
                 Key_Value(key: l("Seats", "المقاعد"), value: "\(created.seats.used) / \(created.seats.limit.map(String.init) ?? "∞")")
             }
-            One_Time_Secret(title: l("Temporary password", "كلمة المرور المؤقتة"),
-                            lines: [created.temporaryPassword,
-                                    l("Shown only now. Give it to the worker in person - they must change it at first sign-in. The SMS they get does not contain it.",
-                                      "تظهر الآن فقط. سلّمها للموظف شخصياً - سيغيرها عند أول دخول. الرسالة النصية لا تحتويها.")])
+            Glass_Card {
+                Car_Row(title: created.invitation.sentBy == "email" ? l("Activation link sent by email", "تم إرسال رابط التفعيل بالبريد")
+                                                                    : l("Activation link sent by SMS", "تم إرسال رابط التفعيل برسالة نصية"),
+                        subtitle: l("Valid until \(shortDate(created.invitation.expiresAt))", "صالح حتى \(shortDate(created.invitation.expiresAt))"),
+                        systemImage: created.invitation.sentBy == "email" ? "envelope" : "message")
+                Text(l("The worker opens the link, chooses their own password, then signs in with the station code and username. Nobody else ever sees the password.",
+                       "يفتح الموظف الرابط ويختار كلمة المرور بنفسه، ثم يدخل برمز المحطة واسم المستخدم. لا يرى أحد غيره كلمة المرور."))
+                    .font(Car_Font.small).foregroundStyle(Car_Colors.textSecondary)
+            }
             Ghost_Button(title: l("Back to workers", "العودة للموظفين")) { nav.back() }
         } bottom: {
             Floating_Action_Bar {
@@ -164,6 +169,10 @@ private struct Add_Worker_Wizard: View {
                 case 2:
                     Soft_Field(label: l("Username (empty = suggested)", "اسم المستخدم (فارغ = مقترح)"),
                                text: Binding(get: { vm.form.username }, set: { vm.form.username = $0.lowercased().trimmingCharacters(in: .whitespaces) }))
+                    Soft_Field(label: l("Email (optional)", "البريد الإلكتروني (اختياري)"), text: $vm.form.email, placeholder: "name@example.com", keyboard: .emailAddress,
+                               error: !f.emailOk ? l("Type a valid email to send the link by email.", "اكتب بريداً صحيحاً لإرسال الرابط عبره.") : nil)
+                    Car_Picker(label: l("Send the activation link by", "إرسال رابط التفعيل عبر"), selection: $vm.form.inviteBy,
+                               options: [("sms", l("SMS to the mobile", "رسالة نصية للهاتف")), ("email", l("Email", "البريد الإلكتروني"))])
                     Car_Picker(label: l("Access role", "دور الصلاحيات"), selection: $vm.form.role,
                                options: ["worker", "branch_manager", "accountant"].map { ($0, roleLabel($0)) })
                     Text(f.role == "worker" ? l("Check-in, own orders", "الحضور وطلباته")
@@ -200,8 +209,9 @@ private struct Add_Worker_Wizard: View {
                         Key_Value(key: l("Branch", "الفرع"), value: vm.branches.first { $0.id == f.branchId }?.name ?? "—")
                         Key_Value(key: l("Access", "الصلاحية"), value: roleLabel(f.role))
                         Key_Value(key: l("Shift", "الوردية"), value: "\(f.shiftStart) – \(f.shiftEnd) · \(f.workDays.count) \(l("days", "أيام"))")
-                        Text(l("A temporary password appears after saving. They get an SMS with the station code and username. Face enrolment is next.",
-                               "تظهر كلمة مرور مؤقتة بعد الحفظ. تصلهم رسالة برمز المحطة واسم المستخدم. ثم تسجيل الوجه."))
+                        Key_Value(key: l("Activation link", "رابط التفعيل"), value: f.inviteBy == "email" ? f.cleanEmail : f.phone)
+                        Text(l("They get a one-time link (it expires) to choose their own password, with the station code and username. Face enrolment is next.",
+                               "يصلهم رابط لمرة واحدة (تنتهي صلاحيته) لاختيار كلمة المرور بأنفسهم، مع رمز المحطة واسم المستخدم. ثم تسجيل الوجه."))
                             .font(Car_Font.small).foregroundStyle(Car_Colors.textSecondary)
                     }
                 }
@@ -416,14 +426,20 @@ private struct Account_Security_Body: View {
         Car_Page(title: Screen.w5.title, subtitle: w?.fullNameEn, onBack: { nav.back() }) {
             if let vm {
                 if let e = vm.error { Error_Note(text: e.text) }
-                if let pw = vm.temporaryPassword {
-                    One_Time_Secret(title: l("New temporary password", "كلمة مرور مؤقتة جديدة"),
-                                    lines: [pw, l("Shown only now. They were signed out everywhere and must change it at sign-in.", "تظهر الآن فقط. تم تسجيل خروجه من كل الأجهزة وسيغيرها عند الدخول.")])
-                    Ghost_Button(title: l("I gave it to them", "تم تسليمها")) { vm.dismissPassword() }
+                if let sent = vm.linkSent {
+                    Glass_Card {
+                        Car_Row(title: sent.sentBy == "email" ? l("New-password link sent by email", "تم إرسال رابط كلمة المرور بالبريد") : l("New-password link sent by SMS", "تم إرسال رابط كلمة المرور برسالة نصية"),
+                                subtitle: l("They were signed out everywhere. Valid until \(shortDate(sent.expiresAt)).", "تم تسجيل خروجه من كل الأجهزة. صالح حتى \(shortDate(sent.expiresAt))."),
+                                systemImage: "checkmark.circle")
+                        Ghost_Button(title: l("OK", "حسناً")) { vm.dismissLink() }
+                    }
                 }
                 Glass_Card(padding: 8) {
-                    Car_Row(title: l("Reset password", "إعادة تعيين كلمة المرور"), subtitle: l("A temporary password is shown once", "تظهر كلمة مؤقتة مرة واحدة"), systemImage: "key") {
-                        if !vm.busy { Task { await vm.resetPassword() } }
+                    Car_Row(title: l("Send new-password link by SMS", "إرسال رابط كلمة مرور جديدة برسالة"), subtitle: l("They choose their own password", "يختار كلمة المرور بنفسه"), systemImage: "message") {
+                        if !vm.busy { Task { await vm.resetPassword(by: "sms") } }
+                    }
+                    Car_Row(title: l("Send new-password link by email", "إرسال رابط كلمة مرور جديدة بالبريد"), subtitle: l("Needs an email on the account", "يتطلب بريداً في الحساب"), systemImage: "envelope") {
+                        if !vm.busy { Task { await vm.resetPassword(by: "email") } }
                     }
                     Car_Row(title: l("Reset face", "إعادة تعيين الوجه"),
                             subtitle: vm.face?.enrolled == true ? l("Deletes the template; enroll again", "يحذف القالب؛ سجّل مرة أخرى") : l("Not enrolled", "غير مسجل"),

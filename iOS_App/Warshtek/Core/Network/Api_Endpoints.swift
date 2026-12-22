@@ -78,7 +78,10 @@ extension Api_Client {
     func updateWorker(_ id: String, _ body: WorkerPatchRequest, version: String? = nil) async throws -> WorkerDetail {
         try await send("PATCH", "workers/\(seg(id))", body: .json(body), headers: ifMatch(version))
     }
-    func resetWorkerPassword(_ id: String) async throws -> TemporaryPassword { try await send("POST", "workers/\(seg(id))/reset-password") }
+    /// Sends the worker a one-time link (SMS or email) to choose a new password; nobody else ever sees it.
+    func resetWorkerPassword(_ id: String, by: String? = nil) async throws -> AccountLinkSent {
+        try await send("POST", "workers/\(seg(id))/reset-password", body: .json(LinkRequest(by: by)))
+    }
     func suspendWorker(_ id: String, _ body: ReasonRequest) async throws -> WorkerDetail { try await send("POST", "workers/\(seg(id))/suspend", body: .json(body)) }
     func reactivateWorker(_ id: String) async throws -> WorkerDetail { try await send("POST", "workers/\(seg(id))/reactivate") }
     func deactivateWorker(_ id: String, _ body: DeactivateRequest) async throws -> WorkerDetail { try await send("POST", "workers/\(seg(id))/deactivate", body: .json(body)) }
@@ -291,4 +294,26 @@ extension Api_Client {
     func financePdf(from: String? = nil, to: String? = nil, lang: String? = nil) async throws -> Data {
         try await sendRaw("GET", "exports/finance-summary.pdf", query: ["from": from, "to": to, "lang": lang]).0
     }
+    /// Accounting reports: financial-statements (pdf | xlsx | xbrl), sales-summary, trial-balance, journal, payments, orders (pdf | xlsx).
+    func report(_ report: String, format: String, from: String, to: String, lang: String? = nil) async throws -> Data {
+        try await sendRaw("GET", "exports/reports/\(seg(report))", query: ["format": format, "from": from, "to": to, "lang": lang]).0
+    }
+
+    /* --------------------------------------------------------------- subscription (owner) */
+
+    func billing() async throws -> BillingOverview { try await send("GET", "billing") }
+    func checkoutPlan(_ body: CheckoutPlanRequest) async throws -> CheckoutPlanResult { try await send("POST", "billing/checkout", body: .json(body)) }
+    func payInvoice(_ id: String) async throws -> CheckoutPlanResult { try await send("POST", "billing/invoices/\(seg(id))/pay") }
+    func checkPayment(_ body: PaymentCheckRequest) async throws -> PaymentCheckResult { try await send("POST", "billing/payments/check", body: .json(body)) }
+    func invoices() async throws -> InvoiceList { try await send("GET", "billing/invoices") }
+    func invoicePdf(_ id: String, lang: String? = nil) async throws -> Data {
+        try await sendRaw("GET", "billing/invoices/\(seg(id))/pdf", query: ["lang": lang]).0
+    }
+
+    /// The second plate scan when the car leaves: records car-out (and marks the order ready if every job is done).
+    func carOut(_ id: String, _ body: CarOutRequest) async throws -> OrderDetail { try await send("POST", "orders/\(seg(id))/car-out", body: .json(body)) }
+
+    /// "Forgot password?" for any role (on a phone bound to the station).
+    func forgotPassword(_ body: ForgotPasswordRequest) async throws -> ForgotPasswordSent { try await send("POST", "auth/password/forgot", body: .json(body)) }
+    func resetPassword(_ body: ResetPasswordRequest) async throws -> ResetPasswordDone { try await send("POST", "auth/password/reset", body: .json(body)) }
 }

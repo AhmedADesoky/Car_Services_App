@@ -3,10 +3,12 @@ import { PoolClient } from 'pg';
 import { Station_Audit } from '../../Common/Audit/Station_Audit';
 import { Notifier } from '../../Common/Notify/Notifier';
 import { Api_Error } from '../../Common/Errors/Problem_Json_Filter';
+import { assertMonthlyLimit } from '../../Common/Plans/Plan_Limits';
 import { currentTenant } from '../../Common/Tenant_Context/Tenant_Store';
 import { CAR_PARTS, Catalog_Service, splitTax } from '../Catalog/Catalog_Service';
 import { Customers_Service } from '../Customers/Customers_Service';
 import { expectedVersion } from '../Workers/Versioning';
+import { refreshStayLine } from './Stay_Time';
 
 export const ACTIVE = ['open', 'in_progress', 'ready'] as const;
 export const OUTCOMES = ['checked', 'repaired', 'replaced', 'attention'] as const;
@@ -23,12 +25,13 @@ interface Order_Row {
   problem: string | null; mileage: number | null; lead_user_id: string | null; plate_scan_id: string | null;
   subtotal_fils: string; tax_fils: string; total_fils: string; opened_at: Date; started_at: Date | null; ready_at: Date | null;
   closed_at: Date | null; cancelled_at: Date | null; cancel_reason: string | null; created_by: string; version: number;
+  car_in_at: Date; car_out_at: Date | null; exit_scan_id: string | null;
 }
 interface Item_Row {
   id: string; order_id: string; service_id: string; name_en: string; name_ar: string | null; qty: number; unit_price_fils: string;
   price_source: string; tax_code: string; tax_rate_pct: string; tax_fils: string; line_total_fils: string; tax_included: boolean; part_ids: string[];
   status: string; assignee_user_id: string | null; assignee_name: string | null; running_since: Date | null; worked_seconds: number;
-  started_at: Date | null; done_at: Date | null; note: string | null; version: number;
+  started_at: Date | null; done_at: Date | null; note: string | null; version: number; kind: 'service' | 'stay_time'; stay_minutes: number | null;
 }
 
 const secondsBetween = (a: Date, b: Date) => Math.max(0, Math.floor((b.getTime() - a.getTime()) / 1000));
@@ -52,21 +55,23 @@ export class Orders_Service {
     const branch = await this.resolveBranch(db, ctx.userId, input.branchId);
     if (input.assigneeId) await this.assertAssignee(db, input.assigneeId);
     let plateScanId: string | null = null;
+    let carInAt: Date | null = null;
     if (input.plateScanId) {
       // linked only when the scan really is this car (the plate may have been corrected on the new-car screen)
-      const scan = await db.query<{ final_key: string }>(`SELECT final_key FROM app.plate_scans WHERE id = $1`, [input.plateScanId]);
-      if (scan.rows[0]?.final_key === vehicle.plateKey) plateScanId = input.plateScanId;
+      const scan = await db.query<{ final_key: string; created_at: Date }>(`SELECT final_key, created_at FROM app.plate_scans WHERE id = $1`, [input.plateScanId]);
+      if (scan.rows[0]?.final_key === vehicle.plateKey) { plateScanId = input.plateScanId; carInAt = scan.rows[0].created_at; }
     }
     await this.assertNoActive(db, input.vehicleId);
+    await assertMonthlyLimit(db, ctx.tenantId, 'orders_month');
     const { rows: [n] } = await db.query<{ last_no: number }>(
       `INSERT INTO app.order_counters (tenant_id, last_no) VALUES ($1, 1001)
        ON CONFLICT (tenant_id) DO UPDATE SET last_no = app.order_counters.last_no + 1 RETURNING last_no`, [ctx.tenantId]);
     const number = `${branch.receipt_prefix ?? 'A'}-${n.last_no}`;
     const { rows: [o] } = await db.query<{ id: string }>(
-      `INSERT INTO app.orders (tenant_id, branch_id, number, vehicle_id, customer_id, problem, mileage, lead_user_id, plate_scan_id, created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+      `INSERT INTO app.orders (tenant_id, branch_id, number, vehicle_id, customer_id, problem, mileage, lead_user_id, plate_scan_id, created_by, car_in_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10, coalesce($11::timestamptz, now())) RETURNING id`,
       [ctx.tenantId, branch.id, number, vehicle.id, vehicle.customer?.id ?? null, input.problem ?? null, input.mileage ?? null,
-        input.assigneeId ?? null, plateScanId, ctx.userId])
+        input.assigneeId ?? null, plateScanId, ctx.userId, carInAt])
       .catch((e: { code?: string; constraint?: string }) => {
         if (e.code === '23505' && e.constraint === 'orders_one_active_per_vehicle') throw new Api_Error(HttpStatus.CONFLICT, 'ORDER_ALREADY_OPEN', 'This car already has an open order');
         throw e;
@@ -107,9 +112,11 @@ export class Orders_Service {
       list.push({ part: o.part, outcome: o.outcome, note: o.note, at: o.created_at });
       byItem.set(o.order_item_id, list);
     }
-    const live = items.filter((i) => i.status !== 'removed');
+    const live = items.filter((i) => i.status !== 'removed' && i.kind !== 'stay_time');
+    const stay = items.find((i) => i.kind === 'stay_time' && i.status !== 'removed');
     return {
       ...this.head(order, now),
+      stay: stay ? { minutes: stay.stay_minutes ?? 0, hours: stay.qty, hourlyFils: Number(stay.unit_price_fils), amountFils: Number(stay.line_total_fils) + Number(stay.tax_fils) } : null,
       branch: { id: order.branch_id, name: order.branch_name },
       lead: order.lead_user_id ? { id: order.lead_user_id, name: order.lead_name } : null,
       vehicle: { id: vehicle.id, plateKey: vehicle.plateKey, plateCode: vehicle.plateCode, plateNumber: vehicle.plateNumber, make: vehicle.make, model: vehicle.model, year: vehicle.year, color: vehicle.color },
@@ -250,6 +257,7 @@ export class Orders_Service {
       throw new Api_Error(HttpStatus.UNPROCESSABLE_ENTITY, 'JOBS_NOT_DONE', 'Finish or skip every job first', open.map((i) => ({ itemId: i.id, name: i.name_en })));
     }
     await this.setStatus(db, order, 'ready', `ready_at = now()`);
+    await this.applyStay(db, id);
     await this.event(db, id, null, 'ready', {});
     await this.audit.record(db, ctx.tenantId, { action: 'order.ready', targetType: 'order', targetId: id, details: { number: order.number } });
     await this.notifier.notify(db, ctx.tenantId, { kind: 'order.ready', permission: 'payments.record', branchId: order.branch_id,
@@ -258,10 +266,42 @@ export class Orders_Service {
     return this.get(db, id);
   }
 
+  /**
+   * Car out: the second plate scan of the car (or a tap on "Car leaving"). The order must be ready - or every job is
+   * done, then it is marked ready first. Records the time once; the time-at-station line is billed up to this moment.
+   */
+  async carOut(db: PoolClient, id: string, scanId?: string) {
+    const ctx = currentTenant();
+    let order = await this.lock(db, id);
+    if (order.car_out_at) return this.get(db, id);
+    if (order.status === 'in_progress') {
+      await this.ready(db, id);
+      order = await this.lock(db, id);
+    }
+    if (order.status !== 'ready') {
+      throw new Api_Error(HttpStatus.CONFLICT, 'ORDER_NOT_FINISHED', 'Finish the work before the car leaves', [{ status: order.status }]);
+    }
+    let exitScan: string | null = null;
+    if (scanId) {
+      const scan = await db.query<{ final_key: string }>(
+        `SELECT s.final_key FROM app.plate_scans s JOIN app.vehicles v ON v.id = $2 WHERE s.id = $1 AND s.final_key = v.plate_key`, [scanId, order.vehicle_id]);
+      if (!scan.rowCount) throw new Api_Error(HttpStatus.UNPROCESSABLE_ENTITY, 'SCAN_OTHER_CAR', 'This scan is not this car');
+      exitScan = scanId;
+    }
+    await db.query(`UPDATE app.orders SET car_out_at = greatest(now(), car_in_at), exit_scan_id = $2, version = version + 1, updated_at = now() WHERE id = $1`,
+      [id, exitScan]);
+    const stay = await this.applyStay(db, id);
+    await this.event(db, id, null, 'car_out', { fromScan: !!exitScan, minutes: stay.minutes, billedHours: stay.hours });
+    await this.audit.record(db, ctx.tenantId, { action: 'order.car_out', targetType: 'order', targetId: id,
+      details: { number: order.number, minutes: stay.minutes, billedHours: stay.hours, stayFils: stay.amountFils } });
+    return this.get(db, id);
+  }
+
   async reopen(db: PoolClient, id: string) {
     const order = await this.lock(db, id);
     this.assertStatus(order, ['ready']);
-    await this.setStatus(db, order, 'in_progress', `ready_at = NULL`);
+    await this.setStatus(db, order, 'in_progress', `ready_at = NULL, car_out_at = NULL, exit_scan_id = NULL`);
+    await this.applyStay(db, id);                                     // drops the time line (added again at ready)
     await this.event(db, id, null, 'reopened', {});
     return this.get(db, id);
   }
@@ -464,6 +504,9 @@ export class Orders_Service {
       openedAt: o.opened_at, startedAt: o.started_at, readyAt: o.ready_at, closedAt: o.closed_at, cancelledAt: o.cancelled_at, cancelReason: o.cancel_reason,
       elapsedSeconds: o.started_at ? secondsBetween(o.started_at, end) : 0, waitingSeconds: secondsBetween(o.opened_at, o.started_at ?? now),
       plateScanId: o.plate_scan_id, version: o.version,
+      carInAt: o.car_in_at, carOutAt: o.car_out_at, exitScanId: o.exit_scan_id,
+      stationSeconds: secondsBetween(o.car_in_at, o.car_out_at ?? o.closed_at ?? o.cancelled_at ?? now),
+      repairSeconds: o.started_at ? secondsBetween(o.started_at, o.ready_at ?? o.closed_at ?? now) : 0,
     };
   }
 
@@ -475,6 +518,7 @@ export class Orders_Service {
       assignee: i.assignee_user_id ? { id: i.assignee_user_id, name: i.assignee_name } : null,
       workedSeconds: i.worked_seconds + (i.running_since ? secondsBetween(i.running_since, now) : 0), running: !!i.running_since,
       startedAt: i.started_at, doneAt: i.done_at, note: i.note, version: i.version,
+      kind: i.kind, stayMinutes: i.stay_minutes,
     };
   }
 
@@ -492,6 +536,12 @@ export class Orders_Service {
       [ctx.tenantId, order.id, input.serviceId, service.nameEn, service.nameAr, qty, price.priceFils, price.source, price.taxCode, price.taxRatePct,
         line.taxFils, line.netFils, price.taxIncluded, service.partIds, input.assigneeId ?? defaultAssignee, ctx.userId]);
     return i.id;
+  }
+
+  private async applyStay(db: PoolClient, id: string) {
+    const r = await refreshStayLine(db, this.catalog, id);
+    await this.recalc(db, id);
+    return r;
   }
 
   private async recalc(db: PoolClient, id: string) {
@@ -544,6 +594,7 @@ export class Orders_Service {
   private async item(db: PoolClient, orderId: string, itemId: string): Promise<Item_Row> {
     const { rows } = await db.query<Item_Row>(`SELECT i.*, NULL::text AS assignee_name FROM app.order_items i WHERE i.id = $1 AND i.order_id = $2`, [itemId, orderId]);
     if (!rows[0]) throw new Api_Error(HttpStatus.NOT_FOUND, 'NOT_FOUND', 'Job not found on this order');
+    if (rows[0].kind === 'stay_time') throw new Api_Error(HttpStatus.CONFLICT, 'STAY_LINE_AUTOMATIC', 'The time-at-station line is set automatically');
     return rows[0];
   }
 

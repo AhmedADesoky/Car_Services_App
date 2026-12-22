@@ -29,6 +29,9 @@ export interface Create_Station_Input {
   planCode: string;
   features: string[];
   status: 'trial' | 'active';
+  /** trial length; default = the plan's trial_days */
+  trialDays?: number;
+  trialGraceDays?: number;
   contact: { name: string; phone: string; email?: string };
   owner: { fullName: string; username: string; phone: string; email?: string };
   requestId?: string;
@@ -74,7 +77,8 @@ export class Stations_Service {
       await this.db.enterTenant(tx, id);
       const { rows } = await tx.query(
         `SELECT i.created_at, i.expires_at, i.used_at, i.revoked_at, u.username, u.display_name, u.status::text AS owner_status
-           FROM app.owner_invitations i JOIN app.users u ON u.id = i.user_id ORDER BY i.created_at DESC LIMIT 1`);
+           FROM app.owner_invitations i JOIN app.users u ON u.id = i.user_id
+          WHERE i.created_by_platform_user IS NOT NULL ORDER BY i.created_at DESC LIMIT 1`);
       return rows[0] ?? null;
     });
     // Business data (customers, orders, money) is intentionally NOT available to the company.
@@ -89,7 +93,7 @@ export class Stations_Service {
   async create(input: Create_Station_Input) {
     const actor = currentActor();
     const result = await this.db.tx(async (tx) => {
-      const [plan] = (await tx.query<{ id: string }>(`SELECT id FROM app.plans WHERE code = $1 AND is_active`, [input.planCode])).rows;
+      const [plan] = (await tx.query<{ id: string; trial_days: number }>(`SELECT id, trial_days FROM app.plans WHERE code = $1 AND is_active`, [input.planCode])).rows;
       if (!plan) throw new Api_Error(HttpStatus.UNPROCESSABLE_ENTITY, 'PLAN_NOT_FOUND', 'Unknown plan');
       const features = await this.checkFeatures(tx, input.features);
       const exists = await tx.query(`SELECT 1 FROM app.tenants WHERE station_code = $1`, [input.stationCode]);
@@ -111,6 +115,12 @@ export class Stations_Service {
           input.defaultLocale, plan.id, input.status, input.contact.name, input.contact.phone, input.contact.email ?? null, input.requestId ?? null,
           features, input.owner.email ?? input.contact.email ?? null]);
       await tx.query(`UPDATE app.tenants SET storage_prefix = $2 WHERE id = $1`, [tenant.id, `tenants/${tenant.id}/`]);
+      if (input.status === 'trial') {
+        const days = input.trialDays ?? (plan.trial_days || 30);
+        await tx.query(
+          `UPDATE app.tenants SET trial_started_at = now(), trial_ends_at = now() + make_interval(days => $2), trial_grace_days = $3 WHERE id = $1`,
+          [tenant.id, days, input.trialGraceDays ?? 7]);
+      }
       // ---- inside the new station (RLS context) ----
       await this.db.enterTenant(tx, tenant.id);
       // the station's own encryption key (SEC-04), created with the station, stored only wrapped by the master key
@@ -244,10 +254,10 @@ export class Stations_Service {
       await this.db.enterTenant(tx, id);
       const owner = (await tx.query<{ id: string; username: string; display_name: string; status: string }>(
         `SELECT u.id, u.username, u.display_name, u.status::text AS status FROM app.owner_invitations i JOIN app.users u ON u.id = i.user_id
-          ORDER BY i.created_at DESC LIMIT 1`)).rows[0];
+          WHERE i.created_by_platform_user IS NOT NULL ORDER BY i.created_at DESC LIMIT 1`)).rows[0];
       if (!owner) throw new Api_Error(HttpStatus.NOT_FOUND, 'NO_OWNER_INVITATION', 'No owner invitation exists');
       if (owner.status !== 'invited') throw new Api_Error(HttpStatus.CONFLICT, 'OWNER_ALREADY_ACTIVE', 'The owner already activated the account');
-      await tx.query(`UPDATE app.owner_invitations SET revoked_at = now() WHERE used_at IS NULL AND revoked_at IS NULL`);
+      await tx.query(`UPDATE app.owner_invitations SET revoked_at = now() WHERE user_id = $1 AND used_at IS NULL AND revoked_at IS NULL`, [owner.id]);
       const invitation = await this.newInvitation(tx, id, owner.id, actor.id);
       await this.db.leaveTenant(tx);
       await this.audit.record(tx, { actorId: actor.id, actorEmail: actor.email, action: 'station.owner_invitation_resent',

@@ -113,6 +113,7 @@ fun DashboardScreen(nav: StationNav, userName: String, stationName: String, isRo
         onBack = if (isRoot) null else nav::back,
         actions = { GlassIconButton(Icons.Outlined.Notifications, l("Notifications", "الإشعارات"), { nav.open(Screen.Notifications) }) },
     ) {
+        if (isRoot) item { SubscriptionBanner(nav) }
         item { SegmentedTabs(listOf(l("Today", "اليوم"), l("Week", "الأسبوع"), l("Month", "الشهر")), range, { range = it }) }
         item { ErrorNote(error) }
         item {
@@ -261,6 +262,7 @@ fun FinanceScreen(nav: StationNav, repo: StationRepository, isRoot: Boolean = fa
     }
     val d = data
     CarPage(title = Screen.Finance.title(), subtitle = monthName(today.toString().take(7)), onBack = if (isRoot) null else nav::back) {
+        if (isRoot) item { SubscriptionBanner(nav) }
         item { ErrorNote(error) }
         item {
             NavyCard {

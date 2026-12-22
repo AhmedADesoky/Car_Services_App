@@ -221,6 +221,8 @@ final class Order_View_Model {
 
     func start() async { await act("order") { try await self.api.startOrder(self.orderId) } }
     func ready() async { await act("order") { try await self.api.readyOrder(self.orderId) } }
+    /// The car leaves: records car-out (and the time charge, if the owner set one) from the second plate scan.
+    func carOut(scanId: String?) async { await act("order") { try await self.api.carOut(self.orderId, CarOutRequest(scanId: scanId)) } }
     func reopen() async { await act("order") { try await self.api.reopenOrder(self.orderId) } }
     func cancel(reason: String) async { await act("order") { try await self.api.cancelOrder(self.orderId, ReasonRequest(reason: reason)) } }
     func startItem(_ id: String) async { await step(id, kind: "start") }

@@ -9,7 +9,25 @@
         "amountFils": 5000,
         "reason": "duplicate"
       },
-      "at": "2026-12-14T07:00:00Z"
+      "at": "2026-12-14T07:00:00Z",
+      "text": {
+        "title": {
+          "en": "Refunded 5.000 KWD on receipt R-1042",
+          "ar": "استرد 5.000 د.ك من الإيصال R-1042"
+        },
+        "lines": [
+          {
+            "label": {
+              "en": "Reason",
+              "ar": "السبب"
+            },
+            "value": {
+              "en": "duplicate",
+              "ar": "duplicate"
+            }
+          }
+        ]
+      }
     }
   ],
   "nextBeforeSeq": 41

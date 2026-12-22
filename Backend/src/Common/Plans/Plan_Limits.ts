@@ -34,3 +34,21 @@ export class Plan_Limits {
     return usage;
   }
 }
+
+/**
+ * Monthly plan limits that are counted, not seats (Free plan: orders_month). Month = calendar month in Kuwait time.
+ * null / missing limit = unlimited. Takes the same kind of per-station lock as the seats.
+ */
+export async function assertMonthlyLimit(db: PoolClient, tenantId: string, kind: 'orders_month'): Promise<void> {
+  await db.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`monthly:${kind}:${tenantId}`]);
+  const { rows: [r] } = await db.query<{ limit: string | null; used: number }>(
+    `SELECT (SELECT p.limits ->> $2 FROM app.tenants t JOIN app.plans p ON p.id = t.plan_id WHERE t.id = $1) AS limit,
+            (SELECT count(*)::int FROM app.orders o WHERE o.tenant_id = $1
+                AND o.opened_at >= (date_trunc('month', now() AT TIME ZONE 'Asia/Kuwait') AT TIME ZONE 'Asia/Kuwait')) AS used`,
+    [tenantId, kind]);
+  const limit = r.limit == null || r.limit === 'null' ? null : Number(r.limit);
+  if (limit !== null && Number.isFinite(limit) && r.used >= limit) {
+    throw new Api_Error(HttpStatus.PAYMENT_REQUIRED, 'PLAN_LIMIT_REACHED',
+      `Your plan allows ${limit} orders a month. Upgrade the plan to open more orders this month.`, [{ kind, used: r.used, limit }]);
+  }
+}

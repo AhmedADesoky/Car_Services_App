@@ -1,5 +1,6 @@
 import { Controller, Get, Query } from '@nestjs/common';
 import { z } from 'zod';
+import { describeAudit } from '../../Common/Audit/Audit_Text';
 import { Audit_Row, Station_Audit } from '../../Common/Audit/Station_Audit';
 import { Requires } from '../../Common/Auth/Access_Decorators';
 import { Db_Client } from '../../Common/Database/Db_Client';
@@ -42,7 +43,8 @@ export class Audit_Controller {
         [ctx.tenantId, q.beforeSeq ?? null, q.action ?? null, q.limit, q.category ? CATEGORIES[q.category] : null]);
       return {
         items: rows.map((r) => ({ seq: Number(r.seq), actorKind: r.actor_kind, actorUserId: r.actor_user_id, actorName: r.actor_name,
-          deviceId: r.device_id, action: r.action, targetType: r.target_type, targetId: r.target_id, details: r.details, at: r.at, hash: r.hash })),
+          deviceId: r.device_id, action: r.action, targetType: r.target_type, targetId: r.target_id, details: r.details, at: r.at, hash: r.hash,
+          text: describeAudit(r.action, r.details) })),
         nextBeforeSeq: rows.length === q.limit ? Number(rows[rows.length - 1].seq) : null,
       };
     });

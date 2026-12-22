@@ -11,7 +11,8 @@ import { DICTIONARIES } from '@/i18n/Dictionary';
 
 const API = process.env.NEXT_PUBLIC_STATION_API_URL ?? 'http://localhost:3000/v1';
 
-interface Invitation { stationName: string; stationCode: string; username: string; displayName: string; passwordMinLength: number }
+interface Invitation { stationName: string; stationCode: string; username: string; displayName: string; passwordMinLength: number;
+  purpose?: 'activate' | 'reset'; forOwner?: boolean }
 
 function Activate() {
   const { locale } = useParams<{ locale: string }>();
@@ -84,28 +85,29 @@ function Activate() {
           )}
           {state === 'ready' && invite && (
             <motion.form key="r" onSubmit={submit} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, x: -20 }} className="space-y-4">
-              <h1 className="font-display text-2xl font-bold text-navy">{t.title}</h1>
+              <h1 className="font-display text-2xl font-bold text-navy">{invite.purpose === 'reset' ? t.titleReset : invite.forOwner === false ? t.titleStaff : t.title}</h1>
+              {invite.forOwner === false && <p className="text-sm text-mist">{t.privateNote}</p>}
               <div className="grid grid-cols-2 gap-3 rounded-2xl bg-paper p-4 text-sm">
                 <div><div className="text-mist">{t.station}</div><div className="font-semibold text-navy">{invite.stationName}</div></div>
                 <div><div className="text-mist">{t.username}</div><div className="font-mono font-semibold text-navy" dir="ltr">{invite.username}</div></div>
               </div>
               <label className="block"><span className="mb-1.5 block text-sm font-semibold">{t.password}</span>
-                <input className="input" type="password" autoComplete="new-password" dir="ltr" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus placeholder={t.passwordPh} /></label>
+                <input suppressHydrationWarning className="input" type="password" autoComplete="new-password" dir="ltr" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus placeholder={t.passwordPh} /></label>
               <div className="flex gap-1.5" aria-hidden="true">{[0, 1, 2].map((i) => <motion.span key={i} className="h-1.5 flex-1 rounded-full" animate={{ backgroundColor: i < strength ? ['#E8833A', '#F2B544', '#0E8A86'][strength - 1] : '#DCE3EA' }} />)}</div>
               <ul className="space-y-1 text-sm">{t.rules.map((rule, i) => (
-                <li key={rule} className={`flex items-center gap-2 ${checks[i] ? 'text-teal' : 'text-mist'}`}><Check size={14} className={checks[i] ? '' : 'opacity-30'} />{rule}</li>))}</ul>
+                <li key={rule} className={`flex items-center gap-2 ${checks[i] ? 'text-teal' : 'text-mist'}`}><Check size={14} className={checks[i] ? '' : 'opacity-30'} />{rule.replace('{n}', String(invite.passwordMinLength))}</li>))}</ul>
               <label className="block"><span className="mb-1.5 block text-sm font-semibold">{t.confirm}</span>
-                <input className="input" type="password" autoComplete="new-password" dir="ltr" value={confirm} onChange={(e) => setConfirm(e.target.value)} placeholder={t.confirmPh} /></label>
+                <input suppressHydrationWarning className="input" type="password" autoComplete="new-password" dir="ltr" value={confirm} onChange={(e) => setConfirm(e.target.value)} placeholder={t.confirmPh} /></label>
               {error && <p role="alert" className="rounded-xl bg-orange/10 px-4 py-2 text-sm font-semibold text-[#8A3D0C]">{error}</p>}
-              <button type="submit" className="btn btn-navy w-full" disabled={busy || strength < 3 || !confirm}><KeyRound size={18} />{t.submit}</button>
+              <button suppressHydrationWarning type="submit" className="btn btn-navy w-full" disabled={busy || strength < 3 || !confirm}><KeyRound size={18} />{invite.purpose === 'reset' ? t.submitReset : t.submit}</button>
             </motion.form>
           )}
           {state === 'done' && invite && (
             <motion.div key="d" initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="text-center">
               <motion.div initial={{ scale: 0, rotate: -30 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: 'spring', stiffness: 260, damping: 12 }}
                 className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-teal text-white"><Check size={40} strokeWidth={3} /></motion.div>
-              <h1 className="mt-5 font-display text-2xl font-bold text-navy">{t.doneTitle}</h1>
-              <p className="mt-2 text-mist">{t.doneText}</p>
+              <h1 className="mt-5 font-display text-2xl font-bold text-navy">{invite.purpose === 'reset' ? t.doneResetTitle : invite.forOwner === false ? t.doneStaffTitle : t.doneTitle}</h1>
+              <p className="mt-2 text-mist">{invite.purpose === 'reset' ? t.doneResetText : invite.forOwner === false ? t.doneStaffText : t.doneText}</p>
               <div className="mt-5 rounded-2xl bg-paper p-4"><div className="text-sm text-mist">{t.code}</div><div className="font-mono text-3xl font-bold tracking-widest text-navy" dir="ltr">{invite.stationCode}</div></div>
               <div className="mt-4 flex items-center justify-center gap-2 text-sm text-mist"><Smartphone size={16} />Android · iOS</div>
             </motion.div>

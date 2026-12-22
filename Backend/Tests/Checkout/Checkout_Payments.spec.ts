@@ -8,6 +8,7 @@
  *               worker cannot refund; another station gets 404
  *   performance checkout HTTP time logged (p95 < 500 ms budget is measured next to the database)
  */
+import { activateLink } from '../Helpers/Account_Links';
 import 'dotenv/config';
 import 'reflect-metadata';
 import { INestApplication } from '@nestjs/common';
@@ -65,9 +66,9 @@ describeDb('Phase 5: checkout, receipts, payments, refunds', () => {
       fullNameEn: `Cashier ${RUN}`, phone: '+96551234568', jobTitle: 'Cashier', branchIds: [branchId], primaryBranchId: branchId, role: 'worker',
     }).expect(201);
     const device = (await S().post('/v1/devices/bind').send({ stationCode: A.code, platform: 'android', model: 'jest-worker' }).expect(200)).body.deviceId;
-    const first = await S().post('/v1/auth/login').send({ stationCode: A.code, deviceId: device, username: created.body.worker.username, password: created.body.temporaryPassword }).expect(200);
+    const first = await S().post('/v1/auth/login').send({ stationCode: A.code, deviceId: device, username: created.body.worker.username, password: (await activateLink(S, created.body)) }).expect(200);
     worker = { Authorization: `Bearer ${(await S().post('/v1/auth/password').set({ Authorization: `Bearer ${first.body.accessToken}` })
-      .send({ currentPassword: created.body.temporaryPassword, newPassword: `Worker-${RUN}-Own#7` }).expect(200)).body.accessToken}` };
+      .send({ currentPassword: (await activateLink(S, created.body)), newPassword: `Worker-${RUN}-Own#7` }).expect(200)).body.accessToken}` };
     customerId = (await S().post('/v1/customers').set(owner).set(key()).send({ name: 'Abdullah Al-Mutairi', phone: '+965 9876 5432', whatsappOptIn: true, preferredLocale: 'ar' }).expect(201)).body.id;
   }, 180_000);
 

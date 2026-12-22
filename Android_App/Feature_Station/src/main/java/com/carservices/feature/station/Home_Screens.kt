@@ -96,6 +96,7 @@ fun WorkerHomeScreen(nav: StationNav, userName: String, stationName: String, rep
         subtitle = stationName.ifBlank { l("Your station", "محطتك") },
         actions = { GlassIconButton(Icons.Outlined.Notifications, l("Notifications", "الإشعارات"), { nav.open(Screen.Notifications) }, badge = true) },
     ) {
+        item { SubscriptionBanner(nav) }
         // face check-in is a subscription feature (the server drops attendance permissions without it)
         if (canCheckIn) item { ShiftCard(onCheckIn = { nav.open(Screen.CheckIn) }) }
         item {

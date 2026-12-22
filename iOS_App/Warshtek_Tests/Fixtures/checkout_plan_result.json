@@ -1,0 +1,7 @@
+{
+  "invoiceId": "inv-1",
+  "number": "WS-2026-000012",
+  "amountFils": 45000,
+  "paymentToken": "dGVuYW50.p-1",
+  "paymentUrl": "http://localhost:3000/v1/public/billing/test-pay/dGVuYW50.p-1"
+}

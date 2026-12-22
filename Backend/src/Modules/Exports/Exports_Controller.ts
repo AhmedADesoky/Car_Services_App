@@ -14,6 +14,8 @@ import { currentTenant } from '../../Common/Tenant_Context/Tenant_Store';
 import { parseBody } from '../../Common/Validation/Zod_Body';
 import { Dashboard_Service } from '../Money/Dashboard_Service';
 import { Money_Module } from '../Money/Money_Controller';
+import { Money_Service } from '../Money/Money_Service';
+import { buildStatements, sheetHtml, statementsHtml, statementsSheet, statementsXbrl } from './Accounting_Statements';
 import { Feature } from '../../Common/Plans/Plan_Features';
 
 const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((d) => !Number.isNaN(Date.parse(d)), 'Invalid date');
@@ -25,6 +27,24 @@ const Export_Query = z.object({
   archived: z.enum(['true', 'false']).default('false'),
 }).strict();
 const Pdf_Query = z.object({ from: Day, to: Day, lang: z.enum(['en', 'ar']).default('en'), branchId: z.string().uuid().optional() }).strict();
+
+const Report_Query = z.object({
+  format: z.enum(['pdf', 'xlsx', 'xbrl']).default('pdf'),
+  lang: z.enum(['en', 'ar']).default('en'),
+  from: Day, to: Day,
+  branchId: z.string().uuid().optional(),
+}).strict();
+
+/** Accounting reports (owner / accountant) and the formats each one comes in. XBRL is for financial statements only. */
+export const REPORTS = {
+  'financial-statements': { formats: ['pdf', 'xlsx', 'xbrl'], perm: 'reports.finance' },
+  'sales-summary': { formats: ['pdf', 'xlsx'], perm: 'reports.finance' },
+  'trial-balance': { formats: ['pdf', 'xlsx'], perm: 'reports.finance' },
+  journal: { formats: ['pdf', 'xlsx'], perm: 'reports.finance' },
+  payments: { formats: ['pdf', 'xlsx'], perm: 'payments.view' },
+  orders: { formats: ['pdf', 'xlsx'], perm: 'orders.view' },
+} as const;
+type Report = keyof typeof REPORTS;
 
 const MAX_ROWS = 50_000;
 
@@ -48,7 +68,62 @@ type Q = z.infer<typeof Export_Query> & { from: string; to: string };
 @Controller('exports')
 export class Exports_Controller {
   constructor(private readonly db: Db_Client, private readonly audit: Station_Audit, private readonly dash: Dashboard_Service,
-              private readonly crypto: Crypto_Service, @Inject(APP_CONFIG) private readonly config: App_Config) {}
+              private readonly crypto: Crypto_Service, @Inject(APP_CONFIG) private readonly config: App_Config,
+              private readonly money: Money_Service) {}
+
+  /**
+   * GET /v1/exports/reports/{report}?format=pdf|xlsx|xbrl&from&to&lang&branchId - the accounting reports screen.
+   * Same rules as every export: permission check, branch scope, built in memory, never stored, written to the audit log.
+   */
+  @Get('reports/:report') @Any_User() @Feature('accounting')
+  async report(@Param('report') report: string, @Query() query: unknown, @Res() res: Response) {
+    if (!(report in REPORTS)) throw new Api_Error(HttpStatus.NOT_FOUND, 'NOT_FOUND', 'Unknown report');
+    const r = report as Report;
+    const q = parseBody(Report_Query, query);
+    if (!(REPORTS[r].formats as readonly string[]).includes(q.format)) {
+      throw new Api_Error(HttpStatus.UNPROCESSABLE_ENTITY, 'FORMAT_NOT_AVAILABLE', `This report comes as ${REPORTS[r].formats.join(', ')}`);
+    }
+    need(['data.export', 'reports.finance', REPORTS[r].perm]);
+    if (q.from > q.to) throw new Api_Error(HttpStatus.UNPROCESSABLE_ENTITY, 'RANGE_INVALID', '"from" must not be after "to"');
+    if (Date.parse(q.to) - Date.parse(q.from) > 400 * 86_400_000) throw new Api_Error(HttpStatus.UNPROCESSABLE_ENTITY, 'RANGE_TOO_LONG', 'At most 400 days');
+    if (q.format === 'pdf' && !this.config.CHROME_PATH) throw new Api_Error(HttpStatus.SERVICE_UNAVAILABLE, 'PDF_UNAVAILABLE', 'PDF printing is not set up on this server');
+    const ar = q.lang === 'ar';
+    const ctx = currentTenant();
+    const file = `${r}_${q.from}_${q.to}`;
+    const out = await this.db.inCurrentTenant(async (db) => {
+      const { rows: [st] } = await db.query<{ display_name: string }>(`SELECT display_name FROM app.tenants WHERE id = $1`, [ctx.tenantId]);
+      const title = (en: string, a: string) => `${escHtml(st.display_name)} · ${escHtml(ar ? a : en)}`;
+      const sub = `${q.from} → ${q.to}`;
+      let result: { kind: 'xlsx'; sheet: Sheet } | { kind: 'html'; html: string } | { kind: 'xbrl'; text: string };
+      if (r === 'financial-statements') {
+        const s = await buildStatements(db, ctx.tenantId, q.from, q.to);
+        result = q.format === 'xbrl' ? { kind: 'xbrl', text: statementsXbrl(s) }
+          : q.format === 'xlsx' ? { kind: 'xlsx', sheet: statementsSheet(s, ar) } : { kind: 'html', html: statementsHtml(s, ar) };
+      } else {
+        const names: Record<Exclude<Report, 'financial-statements'>, [string, string]> = {
+          'sales-summary': ['Sales summary', 'ملخص المبيعات'], 'trial-balance': ['Trial balance', 'ميزان المراجعة'],
+          journal: ['Journal', 'دفتر اليومية'], payments: ['Payments & refunds', 'المدفوعات والمرتجعات'], orders: ['Orders & car times', 'الطلبات وأوقات السيارات'],
+        };
+        let sheet: Sheet;
+        if (r === 'sales-summary') sheet = salesSheet(await this.dash.finance(db, q.from, q.to, q.branchId), ar);
+        else if (r === 'trial-balance') sheet = trialBalanceSheet(await this.money.trialBalance(db, q.to), ar);
+        else {
+          const branches = r === 'journal' ? null : await this.dash.scope(db, q.branchId);
+          sheet = await this.build(db, r, { format: 'xlsx', lang: q.lang, from: q.from, to: q.to, branchId: q.branchId, archived: 'false' }, branches);
+        }
+        if (sheet.rows.length > MAX_ROWS) throw new Api_Error(HttpStatus.UNPROCESSABLE_ENTITY, 'EXPORT_TOO_LARGE', `More than ${MAX_ROWS} rows - choose a shorter period`);
+        const [en, a] = names[r as Exclude<Report, 'financial-statements'>];
+        result = q.format === 'xlsx' ? { kind: 'xlsx', sheet }
+          : { kind: 'html', html: sheetHtml(title(en, a), r === 'trial-balance' ? `${ar ? 'حتى' : 'At'} ${q.to}` : sub, sheet, ar, sheet.headers.length > 7) };
+      }
+      await this.audit.record(db, ctx.tenantId, { action: 'data.export', targetType: 'report', targetId: null,
+        details: { dataset: r, format: q.format, from: q.from, to: q.to } });
+      return result;
+    });
+    if (out.kind === 'xbrl') send(res, Buffer.from(out.text, 'utf8'), 'application/xml; charset=utf-8', `${file}.xbrl`);
+    else if (out.kind === 'xlsx') send(res, xlsx(out.sheet), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', `${file}.xlsx`);
+    else send(res, await htmlToPdf(this.config.CHROME_PATH!, out.html), 'application/pdf', `${file}.pdf`);
+  }
 
   /** GET /v1/exports/finance-summary.pdf?from&to&lang - month-end pack for the accountant. */
   @Get('finance-summary.pdf') @Any_User() @Feature('accounting')
@@ -127,7 +202,7 @@ export class Exports_Controller {
           `SELECT s.code, s.name_en, s.name_ar, s.duration_min, s.retired_at IS NOT NULL AS retired,
                   (SELECT p.price_fils FROM app.service_prices p WHERE p.service_id = s.id AND p.branch_id IS NULL AND p.effective_from <= now()
                       AND (p.effective_to IS NULL OR p.effective_to > now()) ORDER BY p.effective_from DESC LIMIT 1) AS price
-             FROM app.services s WHERE ($1 OR s.retired_at IS NULL) ORDER BY s.name_en LIMIT $2`, [q.archived === 'true', limit]);
+             FROM app.services s WHERE ($1 OR s.retired_at IS NULL) AND s.system_kind IS NULL ORDER BY s.name_en LIMIT $2`, [q.archived === 'true', limit]);
         return { name: ar ? 'قائمة الأسعار' : 'Price list', rtl: ar,
           headers: h([['Code', 'الرمز'], ['Name (EN)', 'الاسم (EN)'], ['Name (AR)', 'الاسم (AR)'], ['Price (KWD)', 'السعر (د.ك)'], ['Minutes', 'الدقائق'], ['Retired', 'موقوفة']]),
           rows: rows.map((s) => [s.code, s.name_en, s.name_ar, s.price === null ? null : { fils: Number(s.price) }, s.duration_min, s.retired ? (ar ? 'نعم' : 'Yes') : '']) };
@@ -170,20 +245,31 @@ export class Exports_Controller {
       }
       case 'orders': {
         const { rows } = await db.query<{ number: string; branch: string; status: string; opened_at: Date; closed_at: Date | null; plate: string;
-          customer: string | null; items: number; total: string; receipt: string | null }>(
+          customer: string | null; items: number; total: string; receipt: string | null; car_in_at: Date; started_at: Date | null; ready_at: Date | null;
+          car_out_at: Date | null; worked: number; stay_fils: string | null }>(
           `WITH z AS (SELECT time_zone AS tz FROM app.tenants WHERE id = $5)
            SELECT o.number, b.name AS branch, o.status, o.opened_at, o.closed_at, v.plate_key AS plate, c.name AS customer, o.total_fils AS total,
-                  (SELECT count(*)::int FROM app.order_items i WHERE i.order_id = o.id AND i.status <> 'removed') AS items,
+                  o.car_in_at, o.started_at, o.ready_at, o.car_out_at,
+                  (SELECT coalesce(sum(i.worked_seconds), 0)::int FROM app.order_items i WHERE i.order_id = o.id AND i.kind = 'service' AND i.status = 'done') AS worked,
+                  (SELECT i.line_total_fils + i.tax_fils FROM app.order_items i WHERE i.order_id = o.id AND i.kind = 'stay_time' AND i.status <> 'removed') AS stay_fils,
+                  (SELECT count(*)::int FROM app.order_items i WHERE i.order_id = o.id AND i.status <> 'removed' AND i.kind = 'service') AS items,
                   (SELECT r.number FROM app.receipts r WHERE r.order_id = o.id) AS receipt
              FROM z, app.orders o JOIN app.branches b ON b.id = o.branch_id JOIN app.vehicles v ON v.id = o.vehicle_id
              LEFT JOIN app.customers c ON c.id = o.customer_id
             WHERE o.opened_at >= ($1::date)::timestamp AT TIME ZONE z.tz AND o.opened_at < ($2::date + 1)::timestamp AT TIME ZONE z.tz
               AND ($3::uuid[] IS NULL OR o.branch_id = ANY($3)) ORDER BY o.opened_at LIMIT $4`, [q.from, q.to, branches, limit, ctx.tenantId]);
         return { name: ar ? 'الطلبات' : 'Orders', rtl: ar,
-          headers: h([['Order', 'الطلب'], ['Branch', 'الفرع'], ['Status', 'الحالة'], ['Opened', 'فُتح'], ['Closed', 'أُغلق'], ['Plate', 'اللوحة'],
-            ['Customer', 'العميل'], ['Services', 'الخدمات'], ['Total (KWD)', 'الإجمالي (د.ك)'], ['Receipt', 'الفاتورة']]),
-          rows: rows.map((o) => [o.number, o.branch, o.status, stamp(o.opened_at), o.closed_at ? stamp(o.closed_at) : null, o.plate, o.customer, o.items,
-            { fils: Number(o.total) }, o.receipt]) };
+          headers: h([['Order', 'الطلب'], ['Branch', 'الفرع'], ['Status', 'الحالة'], ['Plate', 'اللوحة'], ['Customer', 'العميل'],
+            ['Car in', 'دخول السيارة'], ['Work started', 'بدء العمل'], ['Work finished', 'انتهاء العمل'], ['Car out', 'خروج السيارة'], ['Paid', 'الدفع'],
+            ['Waiting (min)', 'الانتظار (د)'], ['Repair (min)', 'الإصلاح (د)'], ['Worked (min)', 'وقت العمل (د)'], ['At station (min)', 'في المحطة (د)'],
+            ['Services', 'الخدمات'], ['Time charge (KWD)', 'رسوم الوقت (د.ك)'], ['Total (KWD)', 'الإجمالي (د.ك)'], ['Receipt', 'الفاتورة']]),
+          rows: rows.map((o) => {
+            const mins = (a: Date | null, b: Date | null) => (a && b ? Math.max(0, Math.round((b.getTime() - a.getTime()) / 60_000)) : null);
+            return [o.number, o.branch, o.status, o.plate, o.customer, stamp(o.car_in_at), o.started_at ? stamp(o.started_at) : null,
+              o.ready_at ? stamp(o.ready_at) : null, o.car_out_at ? stamp(o.car_out_at) : null, o.closed_at ? stamp(o.closed_at) : null,
+              mins(o.car_in_at, o.started_at), mins(o.started_at, o.ready_at), Math.round(o.worked / 60), mins(o.car_in_at, o.car_out_at ?? o.ready_at ?? o.closed_at),
+              o.items, o.stay_fils === null ? null : { fils: Number(o.stay_fils) }, { fils: Number(o.total) }, o.receipt];
+          }) };
       }
       case 'journal': {
         const { rows } = await db.query<{ entry_date: string; id: string; source_type: string; memo: string; status: string; account_code: string;
@@ -201,6 +287,33 @@ export class Exports_Controller {
       }
     }
   }
+}
+
+type Finance = Awaited<ReturnType<Dashboard_Service['finance']>>;
+function salesSheet(f: Finance, ar: boolean): Sheet {
+  const t = (en: string, a: string) => (ar ? a : en);
+  const rows: Cell[][] = [
+    [t('Receipts', 'الفواتير'), f.receipts], [t('Gross sales', 'إجمالي المبيعات'), { fils: f.grossFils }], [t('Tax', 'الضريبة'), { fils: f.taxFils }],
+    [t('Net sales', 'صافي المبيعات'), { fils: f.netSalesFils }], [t('Refunds', 'المرتجعات'), { fils: f.refundsFils }],
+    [t('Net after refunds', 'الصافي بعد المرتجعات'), { fils: f.netAfterRefundsFils }],
+    [t('Cash', 'نقدي'), { fils: f.byMethod.cashFils }], [t('KNET', 'كي نت'), { fils: f.byMethod.knetFils }], [t('Card', 'بطاقة'), { fils: f.byMethod.cardFils }],
+    [t('Cash refunds', 'مرتجعات نقدية'), { fils: f.byMethod.cashRefundsFils }],
+    ...f.byBranch.map((b): Cell[] => [`${t('Branch', 'الفرع')}: ${b.branch}`, { fils: b.revenueFils }]),
+    ...f.byMonth.map((m): Cell[] => [`${t('Month', 'الشهر')}: ${m.period}`, { fils: m.revenueFils }]),
+    [t('Drawer closes', 'إغلاقات الخزينة'), f.drawer.closes], [t('Drawer short', 'عجز الخزينة'), { fils: Math.abs(f.drawer.shortFils) }],
+    [t('Drawer over', 'زيادة الخزينة'), { fils: f.drawer.overFils }],
+  ];
+  return { name: t('Sales summary', 'ملخص المبيعات'), rtl: ar, headers: [t('Line', 'البند'), t('Value', 'القيمة')], rows };
+}
+
+function trialBalanceSheet(tb: Awaited<ReturnType<Money_Service['trialBalance']>>, ar: boolean): Sheet {
+  const t = (en: string, a: string) => (ar ? a : en);
+  return { name: t('Trial balance', 'ميزان المراجعة'), rtl: ar,
+    headers: [t('Account', 'الحساب'), t('Name', 'الاسم'), t('Debit (KWD)', 'مدين (د.ك)'), t('Credit (KWD)', 'دائن (د.ك)'), t('Balance (KWD)', 'الرصيد (د.ك)')],
+    rows: [
+      ...tb.accounts.map((a): Cell[] => [a.code, ar ? a.nameAr : a.nameEn, { fils: a.debitFils }, { fils: a.creditFils }, { fils: a.balanceFils }]),
+      [t('Total', 'الإجمالي'), tb.balanced ? t('balanced', 'متوازن') : t('NOT balanced', 'غير متوازن'), { fils: tb.totalDebitFils }, { fils: tb.totalCreditFils }, null],
+    ] };
 }
 
 function need(perms: string[]) {

@@ -69,12 +69,19 @@ fun AppNavHost(container: AppContainer, session: Session, nav: NavHostController
             // Name and station come from the real signed-in user.
             val vm = viewModel { HomeViewModel(container.api, container.sessions) }
             val state by vm.state.collectAsStateWithLifecycle()
-            val repository = remember { com.carservices.feature.station.StationRepository(container.api, container.stationLogo) }
+            val repository = remember {
+                val tokens = object : com.carservices.feature.station.SessionTokens {
+                    override suspend fun accessToken() = container.sessions.current().accessToken
+                    override suspend fun save(accessToken: String, refreshToken: String) = container.sessions.saveTokens(accessToken, refreshToken, state.me?.displayName)
+                }
+                com.carservices.feature.station.StationRepository(container.api, container.stationLogo, tokens)
+            }
             StationApp(
                 repository = repository,
                 userName = state.me?.displayName ?: "",
                 stationName = state.me?.stationName ?: session.stationName ?: "",
                 permissions = state.me?.permissions?.toSet() ?: session.permissions,
+                subscription = state.me?.subscription,
                 loading = state.loading && state.me == null && session.permissions.isEmpty(),
                 onRetry = vm::refresh,
                 onSignOut = { vm.signOut { nav.goTo(Routes.LOGIN) } },

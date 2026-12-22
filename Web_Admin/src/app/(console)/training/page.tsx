@@ -80,7 +80,7 @@ export default function TrainingPage() {
   return (
     <>
       <Page_Header title="AI training" subtitle="Station owners ask for their own plate reader. Download the bundle, train on Kaggle (notebook 07), upload the package." />
-      <input ref={picker} type="file" accept=".zip,application/zip" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void upload(f); }} />
+      <input suppressHydrationWarning ref={picker} type="file" accept=".zip,application/zip" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void upload(f); }} />
 
       <div className="panel mb-6 flex gap-3 p-4 text-sm text-fog">
         <ShieldAlert size={18} className="mt-0.5 shrink-0 text-amber" />
@@ -112,11 +112,11 @@ export default function TrainingPage() {
                   {j.samples} photos (train {j.train_samples} · val {j.val_samples} · test {j.test_samples}) · start from <b className="text-white">{j.base_version}</b>
                 </div>
                 <div className="mt-4 flex flex-wrap gap-2">
-                  <button className="btn btn-primary" disabled={busy === j.id} onClick={() => download(j)}><Download size={16} /> {j.status === 'exported' ? 'Download again' : 'Download bundle'}</button>
+                  <button suppressHydrationWarning className="btn btn-primary" disabled={busy === j.id} onClick={() => download(j)}><Download size={16} /> {j.status === 'exported' ? 'Download again' : 'Download bundle'}</button>
                   {j.status === 'exported' && (
-                    <button className="btn btn-primary" disabled={busy === j.id} onClick={() => { fileFor.current = j; picker.current?.click(); }}><Upload size={16} /> Upload package</button>
+                    <button suppressHydrationWarning className="btn btn-primary" disabled={busy === j.id} onClick={() => { fileFor.current = j; picker.current?.click(); }}><Upload size={16} /> Upload package</button>
                   )}
-                  <button className="btn btn-ghost" disabled={busy === j.id} onClick={() => setFailing(j)}><XCircle size={16} /> Mark failed</button>
+                  <button suppressHydrationWarning className="btn btn-ghost" disabled={busy === j.id} onClick={() => setFailing(j)}><XCircle size={16} /> Mark failed</button>
                 </div>
               </motion.div>
             ))}
@@ -148,10 +148,10 @@ export default function TrainingPage() {
 
       <Modal open={!!failing} onClose={() => setFailing(null)} title="Mark training as failed">
         <p className="mb-3 text-sm text-fog">The job closes and its photos count as new again for the station&apos;s next request.</p>
-        <Field label="Reason (kept in the audit log)"><textarea className="field min-h-24" value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+        <Field label="Reason (kept in the audit log)"><textarea suppressHydrationWarning className="field min-h-24" value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
         <div className="mt-5 flex justify-end gap-2">
-          <button className="btn btn-ghost" onClick={() => setFailing(null)}>Cancel</button>
-          <button className="btn btn-primary" disabled={reason.trim().length < 3 || busy === failing?.id} onClick={markFailed}>Mark failed</button>
+          <button suppressHydrationWarning className="btn btn-ghost" onClick={() => setFailing(null)}>Cancel</button>
+          <button suppressHydrationWarning className="btn btn-primary" disabled={reason.trim().length < 3 || busy === failing?.id} onClick={markFailed}>Mark failed</button>
         </div>
       </Modal>
       <Toast message={toast?.text ?? null} tone={toast?.tone} onDone={() => setToast(null)} />

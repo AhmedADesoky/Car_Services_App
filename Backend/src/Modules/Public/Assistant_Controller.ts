@@ -49,11 +49,28 @@ export class Assistant_Controller {
   private readonly logger = new Logger('Assistant');
   constructor(private readonly db: Db_Client) {}
   private readonly client = process.env.ANTHROPIC_API_KEY ? new Anthropic() : null;
+  /** Spending cap: questions per day for the whole website (ASSISTANT_DAILY_LIMIT, default 1000), so someone rotating
+   *  IP addresses past the per-IP limit cannot run up the AI bill. Counted per server process, reset at midnight UTC. */
+  private readonly dailyLimit = Math.max(0, Number(process.env.ASSISTANT_DAILY_LIMIT ?? 1000) || 0);
+  private day = '';
+  private usedToday = 0;
+
+  private takeDailySlot(): boolean {
+    const today = new Date().toISOString().slice(0, 10);
+    if (today !== this.day) { this.day = today; this.usedToday = 0; }
+    if (this.usedToday >= this.dailyLimit) return false;
+    this.usedToday += 1;
+    return true;
+  }
 
   @Post('assistant') @HttpCode(200) @Throttle({ default: { ttl: 600_000, limit: 30 } })
   async ask(@Body() body: unknown) {
     const input = parseBody(Ask_Schema, body);
     if (!this.client) throw new Api_Error(HttpStatus.SERVICE_UNAVAILABLE, 'ASSISTANT_OFFLINE', 'The assistant is not configured');
+    if (!this.takeDailySlot()) {
+      if (this.usedToday === this.dailyLimit) this.logger.warn(`Daily assistant limit (${this.dailyLimit}) reached`);
+      throw new Api_Error(HttpStatus.TOO_MANY_REQUESTS, 'ASSISTANT_BUSY', 'The assistant is busy, try again later');
+    }
 
     try {
       const response = await this.client.beta.messages.create({

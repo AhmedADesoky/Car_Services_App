@@ -209,13 +209,13 @@ export default function LoginPage() {
                       {step === 'mfa' && (
                         <div className="flex items-center justify-between gap-3 text-[13px]">
                           {method === 'email' ? (
-                            <button type="button" onClick={sendCode} disabled={sending || resendIn > 0}
+                            <button suppressHydrationWarning type="button" onClick={sendCode} disabled={sending || resendIn > 0}
                               className="inline-flex items-center gap-1.5 text-glow transition-opacity hover:text-white disabled:cursor-default disabled:text-mist/60">
                               <RotateCw size={14} className={sending ? 'animate-spin' : ''} />
                               {sending ? 'Sending…' : resendIn > 0 ? `Resend code in ${resendIn}s` : 'Resend code'}
                             </button>
                           ) : <span />}
-                          <button type="button" className="inline-flex items-center gap-1.5 text-mist transition-colors hover:text-white"
+                          <button suppressHydrationWarning type="button" className="inline-flex items-center gap-1.5 text-mist transition-colors hover:text-white"
                             onClick={() => { const m = method === 'email' ? 'totp' : 'email'; setMethod(m); setCode(''); setError(null); if (m === 'email' && resendIn <= 0) void sendCode(); }}>
                             {method === 'email' ? <><Smartphone size={14} /> Use authenticator app</> : <><Mail size={14} /> Email me a code</>}
                           </button>
@@ -231,7 +231,7 @@ export default function LoginPage() {
                         )}
                       </AnimatePresence>
 
-                      <motion.button type="submit" disabled={busy} whileTap={{ scale: 0.98 }}
+                      <motion.button suppressHydrationWarning type="submit" disabled={busy} whileTap={{ scale: 0.98 }}
                         className="group relative flex h-14 w-full items-center justify-center gap-2 overflow-hidden rounded-2xl bg-gradient-to-r from-glow to-[#5fc2bd] font-semibold text-ink shadow-[0_18px_40px_-12px_rgba(127,211,207,0.55)] transition-opacity disabled:opacity-60">
                         <motion.span className="absolute inset-y-0 w-1/3 -skew-x-12 bg-white/35 blur-md" initial={{ x: '-150%' }} animate={{ x: '350%' }} transition={{ duration: 2.4, repeat: Infinity, repeatDelay: 1.6, ease: 'easeInOut' }} />
                         {busy ? <Spinner /> : (
@@ -340,14 +340,14 @@ function Float_Field({ label, icon: Icon, type, value, onChange, autoComplete, a
             animate={lifted ? { top: 9, scale: 0.75, color: focused ? '#7FD3CF' : '#a9bcd3' } : { top: 19, scale: 1, color: '#7d93ae' }} transition={{ duration: 0.18, ease }}>
             {label}
           </motion.label>
-          <input className="absolute inset-x-3 bottom-2 bg-transparent text-[15px] text-white outline-none placeholder:text-mist/45"
+          <input suppressHydrationWarning className="absolute inset-x-3 bottom-2 bg-transparent text-[15px] text-white outline-none placeholder:text-mist/45"
             placeholder={focused ? placeholder : undefined}
             type={isPassword && !show ? 'password' : isPassword ? 'text' : type} autoComplete={autoComplete} required autoFocus={autoFocus} aria-label={label}
             value={value} onChange={(e) => onChange(e.target.value)} onFocus={() => setFocused(true)} onBlur={() => { setFocused(false); setCaps(false); }}
             onKeyUp={checkCaps} onKeyDown={checkCaps} />
         </div>
         {isPassword && (
-          <button type="button" onClick={() => setShow((s) => !s)} aria-label={show ? 'Hide password' : 'Show password'}
+          <button suppressHydrationWarning type="button" onClick={() => setShow((s) => !s)} aria-label={show ? 'Hide password' : 'Show password'}
             className="me-2 flex h-10 w-10 items-center justify-center rounded-full text-mist transition-colors hover:bg-white/5 hover:text-white">
             <AnimatePresence mode="wait" initial={false}>
               <motion.span key={show ? 'off' : 'on'} initial={{ opacity: 0, rotate: -30 }} animate={{ opacity: 1, rotate: 0 }} exit={{ opacity: 0, rotate: 30 }} transition={{ duration: 0.15 }}>
@@ -394,7 +394,7 @@ function Otp_Boxes({ value, onChange }: { value: string; onChange: (v: string) =
   const [focused, setFocused] = useState(true);
   return (
     <div className="relative" onClick={() => ref.current?.focus()}>
-      <input ref={ref} className="absolute inset-0 z-10 w-full cursor-text opacity-0" inputMode="numeric" autoComplete="one-time-code" pattern="\d{6}" maxLength={6} required autoFocus
+      <input suppressHydrationWarning ref={ref} className="absolute inset-0 z-10 w-full cursor-text opacity-0" inputMode="numeric" autoComplete="one-time-code" pattern="\d{6}" maxLength={6} required autoFocus
         aria-label="6-digit code" value={value} onChange={(e) => onChange(e.target.value.replace(/\D/g, '').slice(0, 6))} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} />
       <div className="grid grid-cols-6 gap-2">
         {Array.from({ length: 6 }).map((_, i) => {

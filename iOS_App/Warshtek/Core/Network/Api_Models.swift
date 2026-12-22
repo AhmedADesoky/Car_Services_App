@@ -144,7 +144,45 @@ struct MeResponse: Codable, Equatable {
     var features: [String] = []
     let stationName: String
     var locale: String = "en"
+    /// Trial / paid month: the app shows the banner, the "choose a plan" screen and the friendly lock screen from it.
+    var subscription: Subscription? = nil
+    /// 2-step verification: on/off and "totp" (authenticator app) or "email".
+    var mfaEnabled: Bool = false
+    var mfaMethod: String? = nil
 }
+
+struct SubscriptionPlan: Codable, Equatable { let code: String; let name: String; var nameAr: String? = nil }
+
+/// phase: trial = "active" | "grace" | "ended"; paid month = "active" | "due" | "grace" | "ended".
+struct SubscriptionPeriod: Codable, Equatable {
+    let phase: String
+    var endsAt: String? = nil
+    var paidUntil: String? = nil
+    var daysLeft: Int? = nil
+    var graceEndsAt: String? = nil
+}
+
+struct Subscription: Codable, Equatable {
+    let plan: SubscriptionPlan
+    var trial: SubscriptionPeriod? = nil
+    var paid: SubscriptionPeriod? = nil
+}
+
+/// "Forgot password?" (any role): a 6-digit code by SMS or email to the account; then the code + a new password.
+struct ForgotPasswordRequest: Codable, Equatable { let stationCode: String; let deviceId: String; let username: String; var channel: String = "sms" }
+struct ForgotPasswordSent: Codable, Equatable {
+    var sent: Bool = true
+    var channel: String = "sms"
+    var expiresInSeconds: Int = 600
+}
+extension ForgotPasswordSent {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        sent = try c.value(.sent, true); channel = try c.value(.channel, "sms"); expiresInSeconds = try c.value(.expiresInSeconds, 600)
+    }
+}
+struct ResetPasswordRequest: Codable, Equatable { let stationCode: String; let deviceId: String; let username: String; let code: String; let newPassword: String }
+struct ResetPasswordDone: Codable, Equatable { var reset: Bool = true }
 
 extension MeResponse {
     init(from decoder: Decoder) throws {
@@ -157,6 +195,9 @@ extension MeResponse {
         features = try c.value(.features, [])
         stationName = try c.required(.stationName)
         locale = try c.value(.locale, "en")
+        subscription = try c.optional(.subscription)
+        mfaEnabled = try c.value(.mfaEnabled, false)
+        mfaMethod = try c.optional(.mfaMethod)
     }
 }
 

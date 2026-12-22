@@ -1,0 +1,58 @@
+{
+  "id": "o-1",
+  "number": "SHW-0001",
+  "status": "ready",
+  "subtotalFils": 15000,
+  "taxFils": 0,
+  "totalFils": 15000,
+  "openedAt": "2026-12-14T06:10:00Z",
+  "version": 3,
+  "vehicle": {
+    "id": "v-1",
+    "plateKey": "12-34567",
+    "plateCode": "12",
+    "plateNumber": "34567"
+  },
+  "items": [
+    {
+      "id": "i-1",
+      "serviceId": "s-1",
+      "nameEn": "Oil change",
+      "nameAr": "تغيير زيت",
+      "qty": 1,
+      "unitPriceFils": 15000,
+      "lineTotalFils": 15000,
+      "status": "in_progress",
+      "running": true,
+      "workedSeconds": 600,
+      "version": 2
+    },
+    {
+      "id": "it-stay",
+      "serviceId": "svc-stay",
+      "nameEn": "Time at the station",
+      "qty": 1,
+      "unitPriceFils": 1000,
+      "lineTotalFils": 1000,
+      "kind": "stay_time",
+      "stayMinutes": 150,
+      "status": "done"
+    }
+  ],
+  "events": [
+    {
+      "kind": "opened",
+      "at": "2026-12-14T06:10:00Z"
+    }
+  ],
+  "carInAt": "2026-12-19T07:00:00.000Z",
+  "carOutAt": "2026-12-19T09:30:00.000Z",
+  "stationSeconds": 9000,
+  "repairSeconds": 5400,
+  "stay": {
+    "minutes": 150,
+    "hours": 2,
+    "hourlyFils": 500,
+    "amountFils": 1000
+  }
+}

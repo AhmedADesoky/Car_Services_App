@@ -78,7 +78,7 @@ export default function DataPage() {
   return (
     <>
       <Page_Header title="Data" subtitle="Anonymised plate and face pictures donated by stations to make the AI models stronger."
-        actions={<button className="btn btn-primary" disabled={busy === 'collect'} onClick={collect}><RefreshCw size={16} className={busy === 'collect' ? 'animate-spin' : ''} /> Collect new data</button>} />
+        actions={<button suppressHydrationWarning className="btn btn-primary" disabled={busy === 'collect'} onClick={collect}><RefreshCw size={16} className={busy === 'collect' ? 'animate-spin' : ''} /> Collect new data</button>} />
 
       <div className="panel mb-6 flex gap-3 p-4 text-sm text-fog">
         <ShieldCheck size={18} className="mt-0.5 shrink-0 text-teal" />
@@ -93,15 +93,15 @@ export default function DataPage() {
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
         {(['plate', 'liveness'] as Kind[]).map((k) => (
-          <button key={k} className={`btn ${kind === k ? 'btn-primary' : 'btn-ghost'}`} onClick={() => { setKind(k); setEdits({}); }}>{k === 'plate' ? 'Plates' : 'Faces (liveness)'}</button>
+          <button suppressHydrationWarning key={k} className={`btn ${kind === k ? 'btn-primary' : 'btn-ghost'}`} onClick={() => { setKind(k); setEdits({}); }}>{k === 'plate' ? 'Plates' : 'Faces (liveness)'}</button>
         ))}
         <span className="mx-2 h-6 w-px bg-line" />
         {(['new', 'accepted', 'rejected', 'all'] as Status[]).map((s) => (
-          <button key={s} className={`btn ${status === s ? 'btn-primary' : 'btn-ghost'}`} onClick={() => setStatus(s)}>{s === 'new' ? 'To review' : s[0].toUpperCase() + s.slice(1)}</button>
+          <button suppressHydrationWarning key={s} className={`btn ${status === s ? 'btn-primary' : 'btn-ghost'}`} onClick={() => setStatus(s)}>{s === 'new' ? 'To review' : s[0].toUpperCase() + s.slice(1)}</button>
         ))}
         <div className="ml-auto flex gap-2">
-          <button className="btn btn-ghost" disabled={busy === 'export' || !c?.accepted} onClick={() => download('new')}><Download size={16} /> Download new accepted</button>
-          <button className="btn btn-ghost" disabled={busy === 'export' || !c?.accepted} onClick={() => download('all')}>All accepted</button>
+          <button suppressHydrationWarning className="btn btn-ghost" disabled={busy === 'export' || !c?.accepted} onClick={() => download('new')}><Download size={16} /> Download new accepted</button>
+          <button suppressHydrationWarning className="btn btn-ghost" disabled={busy === 'export' || !c?.accepted} onClick={() => download('all')}>All accepted</button>
         </div>
       </div>
 
@@ -129,9 +129,9 @@ export default function DataPage() {
                 {s.kind === 'plate' ? (
                   <>
                     <div className="flex items-center gap-2">
-                      <input className="field h-9 font-mono" value={edits[s.id] ?? s.label.plateKey ?? ''} onChange={(e) => setEdits({ ...edits, [s.id]: e.target.value.trim() })} />
+                      <input suppressHydrationWarning className="field h-9 font-mono" value={edits[s.id] ?? s.label.plateKey ?? ''} onChange={(e) => setEdits({ ...edits, [s.id]: e.target.value.trim() })} />
                       {edits[s.id] && edits[s.id] !== s.label.plateKey && (
-                        <button className="btn btn-ghost h-9" disabled={busy === s.id || !/^[1-9][0-9]?-[0-9]{1,5}$/.test(edits[s.id])}
+                        <button suppressHydrationWarning className="btn btn-ghost h-9" disabled={busy === s.id || !/^[1-9][0-9]?-[0-9]{1,5}$/.test(edits[s.id])}
                           onClick={() => review(s, { plateKey: edits[s.id] })}>Save</button>
                       )}
                     </div>
@@ -141,11 +141,11 @@ export default function DataPage() {
                   <>
                     <div className="flex flex-wrap gap-1.5">
                       {(['live', 'spoof'] as const).map((v) => (
-                        <button key={v} className={`btn h-8 px-3 ${s.label.live === v ? 'btn-primary' : 'btn-ghost'}`} disabled={busy === s.id}
+                        <button suppressHydrationWarning key={v} className={`btn h-8 px-3 ${s.label.live === v ? 'btn-primary' : 'btn-ghost'}`} disabled={busy === s.id}
                           onClick={() => review(s, { live: v })}>{v === 'live' ? 'Real face' : 'Fake'}</button>
                       ))}
                       {s.label.live === 'spoof' && (
-                        <select className="field h-8 w-auto py-0" value={s.label.attack ?? 'other'} disabled={busy === s.id}
+                        <select suppressHydrationWarning className="field h-8 w-auto py-0" value={s.label.attack ?? 'other'} disabled={busy === s.id}
                           onChange={(e) => review(s, { attack: e.target.value })}>
                           {ATTACKS.map((a) => <option key={a} value={a}>{a}</option>)}
                         </select>
@@ -158,9 +158,9 @@ export default function DataPage() {
                   </>
                 )}
                 <div className="flex gap-2 pt-1">
-                  <button className="btn btn-primary h-9 flex-1" disabled={busy === s.id || s.status === 'accepted' || (s.kind === 'liveness' && s.label.live === 'unknown')}
+                  <button suppressHydrationWarning className="btn btn-primary h-9 flex-1" disabled={busy === s.id || s.status === 'accepted' || (s.kind === 'liveness' && s.label.live === 'unknown')}
                     onClick={() => review(s, { status: 'accepted' })}><Check size={15} /> Accept</button>
-                  <button className="btn btn-ghost h-9 flex-1" disabled={busy === s.id || s.status === 'rejected'} onClick={() => review(s, { status: 'rejected' })}><X size={15} /> Reject</button>
+                  <button suppressHydrationWarning className="btn btn-ghost h-9 flex-1" disabled={busy === s.id || s.status === 'rejected'} onClick={() => review(s, { status: 'rejected' })}><X size={15} /> Reject</button>
                 </div>
               </div>
             </motion.div>

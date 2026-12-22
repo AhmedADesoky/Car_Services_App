@@ -15,6 +15,7 @@ import * as argon2 from 'argon2';
 import { randomUUID } from 'crypto';
 import { Client } from 'pg';
 import request from 'supertest';
+import { activateLink } from '../Helpers/Account_Links';
 
 process.env.OUTBOX_RELAY = 'off';
 
@@ -33,6 +34,9 @@ describeDb('Phase 2: owner set-up, branches and workers', () => {
   let crypto: any; let totpCode: (s: string, step: number) => string; let currentStep: () => number;
   const stations: Array<{ id: string; code: string; ownerId: string; secret: string }> = [];
   const S = () => request(app.getHttpServer());
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const sent: any[] = []; let relay: any;
+  const relayOutbox = () => relay.drainOnce(20, A.id);
 
   async function createStation(label: string) {
     const { ROLE_PERMS } = await import('../../src/Common/Rbac/Default_Roles');
@@ -75,12 +79,13 @@ describeDb('Phase 2: owner set-up, branches and workers', () => {
     const { Crypto_Service } = await import('../../src/Common/Security/Crypto_Service');
     ({ totpCode, currentStep } = await import('../../src/Common/Security/Totp'));
     const { testMessageSink } = await import('../../src/Common/Messaging/Messaging');
-    testMessageSink.capture = () => undefined;
+    testMessageSink.capture = (m) => { sent.push(m); };
     app = (await Test.createTestingModule({ imports: [App_Module] }).compile()).createNestApplication();
     configureApp(app);
     app.useGlobalFilters(new Problem_Json_Filter());
     await app.init();
     crypto = app.get(Crypto_Service);
+    relay = app.get((await import('../../src/Common/Outbox/Outbox')).Outbox_Relay);
     const { migrationConfig } = await import('../../Database/Scripts/Db_Env');
     admin = new Client(migrationConfig());
     await admin.connect();
@@ -93,7 +98,7 @@ describeDb('Phase 2: owner set-up, branches and workers', () => {
         await admin.query('BEGIN');
         await admin.query(`SELECT set_config('app.tenant_id', $1, true)`, [s.id]);
         await admin.query(`SELECT app.erase_station_security_rows($1)`, [s.id]);
-        for (const t of ['refresh_tokens', 'login_attempts', 'devices', 'user_recovery_codes', 'user_roles', 'role_permissions', 'roles', 'users']) {
+        for (const t of ['refresh_tokens', 'login_attempts', 'devices', 'user_recovery_codes', 'owner_invitations', 'user_roles', 'role_permissions', 'roles', 'users']) {
           await admin.query(`DELETE FROM app.${t} WHERE tenant_id = $1`, [s.id]);
         }
         await admin.query(`DELETE FROM app.tenants WHERE id = $1`, [s.id]);
@@ -166,17 +171,32 @@ describeDb('Phase 2: owner set-up, branches and workers', () => {
     schedule: [{ weekday: 0, start: '08:00', end: '16:00' }, { weekday: 1, start: '08:00', end: '16:00' }],
   });
 
-  it('W2: adding a worker needs an Idempotency-Key; the temporary password is shown once', async () => {
+  it('W2: adding a worker needs an Idempotency-Key; an SMS activation link is sent, no password is shown', async () => {
     const noKey = await S().post('/v1/workers').set(owner).send(workerBody()).expect(400);
     expect(noKey.body.code).toBe('IDEMPOTENCY_KEY_REQUIRED');
     const k = key();
+    sent.length = 0;
     const res = await S().post('/v1/workers').set(owner).set(k).send(workerBody()).expect(201);
-    expect(res.body.temporaryPassword).toMatch(/^.{12}$/);
-    expect(res.body.worker).toMatchObject({ employeeCode: 'E-0001', status: 'active', mustChangePassword: true, roles: ['worker'] });
+    expect(res.body.temporaryPassword).toBeUndefined();
+    expect(res.body.invitation).toMatchObject({ sentBy: 'sms', purpose: 'activate' });
+    expect(res.body.worker).toMatchObject({ employeeCode: 'E-0001', status: 'invited', mustChangePassword: false, roles: ['worker'] });
     expect(res.body.worker.confidential).toEqual({ nationalId: '289010112345', payBase: 350.5, payHourly: null, commissionPct: null });
     expect(res.body.seats).toEqual({ used: 9, limit: 10 });
     workerId = res.body.worker.id;
-    workerTemp = res.body.temporaryPassword;
+    await relayOutbox();
+    const sms = sent.find((m) => m.channel === 'sms' && m.template === 'account_invitation');
+    expect(sms?.to).toBe('+96551234567');
+    expect(sms?.text).toContain(A.code);
+    expect(sms?.text).toContain(res.body.worker.username);
+    expect(sms?.text).toContain('/activate?token=');                          // the link, never a password
+    // before activation the account cannot sign in at all
+    const early = await S().post('/v1/auth/login').send({ stationCode: A.code, deviceId: await bind(A.code), username: res.body.worker.username, password: 'Anything-123!' });
+    expect(early.status).toBe(401);
+    workerTemp = await activateLink(S, res.body);
+    expect((await S().get(`/v1/workers/${workerId}`).set(owner).expect(200)).body.status).toBe('active');
+    // the link works once
+    const token = new URL(res.body.invitation.devLink).searchParams.get('token');
+    await S().post('/v1/public/invitations/activate').send({ token, password: `Again-${RUN}-Pass#9` }).expect(410);
     const replay = await S().post('/v1/workers').set(owner).set(k).send(workerBody()).expect(201);   // double tap: same person
     expect(replay.body.worker.id).toBe(workerId);
     const stored = await admin.query<{ national_id: Buffer; mobile: Buffer }>(`SELECT national_id, mobile FROM app.worker_profiles WHERE user_id = $1`, [workerId]);
@@ -186,15 +206,13 @@ describeDb('Phase 2: owner set-up, branches and workers', () => {
   let workerAuth: Record<string, string> = {};
   let workerDevice = '';
 
-  it('GATE: the worker signs in on a second phone, changes the password, gets a full session', async () => {
+  it('GATE: the worker signs in on a second phone with the password they chose and gets a full session', async () => {
     workerDevice = await bind(A.code);
     const username = (await S().get(`/v1/workers/${workerId}`).set(owner).expect(200)).body.username;
     const first = await S().post('/v1/auth/login').send({ stationCode: A.code, deviceId: workerDevice, username, password: workerTemp }).expect(200);
-    expect(first.body.setup).toEqual({ password: true, mfa: false, emailHint: null });
-    const changed = await S().post('/v1/auth/password').set({ Authorization: `Bearer ${first.body.accessToken}` })
-      .send({ currentPassword: workerTemp, newPassword: `Worker-${RUN}-Own#7` }).expect(200);
-    expect(changed.body.refreshToken).toBeTruthy();
-    workerAuth = { Authorization: `Bearer ${changed.body.accessToken}` };
+    expect(first.body.setup ?? null).toBeNull();                       // no forced password change: they chose it themselves
+    expect(first.body.refreshToken).toBeTruthy();
+    workerAuth = { Authorization: `Bearer ${first.body.accessToken}` };
     const me = await S().get('/v1/me/profile').set(workerAuth).expect(200);
     expect(me.body).toMatchObject({ id: workerId, hasWorkerProfile: true, phone: '+96551234567' });
     expect(me.body.confidential).toBeUndefined();                       // a worker never sees national ID / pay
@@ -227,10 +245,9 @@ describeDb('Phase 2: owner set-up, branches and workers', () => {
     expect(third.body.code).toBe('PLAN_LIMIT_REACHED');
 
     const mDevice = await bind(A.code);
-    const m1 = await S().post('/v1/auth/login').send({ stationCode: A.code, deviceId: mDevice, username: manager.body.worker.username, password: manager.body.temporaryPassword }).expect(200);
-    const m2 = await S().post('/v1/auth/password').set({ Authorization: `Bearer ${m1.body.accessToken}` })
-      .send({ currentPassword: manager.body.temporaryPassword, newPassword: `Manager-${RUN}-Own#7` }).expect(200);
-    const mAuth = { Authorization: `Bearer ${m2.body.accessToken}` };
+    const m1 = await S().post('/v1/auth/login').send({ stationCode: A.code, deviceId: mDevice, username: manager.body.worker.username,
+      password: await activateLink(S, manager.body) }).expect(200);
+    const mAuth = { Authorization: `Bearer ${m1.body.accessToken}` };
     const seen = await S().get(`/v1/workers/${workerId}`).set(mAuth).expect(200);
     expect(seen.body.confidential).toBeUndefined();
     expect((await S().patch(`/v1/workers/${workerId}`).set(mAuth).send({ payBase: 999 }).expect(403)).body.code).toBe('FIELD_NOT_ALLOWED');
@@ -304,15 +321,28 @@ describeDb('Phase 2: owner set-up, branches and workers', () => {
 
   /* ------------------------------------------------------------------------------- W5 / W6 */
 
-  it('W5: reset password ends the worker\'s sessions; suspend blocks sign-in; reactivate', async () => {
-    const reset = await S().post(`/v1/workers/${workerId}/reset-password`).set(owner).expect(200);
-    expect(reset.body.temporaryPassword).toHaveLength(12);
-    await S().get('/v1/me/profile').set(workerAuth).expect(401);
+  it('W5: a new-password link (manager never sees the password); using it ends the sessions; suspend; reactivate', async () => {
+    // email needs an address on the account first
+    expect((await S().post(`/v1/workers/${workerId}/reset-password`).set(owner).send({ by: 'email' }).expect(422)).body.code).toBe('EMAIL_MISSING');
+    const w = (await S().get(`/v1/workers/${workerId}`).set(owner).expect(200)).body;
+    await S().patch(`/v1/workers/${workerId}`).set(owner).set('If-Match', String(w.version)).send({ email: `karim.${RUN}@example.com` }).expect(200);
+    sent.length = 0;
+    const reset = await S().post(`/v1/workers/${workerId}/reset-password`).set(owner).send({ by: 'email' }).expect(200);
+    expect(reset.body).toMatchObject({ sentBy: 'email', purpose: 'reset' });
+    expect(reset.body.temporaryPassword).toBeUndefined();
+    await relayOutbox();
+    const mail = sent.find((m) => m.channel === 'email' && m.template === 'password_link');
+    expect(mail?.to).toBe(`karim.${RUN}@example.com`.toLowerCase());
+    expect(mail?.html).toContain('/activate?token=');
+    await S().get('/v1/me/profile').set(workerAuth).expect(200);                // the old password works until the link is used
+    const newPassword = await activateLink(S, reset.body);
+    await S().get('/v1/me/profile').set(workerAuth).expect(401);                // ...then every session ends
     await S().post(`/v1/workers/${workerId}/suspend`).set(owner).send({ reason: 'investigation' }).expect(200);
-    const username = (await S().get(`/v1/workers/${workerId}`).set(owner).expect(200)).body.username;
-    await S().post('/v1/auth/login').send({ stationCode: A.code, deviceId: workerDevice, username, password: reset.body.temporaryPassword }).expect(401);
+    const username = w.username;
+    await S().post('/v1/auth/login').send({ stationCode: A.code, deviceId: workerDevice, username, password: newPassword }).expect(401);
     await S().post(`/v1/workers/${workerId}/reactivate`).set(owner).expect(200);
-    await S().post('/v1/auth/login').send({ stationCode: A.code, deviceId: workerDevice, username, password: reset.body.temporaryPassword }).expect(200);
+    await S().post('/v1/auth/login').send({ stationCode: A.code, deviceId: workerDevice, username, password: workerTemp }).expect(401);
+    await S().post('/v1/auth/login').send({ stationCode: A.code, deviceId: workerDevice, username, password: newPassword }).expect(200);
   });
 
   it('W6: deactivate frees the seat, schedules face deletion and is audited', async () => {
@@ -321,9 +351,9 @@ describeDb('Phase 2: owner set-up, branches and workers', () => {
     expect(list.body.seats).toEqual({ used: 9, limit: 10 });
     const face = await admin.query<{ delete_after: Date | null }>(`SELECT delete_after FROM app.face_templates WHERE user_id = $1 AND revoked_at IS NULL`, [workerId]);
     expect(face.rows[0].delete_after).toBeTruthy();
-    const audit = await S().get('/v1/audit?limit=50').set(owner).expect(200);
+    const audit = await S().get('/v1/audit?limit=200').set(owner).expect(200);
     const actions = audit.body.items.map((i: { action: string }) => i.action);
-    expect(actions).toEqual(expect.arrayContaining(['worker.create', 'worker.update', 'worker.face_enrolled', 'worker.password_reset',
+    expect(actions).toEqual(expect.arrayContaining(['worker.create', 'worker.update', 'worker.face_enrolled', 'worker.password_link',
       'worker.suspend', 'worker.deactivate', 'branch.create', 'station.setup_complete']));
     expect((await S().get('/v1/audit/verify').set(owner).expect(200)).body.brokenAt).toBeNull();
   });

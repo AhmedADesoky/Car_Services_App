@@ -90,9 +90,13 @@ const en = {
   activate: {
     title: 'Activate your owner account', checking: 'Checking your link…', invalid: 'This link is invalid, already used or expired. Ask us to send a new one.',
     station: 'Station', username: 'Your username', password: 'Choose a password', confirm: 'Confirm password', passwordPh: 'Create a strong password', confirmPh: 'Type the same password again', submit: 'Activate my account',
-    rules: ['At least 10 characters', 'Mix of letters, numbers and symbols', 'Not your username'], mismatch: 'Passwords do not match',
+    rules: ['At least {n} characters', 'Mix of letters, numbers and symbols', 'Not your username'], mismatch: 'Passwords do not match',
     doneTitle: 'Your station is ready', doneText: 'Open the app on your phone, enter the station code and sign in with your username and new password. You will set up 2-step verification there.',
     code: 'Station code',
+    titleStaff: 'Activate your work account', titleReset: 'Choose a new password', submitReset: 'Save my new password',
+    privateNote: 'Only you will know this password. Your manager cannot see it.',
+    doneStaffTitle: 'Your account is ready', doneStaffText: 'Open the Warshtek app on the station phone, enter the station code and sign in with your username and new password.',
+    doneResetTitle: 'Password changed', doneResetText: 'Sign in again in the Warshtek app with your new password. You were signed out on every phone.',
   },
 };
 
@@ -188,9 +192,13 @@ const ar: Dictionary = {
   activate: {
     title: 'فعّل حساب المالك', checking: 'جارٍ التحقق من الرابط…', invalid: 'هذا الرابط غير صالح أو مستخدم أو منتهي. اطلب منا رابطاً جديداً.',
     station: 'المحطة', username: 'اسم المستخدم', password: 'اختر كلمة مرور', confirm: 'أكد كلمة المرور', passwordPh: 'أنشئ كلمة مرور قوية', confirmPh: 'اكتب كلمة المرور نفسها مرة أخرى', submit: 'فعّل حسابي',
-    rules: ['10 أحرف على الأقل', 'مزيج من حروف وأرقام ورموز', 'لا تحتوي على اسم المستخدم'], mismatch: 'كلمتا المرور غير متطابقتين',
+    rules: ['{n} أحرف على الأقل', 'مزيج من حروف وأرقام ورموز', 'لا تحتوي على اسم المستخدم'], mismatch: 'كلمتا المرور غير متطابقتين',
     doneTitle: 'محطتك جاهزة', doneText: 'افتح التطبيق على هاتفك، أدخل كود المحطة وسجّل الدخول باسم المستخدم وكلمة المرور الجديدة. ستفعّل التحقق بخطوتين هناك.',
     code: 'كود المحطة',
+    titleStaff: 'فعّل حساب العمل', titleReset: 'اختر كلمة مرور جديدة', submitReset: 'احفظ كلمة المرور الجديدة',
+    privateNote: 'كلمة المرور هذه لك وحدك، ولا يستطيع مديرك رؤيتها.',
+    doneStaffTitle: 'حسابك جاهز', doneStaffText: 'افتح تطبيق ورشتك على هاتف المحطة، أدخل كود المحطة وسجّل الدخول باسم المستخدم وكلمة المرور الجديدة.',
+    doneResetTitle: 'تم تغيير كلمة المرور', doneResetText: 'سجّل الدخول مجدداً في تطبيق ورشتك بكلمة المرور الجديدة. تم تسجيل خروجك من جميع الهواتف.',
   },
 };
 

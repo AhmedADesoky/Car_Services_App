@@ -187,6 +187,11 @@ fun ExcelScreen(nav: StationNav, repo: StationRepository) {
                 }, icon = if (pdf) Icons.Outlined.PictureAsPdf else Icons.Outlined.Download, enabled = !busy && (pdf || what != null))
             }
         }) {
+        if (access.can(Screen.Reports)) item {
+            GlassCard(padding = 8.dp, onClick = { nav.open(Screen.Reports) }) {
+                CarRow(Screen.Reports.title(), l("Financial statements, trial balance, journal - PDF, Excel or XBRL", "القوائم المالية وميزان المراجعة واليومية - PDF أو Excel أو XBRL"), icon = Icons.Outlined.PictureAsPdf, onClick = { nav.open(Screen.Reports) })
+            }
+        }
         item { SegmentedTabs(listOfNotNull(l("Excel", "Excel"), l("CSV", "CSV"), if (canPdf) l("Finance PDF", "PDF مالي") else null), format, { format = it }) }
         if (!pdf) item {
             CarDropdown(l("Data", "البيانات"), sets, what, { what = it }, { l(it.en, it.ar) }, icon = Icons.Outlined.TableView)
@@ -222,7 +227,9 @@ private fun auditText(e: AuditEntry): Pair<String, ImageVector> {
         a.contains("refund") -> Icons.AutoMirrored.Outlined.Undo
         else -> Icons.Outlined.Edit
     }
-    val nice = a.replace('_', ' ').split('.').joinToString(" · ") { it.replaceFirstChar(Char::uppercase) }
+    val t = e.text?.title
+    val nice = if (t != null && t.en.isNotBlank()) l(t.en, t.ar.ifBlank { t.en })
+        else a.replace('_', ' ').split('.').joinToString(" · ") { it.replaceFirstChar(Char::uppercase) }
     return nice to icon
 }
 
@@ -250,7 +257,20 @@ fun ActivityScreen(nav: StationNav, repo: StationRepository) {
         if (!loading && items.isEmpty() && error == null) item { EmptyHint(l("Nothing recorded yet.", "لا يوجد شيء مسجل بعد."), Icons.Outlined.Tune) }
         items(items, key = { it.seq }) { e ->
             val (text, icon) = auditText(e)
-            GlassCard(padding = 8.dp) { CarRow(text, "${e.actorName ?: l("System", "النظام")} · ${ago(e.at)}", icon = icon) }
+            GlassCard(padding = 8.dp) {
+                CarRow(text, "${e.actorName ?: l("System", "النظام")} · ${ago(e.at)}", icon = icon)
+                // details as plain "label: value" lines - never the raw JSON
+                e.text?.lines?.takeIf { it.isNotEmpty() }?.let { lines ->
+                    Column(Modifier.padding(start = 52.dp, end = 12.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        lines.forEach { line ->
+                            Row {
+                                Text(l(line.label.en, line.label.ar.ifBlank { line.label.en }) + ": ", color = CarColors.TextSecondary, style = MaterialTheme.typography.labelMedium)
+                                Text(l(line.value.en, line.value.ar.ifBlank { line.value.en }), color = CarColors.NavyInk, style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                    }
+                }
+            }
         }
         if (next != null) item { GhostButton(if (loading) l("Loading…", "جارٍ التحميل…") else l("Show older", "عرض الأقدم"), { if (!loading) scope.launch { load(true) } }, Modifier.fillMaxWidth()) }
     }
@@ -359,6 +379,8 @@ fun SettingsScreen(nav: StationNav, repo: StationRepository) {
                     ToggleRow(l("Ask for rating after payment", "طلب تقييم بعد الدفع"), null, Icons.Outlined.Tune, st.askRating) { if (!busy) save(SettingsPatch(askRating = it)) }
                 }
             }
+            item { SectionTitle(l("Time at the station", "مدة البقاء في المحطة")) }
+            item { StayPricingCard(st.stayPricing, busy) { patch -> save(patch) } }
             item { SectionTitle(l("Notifications for the team", "إشعارات الفريق")) }
             item {
                 GlassCard(padding = 8.dp) {
@@ -393,48 +415,7 @@ fun SettingsScreen(nav: StationNav, repo: StationRepository) {
     }
 }
 
-/* ========================================================================== S7 plan & usage */
-
-@Composable
-fun PlanScreen(nav: StationNav, repo: StationRepository) {
-    var p by remember { mutableStateOf<StationPlan?>(null) }
-    var error by remember { mutableStateOf<UiError?>(null) }
-    LaunchedEffect(Unit) { val r = repo.call { stationPlan() }; (r as? ApiResult.Success)?.value?.let { p = it }; error = r.error() }
-    CarPage(title = Screen.Plan.title(), onBack = nav::back) {
-        item { ErrorNote(error) }
-        val plan = p ?: return@CarPage
-        item {
-            NavyCard {
-                Text(l("Current plan", "الباقة الحالية"), color = CarColors.TealGlow, style = MaterialTheme.typography.labelMedium)
-                BigNumber(plan.plan.name, Color.White, 34)
-                Text(
-                    if (plan.totalMonthly > 0) l("%.3f %s / month".format(plan.totalMonthly, plan.plan.currency), "%.3f %s شهرياً".format(plan.totalMonthly, plan.plan.currency))
-                    else l("Status: ${plan.status}", "الحالة: ${plan.status}"),
-                    color = Color.White.copy(alpha = 0.6f))
-            }
-        }
-        item {
-            GlassCard {
-                UsageLine(l("Workers", "العمال"), plan.usage.workers)
-                UsageLine(l("Branches", "الفروع"), plan.usage.branches)
-                UsageLine(l("Plate scans this month", "مسح اللوحات هذا الشهر"), plan.usage.plateScansThisMonth)
-                KeyValue(l("Custom roles", "أدوار مخصصة"), if (plan.customRoles) l("Included", "متاحة") else l("Pro plan and above", "في باقة Pro وأعلى"))
-            }
-        }
-        item {
-            GlassCard {
-                Text(l("Your features", "مميزاتك"), style = MaterialTheme.typography.titleMedium, color = CarColors.NavyInk)
-                Spacer(Modifier.height(6.dp))
-                if (plan.features.isEmpty()) Text(l("Core features only.", "المميزات الأساسية فقط."), color = CarColors.TextSecondary)
-                plan.features.forEach { f ->
-                    KeyValue(l(f.nameEn, f.nameAr), if (f.priceMonthly > 0) "%.3f %s".format(f.priceMonthly, plan.plan.currency) else l("Included", "مشمولة"))
-                }
-            }
-        }
-        item { Text(l("To add a feature or change the plan, contact Warshtek support.", "لإضافة ميزة أو تغيير الباقة تواصل مع دعم ورشتك."), color = CarColors.TextSecondary, style = MaterialTheme.typography.bodyMedium) }
-    }
-}
-
+@Suppress("unused")
 @Composable
 private fun UsageLine(label: String, u: UsageCount) {
     val p = u.limit?.takeIf { it > 0 }?.let { u.used.toFloat() / it } ?: 0f

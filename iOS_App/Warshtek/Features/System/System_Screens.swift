@@ -68,6 +68,13 @@ struct Excel_Screen: View {
                        "المبالغ بالدينار بثلاث خانات عشرية. أرقام الهواتف مخفية إلا للمالك. كل تصدير يُسجل في سجل النشاط."))
                     .font(Car_Font.small).foregroundStyle(Car_Colors.textSecondary)
             }
+            if access.can(.reports) {
+                Glass_Card(padding: 8) {
+                    Car_Row(title: Screen.reports.title, subtitle: l("Financial statements (PDF, Excel, XBRL), trial balance, journal, orders with car times",
+                                                                     "القوائم المالية (PDF وExcel وXBRL) وميزان المراجعة واليومية والطلبات بأوقات السيارات"),
+                            systemImage: Screen.reports.info.icon) { nav.open(.reports) }
+                }
+            }
             Glass_Card(padding: 8) {
                 Car_Row(title: l("Import from Excel", "استيراد من Excel"), subtitle: l("Coming in a later update", "قريباً في تحديث لاحق"), systemImage: "square.and.arrow.down", showsChevron: false)
             }
@@ -127,6 +134,7 @@ private func auditText(_ e: AuditEntry) -> (String, String) {
     else if a.hasPrefix("data.") { icon = "arrow.down.doc" }
     else if a.contains("refund") { icon = "arrow.uturn.backward" }
     else { icon = "pencil" }
+    if let title = e.text?.title, !title.en.isEmpty { return (title.localized, icon) }
     let nice = a.replacingOccurrences(of: "_", with: " ").split(separator: ".").map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " · ")
     return (nice, icon)
 }
@@ -150,6 +158,18 @@ struct Activity_Screen: View {
                 let t = auditText(e)
                 Glass_Card(padding: 8) {
                     Car_Row(title: t.0, subtitle: "\(e.actorName ?? l("System", "النظام")) · \(ago(e.at))", systemImage: t.1, showsChevron: false)
+                    // details as plain "label: value" lines - never the raw JSON
+                    if let lines = e.text?.lines, !lines.isEmpty {
+                        VStack(alignment: .leading, spacing: 2) {
+                            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                                (Text(line.label.localized + ": ").foregroundStyle(Car_Colors.textSecondary)
+                                 + Text(line.value.localized).foregroundStyle(Car_Colors.navyInk))
+                                    .font(Car_Font.small)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.leading, 52).padding(.trailing, 12).padding(.bottom, 8)
+                    }
                 }
             }
             if next != nil {
@@ -276,6 +296,8 @@ struct Settings_Screen: View {
                     Toggle_Row(title: l("Plate model updates", "تحديثات نموذج اللوحات"), subtitle: l("New model ready, accuracy drop - to the owner", "نموذج جديد جاهز، انخفاض الدقة - للمالك"),
                                isOn: notify(st, \.aiModels), enabled: !busy)
                 }
+                Section_Title(text: l("Time at the station", "وقت بقاء السيارة"))
+                Stay_Pricing_Card(pricing: st.stayPricing, busy: busy) { v in Task { await save(SettingsPatch(stayPricing: v)) } }
                 Section_Title(text: l("Connections", "الاتصالات"))
                 Glass_Card(padding: 8) {
                     connection("WhatsApp Business", l("Receipts to customers", "إيصالات للعملاء"), "bubble.left.and.bubble.right",
@@ -429,60 +451,7 @@ struct Station_Logo_Card: View {
 
 /* ===================================================================== S7 plan & usage */
 
-struct Plan_Screen: View {
-    @Environment(App_State.self) private var app
-    @Environment(Station_Nav.self) private var nav
-    @State private var plan: StationPlan?
-    @State private var error: UiError?
-
-    var body: some View {
-        Car_Page(title: Screen.plan.title, onBack: { nav.back() }) {
-            if let error { Error_Note(text: error.text) }
-            if let p = plan {
-                Navy_Card {
-                    Text(l("Current plan", "الباقة الحالية")).font(Car_Font.label).foregroundStyle(Car_Colors.tealGlow)
-                    Text(p.plan.name).font(.system(size: 34, weight: .heavy))
-                    Text(p.totalMonthly > 0 ? l(String(format: "%.3f %@ / month", p.totalMonthly, p.plan.currency), String(format: "%.3f %@ شهرياً", p.totalMonthly, p.plan.currency))
-                         : l("Status: \(p.status)", "الحالة: \(p.status)"))
-                        .foregroundStyle(.white.opacity(0.6))
-                }
-                Glass_Card {
-                    usage(l("Workers", "العمال"), p.usage.workers)
-                    usage(l("Branches", "الفروع"), p.usage.branches)
-                    usage(l("Plate scans this month", "مسح اللوحات هذا الشهر"), p.usage.plateScansThisMonth)
-                    Key_Value(key: l("Custom roles", "أدوار مخصصة"), value: p.customRoles ? l("Included", "متاحة") : l("Pro plan and above", "في باقة Pro وأعلى"))
-                }
-                Glass_Card {
-                    Text(l("Your features", "مميزاتك")).font(Car_Font.headline).foregroundStyle(Car_Colors.navyInk)
-                    if p.features.isEmpty { Text(l("Core features only.", "المميزات الأساسية فقط.")).foregroundStyle(Car_Colors.textSecondary) }
-                    ForEach(p.features) { f in
-                        Key_Value(key: l(f.nameEn, f.nameAr), value: f.priceMonthly > 0 ? String(format: "%.3f %@", f.priceMonthly, p.plan.currency) : l("Included", "مشمولة"))
-                    }
-                }
-                Text(l("To add a feature or change the plan, contact Warshtek support.", "لإضافة ميزة أو تغيير الباقة تواصل مع دعم ورشتك."))
-                    .font(Car_Font.small).foregroundStyle(Car_Colors.textSecondary)
-            }
-        }
-        .task {
-            let r = await apiCall { try await app.api.stationPlan() }
-            if let v = r.value { plan = v }
-            error = r.error
-        }
-    }
-
-    private func usage(_ label: String, _ u: UsageCount) -> some View {
-        let p = u.limit.flatMap { $0 > 0 ? Double(u.used) / Double($0) : nil } ?? 0
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(label).foregroundStyle(Car_Colors.navyInk)
-                Spacer()
-                Text(u.limit.map { "\(u.used) / \($0)" } ?? l("\(u.used) · no limit", "\(u.used) · بلا حد")).font(Car_Font.label).foregroundStyle(Car_Colors.textSecondary)
-            }
-            if u.limit != nil { Meter_Bar(fraction: min(1, max(0, p)), color: p > 0.85 ? Car_Colors.orange : Car_Colors.teal) }
-        }
-        .padding(.vertical, 6)
-    }
-}
+// S7 plan & usage lives in Billing_Screens.swift (choose a plan, pay, invoices, usage).
 
 /* ===================================================================== S9 support access */
 

@@ -104,7 +104,8 @@ final class Model_Decoding_Tests: XCTestCase {
         XCTAssertEqual(w.employmentType, "full_time")
         XCTAssertEqual(w.assignedHoursPerDay, 8)
         let created = try Fixture.decode(WorkerCreated.self, "worker_created")
-        XCTAssertEqual(created.temporaryPassword, "Tmp-7KQ2-9XM4")
+        XCTAssertEqual(created.invitation.sentBy, "sms")
+        XCTAssertEqual(created.invitation.purpose, "activate", "missing purpose falls back to activate")
     }
 
     func testSystemModels() throws {
@@ -122,6 +123,8 @@ final class Model_Decoding_Tests: XCTestCase {
         XCTAssertNotNil(support.active)
         let audit = try Fixture.decode(AuditPage.self, "audit_page")
         XCTAssertEqual(audit.nextBeforeSeq, 41)
+        XCTAssertEqual(audit.items.first?.text?.title.en, "Refunded 5.000 KWD on receipt R-1042")
+        XCTAssertEqual(audit.items.first?.text?.lines.first?.label.ar, "السبب")
     }
 
     func testAiModels() throws {
@@ -158,5 +161,88 @@ final class Model_Decoding_Tests: XCTestCase {
         XCTAssertEqual(json?["challengeId"] as? String, "c-1")
         XCTAssertNil(json?["integrity"], "nil optionals are left out, like explicitNulls = false")
         XCTAssertEqual(FaceConsent.currentTextVersion, "face-consent-2026-11")
+    }
+
+    /* --------------------------------------------- subscription, billing, reports, car times, account links */
+
+    func testSubscriptionInMe() throws {
+        let me = try Fixture.decode(MeResponse.self, "me_trial")
+        XCTAssertEqual(me.subscription?.plan.code, "pro")
+        XCTAssertEqual(me.subscription?.trial?.phase, "active")
+        XCTAssertEqual(me.subscription?.trial?.daysLeft, 2)
+        XCTAssertNil(me.subscription?.paid)
+        XCTAssertTrue(me.mfaEnabled)
+        XCTAssertEqual(me.mfaMethod, "email")
+        let old = try Fixture.decode(MeResponse.self, "me")
+        XCTAssertNil(old.subscription, "an older server without subscription still decodes")
+        XCTAssertFalse(old.mfaEnabled)
+    }
+
+    func testBillingModels() throws {
+        let o = try Fixture.decode(BillingOverview.self, "billing_overview")
+        XCTAssertEqual(o.current.planCode, "free")
+        XCTAssertEqual(o.current.trial?.phase, "ended")
+        XCTAssertEqual(o.plans.count, 2)
+        XCTAssertEqual(o.plans[1].priceMonthlyFils, 35000)
+        XCTAssertTrue(o.plans[1].allows("fine_tune"))
+        XCTAssertFalse(o.plans[0].allows("fine_tune"))
+        XCTAssertEqual(o.features.first?.needsLimit, "fine_tune")
+        XCTAssertEqual(o.features.first?.descriptionEn, "", "missing description falls back to empty")
+        XCTAssertEqual(o.openInvoices.first?.lines.count, 2)
+        XCTAssertEqual(o.openInvoices.first?.currency, "KWD")
+        XCTAssertTrue(o.payment.practice)
+        XCTAssertEqual(o.currency, "KWD")
+
+        let list = try Fixture.decode(InvoiceList.self, "invoice_list")
+        XCTAssertEqual(list.items.first?.status, "paid")
+        XCTAssertEqual(list.items.first?.payments.first?.method, "knet")
+        XCTAssertNil(list.items.first?.payments.first?.last4, "no card digits for KNET")
+
+        let pay = try Fixture.decode(CheckoutPlanResult.self, "checkout_plan_result")
+        XCTAssertFalse(pay.switched)
+        XCTAssertEqual(pay.amountFils, 45000)
+        XCTAssertNotNil(pay.paymentUrl)
+    }
+
+    func testCarTimesAndStay() throws {
+        let o = try Fixture.decode(OrderDetail.self, "order_car_out")
+        XCTAssertEqual(o.stationSeconds, 9000)
+        XCTAssertEqual(o.repairSeconds, 5400)
+        XCTAssertEqual(o.stay?.amountFils, 1000)
+        XCTAssertEqual(o.items.last?.kind, "stay_time")
+        XCTAssertEqual(o.items.first?.kind, "service", "missing kind falls back to service")
+        let plain = try Fixture.decode(OrderDetail.self, "order_detail")
+        XCTAssertNil(plain.carInAt)
+        XCTAssertNil(plain.stay)
+
+        let st = try Fixture.decode(StationSettings.self, "station_settings_stay")
+        XCTAssertEqual(st.stayPricing, StayPricing(enabled: true, hourlyFils: 500, freeMinutes: 60))
+        let old = try Fixture.decode(StationSettings.self, "station_settings")
+        XCTAssertFalse(old.stayPricing.enabled)
+        XCTAssertEqual(old.stayPricing.freeMinutes, 60)
+    }
+
+    func testAccountLinkRequestsNeverCarryPasswords() throws {
+        let body = WorkerCreateRequest(fullNameEn: "Ali", phone: "+96551234567", branchIds: ["b-1"], primaryBranchId: "b-1", email: "ali@example.com", inviteBy: "email")
+        let json = try XCTUnwrap(jsonObject(try Api_Client.encoder.encode(body)))
+        XCTAssertEqual(json["inviteBy"] as? String, "email")
+        XCTAssertNil(json["password"])
+        let forgot = try XCTUnwrap(jsonObject(try Api_Client.encoder.encode(ForgotPasswordRequest(stationCode: "DEMO01", deviceId: "d-1", username: "ali", channel: "email"))))
+        XCTAssertEqual(forgot["channel"] as? String, "email")
+    }
+
+    @MainActor
+    func testBannerState() {
+        XCTAssertNil(Banner_State.from(nil))
+        let trial = Subscription(plan: SubscriptionPlan(code: "pro", name: "Pro"), trial: SubscriptionPeriod(phase: "active", daysLeft: 10))
+        XCTAssertEqual(Banner_State.from(trial)?.urgent, false)
+        let last = Subscription(plan: SubscriptionPlan(code: "pro", name: "Pro"), trial: SubscriptionPeriod(phase: "active", daysLeft: 2))
+        XCTAssertEqual(Banner_State.from(last)?.urgent, true)
+        let grace = Subscription(plan: SubscriptionPlan(code: "pro", name: "Pro"), trial: SubscriptionPeriod(phase: "grace", daysLeft: 0))
+        XCTAssertEqual(Banner_State.from(grace)?.urgent, true)
+        let paidOk = Subscription(plan: SubscriptionPlan(code: "pro", name: "Pro"), paid: SubscriptionPeriod(phase: "active", daysLeft: 20))
+        XCTAssertNil(Banner_State.from(paidOk), "nothing to show while the paid month is running")
+        let due = Subscription(plan: SubscriptionPlan(code: "pro", name: "Pro"), paid: SubscriptionPeriod(phase: "due", daysLeft: 5))
+        XCTAssertEqual(Banner_State.from(due)?.urgent, false)
     }
 }

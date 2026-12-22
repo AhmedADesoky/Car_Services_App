@@ -27,6 +27,13 @@ interface Car_Services_Api {
     @GET("auth/me")
     suspend fun me(): MeResponse
 
+    /** Forgot password (any role): a code by SMS or email; then the code + a new password. */
+    @POST("auth/password/forgot")
+    suspend fun forgotPassword(@Body body: ForgotPasswordRequest): ForgotPasswordSent
+
+    @POST("auth/password/reset")
+    suspend fun resetPassword(@Body body: ResetPasswordRequest): ResetPasswordDone
+
     /** Second sign-in step: 6-digit authenticator code or a recovery code. */
     @POST("auth/mfa/verify")
     suspend fun verifyMfa(@Body body: MfaVerifyRequest): LoginResponse
@@ -112,7 +119,7 @@ interface Car_Services_Api {
     suspend fun updateWorker(@Path("id") id: String, @Body body: WorkerPatchRequest, @Header("If-Match") version: String? = null): WorkerDetail
 
     @POST("workers/{id}/reset-password")
-    suspend fun resetWorkerPassword(@Path("id") id: String): TemporaryPassword
+    suspend fun resetWorkerPassword(@Path("id") id: String, @Body body: LinkRequest = LinkRequest()): AccountLinkSent
 
     @POST("workers/{id}/suspend")
     suspend fun suspendWorker(@Path("id") id: String, @Body body: ReasonRequest): WorkerDetail
@@ -458,6 +465,37 @@ interface Car_Services_Api {
     @GET("exports/{dataset}")
     suspend fun export(@Path("dataset") dataset: String, @Query("format") format: String = "xlsx", @Query("from") from: String? = null,
                        @Query("to") to: String? = null, @Query("lang") lang: String? = null): okhttp3.ResponseBody
+
+    /** Accounting reports: financial-statements (pdf | xlsx | xbrl), sales-summary, trial-balance, journal, payments, orders (pdf | xlsx). */
+    @retrofit2.http.Streaming
+    @GET("exports/reports/{report}")
+    suspend fun report(@Path("report") report: String, @Query("format") format: String, @Query("from") from: String,
+                       @Query("to") to: String, @Query("lang") lang: String? = null): okhttp3.ResponseBody
+
+    /* ---------------------------------------------------------------- subscription (owner) */
+
+    @GET("billing")
+    suspend fun billing(): BillingOverview
+
+    @POST("billing/checkout")
+    suspend fun checkoutPlan(@Body body: CheckoutPlanRequest): CheckoutPlanResult
+
+    @POST("billing/invoices/{id}/pay")
+    suspend fun payInvoice(@Path("id") id: String): CheckoutPlanResult
+
+    @POST("billing/payments/check")
+    suspend fun checkPayment(@Body body: PaymentCheckRequest): PaymentCheckResult
+
+    @GET("billing/invoices")
+    suspend fun invoices(): InvoiceList
+
+    @retrofit2.http.Streaming
+    @GET("billing/invoices/{id}/pdf")
+    suspend fun invoicePdf(@Path("id") id: String, @Query("lang") lang: String? = null): okhttp3.ResponseBody
+
+    /** The second plate scan when the car leaves: records car-out (and marks the order ready if every job is done). */
+    @POST("orders/{id}/car-out")
+    suspend fun carOut(@Path("id") id: String, @Body body: CarOutRequest): OrderDetail
 
     @retrofit2.http.Streaming
     @GET("exports/finance-summary.pdf")

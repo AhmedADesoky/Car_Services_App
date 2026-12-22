@@ -20,6 +20,7 @@ Run locally (from this folder):
 ```powershell
 python -m venv .venv; .venv\Scripts\pip install -r Requirements.txt
 $env:INFERENCE_KEY = "<same value as INFERENCE_KEY in Backend/.env>"
+$env:LIVENESS_APPROVED_VERSION = "2.0.0-kw"   # approved for the test phase
 .venv\Scripts\python -m uvicorn Inference_Main:app --host 127.0.0.1 --port 8090
 ```
 
@@ -29,7 +30,12 @@ Face check-in: the newest `face_package_*` and `liveness_package_*` folders are 
 `LIVENESS_PACKAGE_DIR`). The liveness model in use is **2.0.0-kw**. Its model card says `release_ready: false` (real faces
 in poor light are still refused too often); to approve it for real use anyway, set
 `$env:LIVENESS_APPROVED_VERSION = "2.0.0-kw"` before starting. `/health` then shows `livenessApproved: true` and the app
-stops labelling the check "pilot". Keep the head-turn challenge on: on its own the passive model let a still photo through.
+stops labelling the check "pilot". **Liveness 2.0.0-kw is approved for the test phase (21 Dec 2026)**: `Deploy/Inference_Compose.yml` sets it by default; for a local run set the variable yourself. Keep the head-turn challenge on: on its own the passive model let a still photo through.
+
+Liveness 2.1 (`Liveness_Full_Pipeline_Kaggle`, train on Kaggle) brings a `light_normalisation` block in its model card:
+the service then brightens a dark frame with the card's gamma rule before cutting the model crops (the brightness / blur
+gates still read the raw frame). 2.0 cards have no such block and are scored exactly as before. A 2.1 package needs its
+own sign-off: `$env:LIVENESS_APPROVED_VERSION = "2.1.0-kw"` (the 2.0 approval does not carry over).
 
 Per-station models (phase 9): also set `BACKEND_URL` (e.g. `http://127.0.0.1:3000/v1`, private network) and optionally
 `PLATE_PACKAGES_ROOT` (default: a folder in the system temp directory).

@@ -81,7 +81,7 @@ export function Modal({ open, onClose, title, children, wide = false }: { open: 
             transition={{ type: 'spring', stiffness: 380, damping: 32 }} onMouseDown={(e) => e.stopPropagation()}>
             <div className="mb-4 flex items-center justify-between">
               <h2 className="font-display text-xl font-bold text-white">{title}</h2>
-              <button className="rounded-lg p-2 text-mist hover:bg-white/5 hover:text-white" onClick={onClose} aria-label="Close"><X size={18} /></button>
+              <button suppressHydrationWarning className="rounded-lg p-2 text-mist hover:bg-white/5 hover:text-white" onClick={onClose} aria-label="Close"><X size={18} /></button>
             </div>
             {children}
           </motion.div>

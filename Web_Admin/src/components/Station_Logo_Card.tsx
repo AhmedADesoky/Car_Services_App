@@ -96,15 +96,15 @@ export function Station_Logo_Card({ stationId, name, url, canEdit, onChanged, on
             <>
               <p className="text-fog">{drag ? 'Drop to upload' : 'Drag an image here, or'}</p>
               <div className="mt-2 flex flex-wrap gap-2">
-                <button className="btn btn-ghost" disabled={busy} onClick={() => input.current?.click()}>{url ? <Upload size={16} /> : <ImagePlus size={16} />} {url ? 'Replace' : 'Choose image'}</button>
-                {url && <button className="btn btn-danger" disabled={busy} onClick={() => void remove()}><Trash2 size={16} /> Remove</button>}
+                <button suppressHydrationWarning className="btn btn-ghost" disabled={busy} onClick={() => input.current?.click()}>{url ? <Upload size={16} /> : <ImagePlus size={16} />} {url ? 'Replace' : 'Choose image'}</button>
+                {url && <button suppressHydrationWarning className="btn btn-danger" disabled={busy} onClick={() => void remove()}><Trash2 size={16} /> Remove</button>}
               </div>
               <p className="mt-2 text-xs text-mist">Square works best. It is cropped to a square and saved at 512 px.</p>
             </>
           ) : <p className="text-mist">{url ? 'Logo set.' : 'No logo yet: the apps show the station initials.'}</p>}
         </div>
       </div>
-      <input ref={input} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = ''; }} />
+      <input suppressHydrationWarning ref={input} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = ''; }} />
     </section>
   );
 }

@@ -75,6 +75,9 @@ data class OrderItem(
     val note: String? = null,
     val version: Int = 0,
     val outcomes: List<PartOutcome> = emptyList(),
+    /** "service", or "stay_time" = the automatic time-at-station line (never edited by hand). */
+    val kind: String = "service",
+    val stayMinutes: Int? = null,
 )
 
 @Serializable
@@ -109,7 +112,19 @@ data class OrderDetail(
     val events: List<OrderEvent> = emptyList(),
     val serverTime: String? = null,
     val permissions: OrderPermissions = OrderPermissions(),
+    /** Car in = the plate scan that opened the order; car out = the second scan when it leaves. */
+    val carInAt: String? = null,
+    val carOutAt: String? = null,
+    val stationSeconds: Long? = null,
+    val repairSeconds: Long? = null,
+    val stay: StayCharge? = null,
 )
+
+@Serializable
+data class StayCharge(val minutes: Int = 0, val hours: Int = 0, val hourlyFils: Long = 0, val amountFils: Long = 0)
+
+@Serializable
+data class CarOutRequest(val scanId: String? = null)
 
 @Serializable
 data class ItemInput(val serviceId: String, val qty: Int? = null, val assigneeId: String? = null)

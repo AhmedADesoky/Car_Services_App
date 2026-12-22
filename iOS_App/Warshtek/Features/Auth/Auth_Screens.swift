@@ -91,7 +91,7 @@ struct Login_Screen: View {
             }
             .padding(22)
         }
-        .alert(tr("forgot_password"), isPresented: $showForgot) { Button(tr("done"), role: .cancel) {} } message: { Text(tr("forgot_password_help")) }
+        .sheet(isPresented: $showForgot) { Forgot_Password_Sheet(username: vm.username) }
         .confirmationDialog(tr("change_station"), isPresented: $confirmChange, titleVisibility: .visible) {
             Button(tr("change_station"), role: .destructive) { vm.changeStation() }
             Button(tr("cancel"), role: .cancel) {}
@@ -301,5 +301,87 @@ struct Aurora_Background: View {
             Circle().fill(Car_Colors.blueLight.opacity(0.55)).frame(width: 300).blur(radius: 90).offset(x: 150, y: 320)
         }
         .ignoresSafeArea()
+    }
+}
+
+/* ===================================================================== forgot password (any role) */
+
+/// "Forgot password?": a 6-digit code by SMS or email to the account (only on a phone bound to the station), then the
+/// code + a new password. The answer is the same whether or not the account exists.
+struct Forgot_Password_Sheet: View {
+    @Environment(App_State.self) private var app
+    @Environment(\.dismiss) private var dismiss
+    @State var username: String
+    @State private var channel = "sms"
+    @State private var sent: ForgotPasswordSent?
+    @State private var code = ""
+    @State private var password = ""
+    @State private var again = ""
+    @State private var busy = false
+    @State private var error: UiError?
+    @State private var done = false
+
+    private var strong: Bool {
+        password.count >= 10 && password.contains(where: \.isLetter) && password.contains(where: \.isNumber) && password.contains(where: { !$0.isLetter && !$0.isNumber })
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    if done {
+                        Info_Note(text: l("Password changed. Sign in with the new password.", "تم تغيير كلمة المرور. سجّل الدخول بكلمة المرور الجديدة."), systemImage: "checkmark.circle.fill")
+                        Car_Button(title: l("Back to sign in", "العودة لتسجيل الدخول")) { dismiss() }
+                    } else if sent == nil {
+                        Text(l("We send a 6-digit code to the mobile or email saved on your account.", "سنرسل رمزاً من ٦ أرقام إلى الهاتف أو البريد المسجل في حسابك."))
+                            .font(Car_Font.body).foregroundStyle(Car_Colors.textSecondary)
+                        Soft_Field(label: tr("username"), text: $username, placeholder: l("e.g. karim.adel", "مثال: karim.adel"))
+                        Segmented_Tabs(options: [("sms", l("SMS", "رسالة نصية")), ("email", l("Email", "البريد"))], selection: $channel)
+                        if let error { Error_Note(text: error.text) }
+                        Car_Button(title: l("Send code", "أرسل الرمز"), systemImage: "paperplane", busy: busy, enabled: !username.trimmingCharacters(in: .whitespaces).isEmpty) {
+                            Task { await send() }
+                        }
+                    } else {
+                        Info_Note(text: channel == "email" ? l("If the account has an email, a code was sent to it. It expires in 10 minutes.", "إذا كان للحساب بريد فقد أُرسل الرمز إليه. ينتهي خلال ١٠ دقائق.")
+                                                            : l("If the account has a mobile number, a code was sent to it. It expires in 10 minutes.", "إذا كان للحساب رقم هاتف فقد أُرسل الرمز إليه. ينتهي خلال ١٠ دقائق."))
+                        Soft_Field(label: l("6-digit code", "الرمز المكوّن من ٦ أرقام"), text: Binding(get: { code }, set: { code = String(Plate_Key.toWesternDigits($0).filter(\.isNumber).prefix(6)) }),
+                                   placeholder: "123456", keyboard: .numberPad)
+                        Soft_Field(label: l("New password", "كلمة المرور الجديدة"), text: $password, secure: true,
+                                   hint: l("10+ characters with letters, numbers and a symbol", "١٠ أحرف فأكثر مع حروف وأرقام ورمز"))
+                        Soft_Field(label: l("New password again", "كلمة المرور الجديدة مرة أخرى"), text: $again, secure: true,
+                                   error: !again.isEmpty && again != password ? Ui_Error_Text.text(code: "PASSWORD_MISMATCH", detail: nil, arabic: Language_State.shared.isArabic) : nil)
+                        if let error { Error_Note(text: error.text) }
+                        Car_Button(title: l("Change password", "تغيير كلمة المرور"), systemImage: "key", busy: busy, enabled: code.count == 6 && strong && password == again) {
+                            Task { await reset() }
+                        }
+                        Ghost_Button(title: l("Send a new code", "أرسل رمزاً جديداً")) { sent = nil; code = "" }
+                    }
+                }
+                .padding(22)
+            }
+            .navigationTitle(tr("forgot_password"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(tr("cancel")) { dismiss() } } }
+        }
+    }
+
+    private func send() async {
+        guard let station = app.session.stationCode, let device = app.session.deviceId else { error = UiError(code: "DEVICE_NOT_BOUND"); return }
+        busy = true; error = nil
+        let body = ForgotPasswordRequest(stationCode: station, deviceId: device, username: username.trimmingCharacters(in: .whitespaces).lowercased(), channel: channel)
+        let r = await apiCall { try await app.api.forgotPassword(body) }
+        busy = false
+        sent = r.value
+        error = r.error
+    }
+
+    private func reset() async {
+        guard let station = app.session.stationCode, let device = app.session.deviceId else { error = UiError(code: "DEVICE_NOT_BOUND"); return }
+        busy = true; error = nil
+        let body = ResetPasswordRequest(stationCode: station, deviceId: device, username: username.trimmingCharacters(in: .whitespaces).lowercased(), code: code, newPassword: password)
+        let r = await apiCall { try await app.api.resetPassword(body) }
+        busy = false
+        done = r.value != nil
+        error = r.error
     }
 }

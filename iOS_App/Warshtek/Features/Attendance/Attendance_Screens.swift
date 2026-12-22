@@ -1,5 +1,6 @@
 import SwiftUI
 import AVFoundation
+import ImageIO
 
 /*
  * Attendance on the phone (screens 03-06 + 17). The phone only collects: 5 upright front-camera frames (frontal ->
@@ -20,12 +21,15 @@ struct Face_Window: View {
     let session: AVCaptureSession
     let progress: Double
     let tint: Color
+    /// Where the round camera window is on screen (global coordinates) - used by the screen light.
+    var onCircle: ((CGRect) -> Void)? = nil
     var body: some View {
         ZStack {
             Ring_Progress(fraction: progress, lineWidth: 6, color: tint)
             Camera_Preview(session: session)
                 .clipShape(Circle())
                 .overlay(Circle().stroke(.white, lineWidth: 2))
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { onCircle?($0) }
                 .padding(14)
         }
         .aspectRatio(1, contentMode: .fit)
@@ -49,6 +53,75 @@ struct Scan_Chip: View {
     }
 }
 
+/* ===================================================================== screen light */
+
+/// Below this mean brightness (0-255) of the middle of a frame the room is too dark for the liveness check:
+/// the screen lights the face (white screen + full brightness) for the capture burst.
+let darkRoomLuma = 70.0
+
+/// Mean brightness (0-255) of the middle 40 % of a JPEG frame, where the face is.
+func centreLuma(_ jpeg: Data) -> Double {
+    guard let src = CGImageSourceCreateWithData(jpeg as CFData, nil),
+          let img = CGImageSourceCreateThumbnailAtIndex(src, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                                                                  kCGImageSourceThumbnailMaxPixelSize: 64] as CFDictionary)
+    else { return 255 }
+    let w = img.width, h = img.height
+    var px = [UInt8](repeating: 0, count: w * h * 4)
+    guard let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                              space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+    else { return 255 }
+    ctx.draw(img, in: CGRect(x: 0, y: 0, width: w, height: h))
+    var sum = 0.0, n = 0.0
+    for y in (h * 3 / 10)..<max(h * 3 / 10 + 1, h * 7 / 10) {
+        for x in (w * 3 / 10)..<max(w * 3 / 10 + 1, w * 7 / 10) {
+            let i = (y * w + x) * 4
+            sum += 0.299 * Double(px[i]) + 0.587 * Double(px[i + 1]) + 0.114 * Double(px[i + 2]); n += 1
+        }
+    }
+    return n > 0 ? sum / n : 255
+}
+
+/// Full screen brightness while the light is on; the previous brightness is given back afterwards.
+@MainActor
+final class Screen_Brightness {
+    private var saved: CGFloat?
+    private var screen: UIScreen? { (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.screen }
+    func on() { guard let screen, saved == nil else { return }; saved = screen.brightness; screen.brightness = 1 }
+    func off() { if let saved, let screen { screen.brightness = saved }; saved = nil }
+}
+
+/// White screen with a round hole over the camera window, so the phone's screen lights the face in a dark room.
+struct Screen_Light: View {
+    let hole: CGRect
+    let prompt: String
+    var body: some View {
+        GeometryReader { g in
+            let origin = g.frame(in: .global).origin
+            ZStack {
+                Color.white
+                    .mask {
+                        ZStack {
+                            Rectangle()
+                            Circle().frame(width: hole.width, height: hole.height)
+                                .position(x: hole.midX - origin.x, y: hole.midY - origin.y)
+                                .blendMode(.destinationOut)
+                        }
+                        .compositingGroup()
+                    }
+                VStack(spacing: 6) {
+                    Spacer()
+                    Text(prompt).font(Car_Font.headline).foregroundStyle(Car_Colors.navyInk).multilineTextAlignment(.center)
+                    Text(l("Low light: the screen is lighting your face", "إضاءة منخفضة: الشاشة تضيء وجهك"))
+                        .font(Car_Font.small).foregroundStyle(Car_Colors.textSecondary).multilineTextAlignment(.center)
+                }
+                .padding(.horizontal, 24).padding(.bottom, 120)
+            }
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(true)
+    }
+}
+
 /* ===================================================================== 03 check-in / out */
 
 private enum Check_Stage: Int, Comparable {
@@ -66,6 +139,9 @@ struct Check_In_Screen: View {
     @State private var direction = "left"
     @State private var error: UiError?
     @State private var granted = false
+    @State private var light = false                 // screen light on (dark room)
+    @State private var hole: CGRect = .zero
+    @State private var brightness = Screen_Brightness()
 
     private var kind: String { me?.checkedIn == true ? "out" : "in" }
 
@@ -92,7 +168,8 @@ struct Check_In_Screen: View {
             }
             .frame(maxWidth: .infinity)
             if let error { Error_Note(text: error.text) }
-            if granted { Face_Window(session: camera.session, progress: progress, tint: stage == .turn ? Car_Colors.amber : Car_Colors.teal) }
+            if granted { Face_Window(session: camera.session, progress: progress, tint: stage == .turn ? Car_Colors.amber : Car_Colors.teal,
+                                     onCircle: { hole = $0 }) }
             HStack(spacing: 8) {
                 if stage == .turn {
                     // "your left" on a mirrored selfie preview is the screen's left
@@ -138,7 +215,8 @@ struct Check_In_Screen: View {
             me = r.value
             error = r.error
         }
-        .onDisappear { camera.stop() }
+        .overlay { if light { Screen_Light(hole: hole, prompt: prompt) } }
+        .onDisappear { camera.stop(); brightness.off() }
     }
 
     private func run() async {
@@ -152,9 +230,15 @@ struct Check_In_Screen: View {
         var frames: [Data] = []
         func take() async { if let shot = await faceShot(camera) { frames.append(shot) } }
         func wait(_ ms: UInt64) async { try? await Task.sleep(nanoseconds: ms * 1_000_000) }
-        stage = .look; await wait(900); await take(); await wait(250); await take()
+        stage = .look
+        // dark room: light the face with the screen for the whole burst (the camera needs ~0.5 s to adjust)
+        if let probe = await faceShot(camera), centreLuma(probe) < darkRoomLuma {
+            light = true; brightness.on(); await wait(500)
+        }
+        await wait(600); await take(); await wait(250); await take()
         stage = .turn; await wait(1600); await take()
         stage = .back; await wait(1300); await take(); await wait(250); await take()
+        if light { light = false; brightness.off() }
         if frames.count < 3 { error = UiError(code: "CAMERA_UNAVAILABLE"); stage = .ready; return }
         stage = .sending
         let meta = CheckMeta(challengeId: challenge.challengeId, nonce: challenge.nonce, location: fix,

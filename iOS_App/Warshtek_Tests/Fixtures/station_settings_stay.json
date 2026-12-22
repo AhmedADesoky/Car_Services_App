@@ -1,0 +1,27 @@
+{
+  "receiptLogo": true,
+  "askRating": false,
+  "notify": {
+    "orderReady": true,
+    "lateCheckIn": true,
+    "refunds": true,
+    "drawerReminder": false,
+    "aiModels": true
+  },
+  "version": 3,
+  "whatsapp": {
+    "configured": false
+  },
+  "knet": {
+    "mode": "manual_reference"
+  },
+  "push": {
+    "android": true,
+    "ios": false
+  },
+  "stayPricing": {
+    "enabled": true,
+    "hourlyFils": 500,
+    "freeMinutes": 60
+  }
+}

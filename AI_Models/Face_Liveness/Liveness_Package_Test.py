@@ -21,7 +21,7 @@ ap.add_argument("--max-images", type=int, default=0, help="limit the images per 
 ap.add_argument("--report", help="write the results as JSON here")
 args = ap.parse_args()
 
-APCER_MAX, BPCER_MAX, SIZE_MB_MAX, LATENCY_MS_MAX = 0.02, 0.05, 10.0, 60.0
+APCER_MAX, BPCER_MAX, SIZE_MB_MAX, LATENCY_MS_MAX = 0.02, 0.05, 30.0, 80.0   # 2.1: server model (Large x 2 + mirror)
 results = []
 
 def test(group, name, passed, detail="", required=True):

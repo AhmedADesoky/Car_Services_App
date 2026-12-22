@@ -47,8 +47,12 @@ const Create_Schema = z.object({
   roleId: z.string().uuid().optional(),
   username: z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9._-]{2,39}$/).optional(),
   schedule: z.array(Shift).max(21).optional(),
+  // the activation link goes by SMS (default) or email; the person chooses their own password
+  email: z.string().trim().toLowerCase().email().max(254).optional(),
+  inviteBy: z.enum(['sms', 'email']).optional(),
 }).strict();
-const Update_Schema = z.object(Worker_Fields).partial().strict();
+const Update_Schema = z.object({ ...Worker_Fields, email: z.string().trim().toLowerCase().email().max(254).optional() }).partial().strict();
+const Link_Schema = z.object({ by: z.enum(['sms', 'email']).optional() }).strict();
 const Branches_Schema = z.object({ branchIds: z.array(z.string().uuid()).min(1).max(20), primaryBranchId: z.string().uuid() }).strict();
 const Schedule_Schema = z.object({ entries: z.array(Shift).max(21), immediate: z.boolean().default(false) }).strict();
 const Reason_Schema = z.object({ reason: z.string().trim().min(3).max(300).optional() }).strict();
@@ -77,7 +81,8 @@ const Face_Schema = z.object({
 const Face_Frames_Meta = z.object({
   consent: z.object({ accepted: z.literal(true), textVersion: z.string().max(40), method: z.enum(['in_app_signature', 'paper_form']) }).strict(),
 }).strict();
-const Me_Schema = z.object({ phone: Phone.optional(), whatsapp: Phone.optional(), emergencyContact: Emergency.optional(), locale: z.enum(['ar', 'en']).optional() }).strict();
+const Me_Schema = z.object({ phone: Phone.optional(), whatsapp: Phone.optional(), emergencyContact: Emergency.optional(), locale: z.enum(['ar', 'en']).optional(),
+  email: z.string().trim().toLowerCase().email().max(254).optional() }).strict();
 
 /** Worker lifecycle (W1-W7) and face enrolment (W4). Ids of another station are simply not found (404). */
 @Controller()
@@ -130,10 +135,27 @@ export class Workers_Controller {
     return this.db.inCurrentTenant((db) => this.workers.setSchedule(db, id, input.entries, input.immediate));
   }
 
-  /** POST /v1/workers/{id}/reset-password - W5: temporary password shown once; all sessions end. */
+  /**
+   * POST /v1/workers/{id}/reset-password {by?: 'sms'|'email'} - W5: sends the person a one-time link to choose a new
+   * password (or a fresh activation link if the account was never activated). Nobody else sees the password.
+   */
   @Post('workers/:id/reset-password') @Requires('workers.update') @HttpCode(200)
-  resetPassword(@Param('id', ParseUUIDPipe) id: string) {
-    return this.db.inCurrentTenant((db) => this.workers.resetPassword(db, id));
+  resetPassword(@Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    const input = parseBody(Link_Schema, body ?? {});
+    return this.db.inCurrentTenant((db) => this.workers.resetPassword(db, id, input.by));
+  }
+
+  /** POST /v1/workers/{id}/invitation {by?} - send the activation link again (same as reset-password for an invited account). */
+  @Post('workers/:id/invitation') @Requires('workers.update') @HttpCode(200)
+  resendInvitation(@Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    const input = parseBody(Link_Schema, body ?? {});
+    return this.db.inCurrentTenant((db) => this.workers.resetPassword(db, id, input.by));
+  }
+
+  /** GET /v1/workers/{id}/invitation - newest link: sent by, when, pending / used / expired. */
+  @Get('workers/:id/invitation') @Requires('workers.view')
+  invitation(@Param('id', ParseUUIDPipe) id: string) {
+    return this.db.inCurrentTenant((db) => this.workers.invitationStatus(db, id));
   }
 
   @Post('workers/:id/suspend') @Requires('workers.update') @HttpCode(200)

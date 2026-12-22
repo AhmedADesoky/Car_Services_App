@@ -123,6 +123,9 @@ struct OrderItem: Codable, Equatable, Identifiable {
     var note: String? = nil
     var version: Int = 0
     var outcomes: [PartOutcome] = []
+    /// "service", or "stay_time" = the automatic time-at-station line (never edited by hand).
+    var kind: String = "service"
+    var stayMinutes: Int? = nil
 }
 
 extension OrderItem {
@@ -147,6 +150,8 @@ extension OrderItem {
         note = try c.optional(.note)
         version = try c.value(.version, 0)
         outcomes = try c.value(.outcomes, [])
+        kind = try c.value(.kind, "service")
+        stayMinutes = try c.optional(.stayMinutes)
     }
 }
 
@@ -193,6 +198,12 @@ struct OrderDetail: Codable, Equatable, Identifiable {
     var events: [OrderEvent] = []
     var serverTime: String? = nil
     var permissions: OrderPermissions = OrderPermissions()
+    /// Car in = the plate scan that opened the order; car out = the second scan when it leaves.
+    var carInAt: String? = nil
+    var carOutAt: String? = nil
+    var stationSeconds: Int? = nil
+    var repairSeconds: Int? = nil
+    var stay: StayCharge? = nil
 }
 
 extension OrderDetail {
@@ -222,8 +233,22 @@ extension OrderDetail {
         events = try c.value(.events, [])
         serverTime = try c.optional(.serverTime)
         permissions = try c.value(.permissions, OrderPermissions())
+        carInAt = try c.optional(.carInAt)
+        carOutAt = try c.optional(.carOutAt)
+        stationSeconds = try c.optional(.stationSeconds)
+        repairSeconds = try c.optional(.repairSeconds)
+        stay = try c.optional(.stay)
     }
 }
+
+struct StayCharge: Codable, Equatable {
+    var minutes: Int = 0
+    var hours: Int = 0
+    var hourlyFils: Int = 0
+    var amountFils: Int = 0
+}
+
+struct CarOutRequest: Codable, Equatable { var scanId: String? = nil }
 
 struct ItemInput: Codable, Equatable {
     let serviceId: String

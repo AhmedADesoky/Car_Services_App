@@ -8,6 +8,7 @@
  *   support        one active grant at a time, revocable, audited, owner-only
  *   audit          category filter
  */
+import { activateLink } from '../Helpers/Account_Links';
 import 'dotenv/config';
 import 'reflect-metadata';
 import { INestApplication } from '@nestjs/common';
@@ -109,9 +110,9 @@ describeDb('Phase 8: notifications, exports, settings, plan, support access', ()
     const device = (await admin.query<{ id: string }>(
       `INSERT INTO app.devices (tenant_id, platform, model, os_version, app_version) VALUES ($1,'android',$2,'14','test') RETURNING id`,
       [A.id, `jest-${phone}`])).rows[0].id;
-    const first = await S().post('/v1/auth/login').send({ stationCode: A.code, deviceId: device, username: created.body.worker.username, password: created.body.temporaryPassword }).expect(200);
+    const first = await S().post('/v1/auth/login').send({ stationCode: A.code, deviceId: device, username: created.body.worker.username, password: (await activateLink(S, created.body)) }).expect(200);
     const changed = await S().post('/v1/auth/password').set({ Authorization: `Bearer ${first.body.accessToken}` })
-      .send({ currentPassword: created.body.temporaryPassword, newPassword: `${title.replace(/ /g, '')}-${RUN}-Own#7` }).expect(200);
+      .send({ currentPassword: (await activateLink(S, created.body)), newPassword: `${title.replace(/ /g, '')}-${RUN}-Own#7` }).expect(200);
     let token = changed.body.accessToken as string;
     if (changed.body.setup?.mfa) {
       const auth = { Authorization: `Bearer ${token}` };

@@ -66,6 +66,9 @@ struct Add_Worker_Form: Equatable {
     var branchId: String?
     var role = "worker"
     var username = ""
+    var email = ""
+    /// Where the one-time activation link goes: "sms" (the mobile above) or "email".
+    var inviteBy = "sms"
     var shiftStart = "08:00"
     var shiftEnd = "16:00"
     /// Sun-Thu + Sat; Friday off (0 = Sunday).
@@ -81,11 +84,14 @@ struct Add_Worker_Form: Equatable {
     var cleanPhone: String { Plate_Key.toWesternDigits(phone).replacingOccurrences(of: " ", with: "") }
     var phoneOk: Bool { Self.matches(Self.phoneRule, cleanPhone) }
     var civilIdOk: Bool { nationalId.isEmpty || Self.matches(Self.civilIdRule, nationalId) }
+    var cleanEmail: String { email.trimmingCharacters(in: .whitespaces).lowercased() }
+    var emailOk: Bool { cleanEmail.isEmpty ? inviteBy != "email" : cleanEmail.range(of: "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$", options: .regularExpression) != nil }
 
     func stepOk(_ step: Int) -> Bool {
         switch step {
         case 0: return fullNameEn.trimmingCharacters(in: .whitespaces).count >= 2 && phoneOk && civilIdOk
         case 1: return branchId != nil
+        case 2: return emailOk
         case 3: return !workDays.isEmpty && shiftEnd > shiftStart
         default: return true
         }
@@ -97,7 +103,8 @@ struct Add_Worker_Form: Equatable {
         return WorkerCreateRequest(fullNameEn: fullNameEn.trimmingCharacters(in: .whitespaces), fullNameAr: opt(fullNameAr), phone: cleanPhone,
                                    nationalId: opt(nationalId), jobTitle: opt(jobTitle), employmentType: employmentType, hireDate: nil,
                                    branchIds: [branch], primaryBranchId: branch, role: role, username: opt(username),
-                                   schedule: workDays.sorted().map { Shift(weekday: $0, start: shiftStart, end: shiftEnd) })
+                                   schedule: workDays.sorted().map { Shift(weekday: $0, start: shiftStart, end: shiftEnd) },
+                                   email: cleanEmail.isEmpty ? nil : cleanEmail, inviteBy: inviteBy)
     }
 }
 
@@ -156,7 +163,8 @@ final class Worker_View_Model {
     private(set) var face: FaceStatus?
     private(set) var busy = false
     private(set) var error: UiError?
-    private(set) var temporaryPassword: String?
+    /// The new-password link that was just sent (never the link itself, never a password).
+    private(set) var linkSent: AccountLinkSent?
     private(set) var done = false
 
     init(api: Api_Client, workerId: String) { self.api = api; self.workerId = workerId }
@@ -188,18 +196,19 @@ final class Worker_View_Model {
     func suspend(_ reason: String) async { let id = workerId; await act { try await self.api.suspendWorker(id, ReasonRequest(reason: reason)) } }
     func reactivate() async { let id = workerId; await act { try await self.api.reactivateWorker(id) } }
 
-    func resetPassword() async {
+    /// Sends the worker a one-time link (SMS or email) to choose a new password; they are signed out everywhere.
+    func resetPassword(by: String) async {
         busy = true
         error = nil
         let id = workerId
-        let r = await apiCall { try await self.api.resetWorkerPassword(id) }
+        let r = await apiCall { try await self.api.resetWorkerPassword(id, by: by) }
         busy = false
-        temporaryPassword = r.value?.temporaryPassword
+        linkSent = r.value
         error = r.error
         await load()
     }
 
-    func dismissPassword() { temporaryPassword = nil }
+    func dismissLink() { linkSent = nil }
 
     func signOutDevice(_ deviceId: String) async {
         let id = workerId

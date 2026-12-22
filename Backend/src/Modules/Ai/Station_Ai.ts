@@ -298,7 +298,8 @@ export class Internal_Ai_Controller {
   @Get('plate/:tenantId/:version') @Public()
   async package(@Param('tenantId', new ParseUUIDPipe()) tenantId: string, @Param('version') version: string, @Headers('x-inference-key') key?: string) {
     const want = this.config.INFERENCE_KEY;
-    const ok = !!want && !!key && key.length === want.length && timingSafeEqual(Buffer.from(key), Buffer.from(want));
+    const given = Buffer.from(key ?? ''), expected = Buffer.from(want ?? '');
+    const ok = expected.length > 0 && given.length === expected.length && timingSafeEqual(given, expected);   // byte lengths: never throws
     if (!ok) throw new Api_Error(HttpStatus.UNAUTHORIZED, 'UNAUTHORIZED', 'Inference key required');
     parseBody(z.string().regex(/^[0-9A-Za-z.\-]{1,40}$/), version);
     const row = await this.db.withTenant(tenantId, async (db) => (await db.query<{ storage_prefix: string; files: { name: string; size: number; sha256: string }[] }>(

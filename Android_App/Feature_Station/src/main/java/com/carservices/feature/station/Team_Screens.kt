@@ -30,6 +30,8 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.Badge
+import androidx.compose.material.icons.outlined.Sms
+import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -92,6 +94,7 @@ import com.carservices.core.designsystem.StatusPill
 import com.carservices.core.designsystem.Stepper
 import com.carservices.core.designsystem.VerifyRow
 import com.carservices.core.designsystem.l
+import com.carservices.core.network.AccountLinkSent
 import com.carservices.core.network.WorkerSummary
 import kotlinx.coroutines.delay
 import java.time.LocalDate
@@ -125,6 +128,23 @@ fun ErrorNote(error: UiError?) {
             Spacer(Modifier.width(10.dp))
             Text(error.text(), color = CarColors.NavyInk, style = MaterialTheme.typography.bodyMedium)
         }
+    }
+}
+
+/** "Link sent": how and until when. The link and the password are never shown to the manager. */
+@Composable
+fun LinkSentCard(sent: AccountLinkSent) {
+    GlassCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(if (sent.sentBy == "email") Icons.Outlined.Email else Icons.Outlined.Sms, null, tint = CarColors.Teal)
+            Spacer(Modifier.width(10.dp))
+            Text(if (sent.purpose == "reset") l("New password link sent", "تم إرسال رابط كلمة المرور الجديدة") else l("Activation link sent", "تم إرسال رابط التفعيل"),
+                color = CarColors.Navy, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(l("Sent by ${if (sent.sentBy == "email") "email" else "SMS"}. It works once until ${sent.expiresAt.take(16).replace('T', ' ')} (UTC). They choose their own password; nobody else sees it.",
+            "أُرسل عبر ${if (sent.sentBy == "email") "البريد الإلكتروني" else "رسالة نصية"}. يعمل مرة واحدة حتى ${sent.expiresAt.take(16).replace('T', ' ')} (UTC). يختارون كلمة المرور بأنفسهم ولا يراها أحد غيرهم."),
+            color = CarColors.TextSecondary, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
@@ -190,9 +210,11 @@ fun AddWorkerScreen(nav: StationNav, repo: StationRepository) {
     val f = s.form
     val titles = listOf(l("Personal", "بيانات شخصية"), l("Job & branch", "الوظيفة والفرع"), l("Account & role", "الحساب والدور"), l("Schedule", "المواعيد"), l("Review", "مراجعة"))
     val phoneOk = Regex("^\\+965[4569]\\d{7}$|^\\+[1-9]\\d{7,14}$").matches(f.phone.replace(" ", ""))
+    val emailOk = Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$").matches(f.email.trim())
     val stepOk = when (step) {
         0 -> f.fullNameEn.trim().length >= 2 && phoneOk && (f.nationalId.isBlank() || Regex("^\\d{12}$").matches(f.nationalId))
         1 -> f.branchId != null
+        2 -> if (f.inviteBy == "email") emailOk else (f.email.isBlank() || emailOk)
         3 -> f.workDays.isNotEmpty() && f.shiftEnd > f.shiftStart
         else -> true
     }
@@ -208,11 +230,7 @@ fun AddWorkerScreen(nav: StationNav, repo: StationRepository) {
                     KeyValue(l("Seats", "المقاعد"), "${created.seats.used} / ${created.seats.limit ?: "∞"}")
                 }
             }
-            item {
-                OneTimeSecret(l("Temporary password", "كلمة المرور المؤقتة"), created.temporaryPassword,
-                    l("Shown only now. Give it to the worker in person - they must change it at first sign-in. The SMS they get does not contain it.",
-                        "تظهر الآن فقط. سلّمها للموظف شخصياً - سيغيرها عند أول دخول. الرسالة النصية لا تحتويها."))
-            }
+            item { LinkSentCard(created.invitation) }
             item { GhostButton(l("Back to workers", "العودة للموظفين"), nav::back, Modifier.fillMaxWidth()) }
         }
         return
@@ -251,6 +269,12 @@ fun AddWorkerScreen(nav: StationNav, repo: StationRepository) {
                             SoftField(l("Username (empty = suggested)", "اسم المستخدم (فارغ = مقترح)"), f.username, { v -> vm.edit { it.copy(username = v.lowercase().trim()) } }, icon = Icons.Outlined.Key)
                             CarDropdown(l("Access role", "دور الصلاحيات"), listOf("worker", "branch_manager", "accountant"), f.role, { v -> vm.edit { it.copy(role = v) } }, { roleLabel(it) },
                                 hint = { r -> when (r) { "worker" -> l("Check-in, own orders", "الحضور وطلباته"); "branch_manager" -> l("Whole branch, team", "الفرع والفريق"); else -> l("Money and reports (needs 2-step)", "المال والتقارير (يتطلب التحقق بخطوتين)") } })
+                            Text(l("Send the activation link by", "أرسل رابط التفعيل عبر"), color = CarColors.Navy, fontWeight = FontWeight.Bold)
+                            PillTabs(listOf(l("SMS", "رسالة نصية"), l("Email", "البريد الإلكتروني")), if (f.inviteBy == "email") 1 else 0,
+                                { i -> vm.edit { it.copy(inviteBy = if (i == 1) "email" else "sms") } })
+                            SoftField(l(if (f.inviteBy == "email") "Email" else "Email (optional, for password resets)", if (f.inviteBy == "email") "البريد الإلكتروني" else "البريد الإلكتروني (اختياري لاستعادة كلمة المرور)"),
+                                f.email, { v -> vm.edit { it.copy(email = v.trim()) } }, icon = Icons.Outlined.Email, placeholder = "name@example.com", keyboardType = KeyboardType.Email)
+                            if (f.inviteBy == "email" && f.email.isNotBlank() && !emailOk) Text(l("Check the email address", "تحقق من البريد الإلكتروني"), color = CarColors.Orange, style = MaterialTheme.typography.labelMedium)
                         }
                         3 -> GlassCard {
                             Text(l("Work days", "أيام العمل"), color = CarColors.Navy, fontWeight = FontWeight.Bold)
@@ -276,8 +300,9 @@ fun AddWorkerScreen(nav: StationNav, repo: StationRepository) {
                             KeyValue(l("Branch", "الفرع"), s.branches.firstOrNull { it.id == f.branchId }?.name ?: "—")
                             KeyValue(l("Access", "الصلاحية"), roleLabel(f.role))
                             KeyValue(l("Shift", "الوردية"), "${f.shiftStart} – ${f.shiftEnd} · ${f.workDays.size} ${l("days", "أيام")}")
-                            Text(l("A temporary password appears after saving. They get an SMS with the station code and username. Face enrolment is next.",
-                                "تظهر كلمة مرور مؤقتة بعد الحفظ. تصلهم رسالة برمز المحطة واسم المستخدم. ثم تسجيل الوجه."),
+                            KeyValue(l("Invitation", "الدعوة"), if (f.inviteBy == "email") f.email else l("SMS to ${f.phone}", "رسالة إلى ${f.phone}"))
+                            Text(l("They get the station code, their username and a one-time link (48 h) to choose their own password. Nobody else ever sees it. Face enrolment is next.",
+                                "يصلهم رمز المحطة واسم المستخدم ورابط لمرة واحدة (48 ساعة) لاختيار كلمة المرور بأنفسهم. لا يراها أحد غيرهم. ثم تسجيل الوجه."),
                                 color = CarColors.TextSecondary, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
                         }
                     }
@@ -437,13 +462,17 @@ fun AccountSecurityScreen(nav: StationNav, repo: StationRepository) {
     val w = s.worker
     CarPage(title = Screen.W5.title(), subtitle = w?.fullNameEn, onBack = nav::back) {
         item { ErrorNote(s.error) }
-        s.temporaryPassword?.let { pw ->
-            item { OneTimeSecret(l("New temporary password", "كلمة مرور مؤقتة جديدة"), pw, l("Shown only now. They were signed out everywhere and must change it at sign-in.", "تظهر الآن فقط. تم تسجيل خروجه من كل الأجهزة وسيغيرها عند الدخول.")) }
-            item { GhostButton(l("I gave it to them", "تم تسليمها"), vm::dismissPassword, Modifier.fillMaxWidth()) }
+        s.linkSent?.let { sent ->
+            item { LinkSentCard(sent) }
+            item { GhostButton(l("Done", "تم"), vm::dismissLink, Modifier.fillMaxWidth()) }
         }
         item {
             GlassCard(padding = 8.dp) {
-                CarRow(l("Reset password", "إعادة تعيين كلمة المرور"), l("A temporary password is shown once", "تظهر كلمة مؤقتة مرة واحدة"), icon = Icons.Outlined.Key, onClick = { if (!s.busy) vm.resetPassword() })
+                val invited = w?.status == "invited"
+                CarRow(if (invited) l("Resend activation link by SMS", "أعد إرسال رابط التفعيل برسالة") else l("New password link by SMS", "رابط كلمة مرور جديدة برسالة"),
+                    l("They choose the password themselves", "يختارون كلمة المرور بأنفسهم"), icon = Icons.Outlined.Key, onClick = { if (!s.busy) vm.sendPasswordLink("sms") })
+                if (w?.email != null) CarRow(if (invited) l("Resend activation link by email", "أعد إرسال رابط التفعيل بالبريد") else l("New password link by email", "رابط كلمة مرور جديدة بالبريد"),
+                    w.email, icon = Icons.Outlined.Email, onClick = { if (!s.busy) vm.sendPasswordLink("email") })
                 CarRow(l("Reset face", "إعادة تعيين الوجه"), if (s.face?.enrolled == true) l("Deletes the template; enroll again", "يحذف القالب؛ سجّل مرة أخرى") else l("Not enrolled", "غير مسجل"),
                     icon = Icons.Outlined.Face, onClick = { if (s.face?.enrolled == true) vm.removeFace() else nav.open(Screen.W4) })
                 if (LocalAccess.current.can(Screen.Acc19)) CarRow(Screen.Acc19.title(), l("Role and check-in branches", "الدور وفروع الحضور"), icon = Screen.Acc19.icon, onClick = { nav.open(Screen.Acc19) })

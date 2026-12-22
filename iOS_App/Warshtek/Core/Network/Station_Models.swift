@@ -352,11 +352,30 @@ struct WorkerCreateRequest: Codable, Equatable {
     var role: String = "worker"
     var username: String? = nil
     var schedule: [Shift]? = nil
+    var email: String? = nil
+    /// "sms" or "email": where the one-time activation link goes. The worker chooses their own password from it.
+    var inviteBy: String = "sms"
 }
+
+/// A one-time account link that was sent (activation or new password). Never contains the password or the link itself.
+struct AccountLinkSent: Codable, Equatable {
+    let sentBy: String
+    let expiresAt: String
+    var purpose: String = "activate"
+}
+
+extension AccountLinkSent {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        sentBy = try c.required(.sentBy); expiresAt = try c.required(.expiresAt); purpose = try c.value(.purpose, "activate")
+    }
+}
+
+struct LinkRequest: Codable, Equatable { var by: String? = nil }
 
 struct WorkerCreated: Codable, Equatable {
     let worker: WorkerDetail
-    let temporaryPassword: String
+    let invitation: AccountLinkSent
     var seats: SeatUsage = SeatUsage()
 }
 
@@ -364,7 +383,7 @@ extension WorkerCreated {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         worker = try c.required(.worker)
-        temporaryPassword = try c.required(.temporaryPassword)
+        invitation = try c.required(.invitation)
         seats = try c.value(.seats, SeatUsage())
     }
 }
@@ -378,7 +397,6 @@ struct WorkerPatchRequest: Codable, Equatable {
 }
 
 struct UsernameSuggestion: Codable, Equatable { let username: String }
-struct TemporaryPassword: Codable, Equatable { let temporaryPassword: String }
 struct ReasonRequest: Codable, Equatable { var reason: String? = nil }
 struct Reassign: Codable, Equatable { let itemId: String; let toWorkerId: String }
 

@@ -10,7 +10,7 @@ enum Screen: String, CaseIterable, Hashable {
     case dashboard = "16", attendance = "17", performance = "18", finance = "23", payments = "24", drawer = "S11"
     case w1 = "W1", w2 = "W2", w3 = "W3", w4 = "W4", w5 = "W5", w6 = "W6"
     case s3 = "S3", s4 = "S4", acc19 = "19", services = "20", tax = "21", roles = "S12"
-    case excel = "25", activity = "26", notifications = "S5", settings = "S6", plan = "S7", ai = "S8", support = "S9", offline = "S10"
+    case excel = "25", activity = "26", reports = "27", notifications = "S5", settings = "S6", plan = "S7", ai = "S8", support = "S9", offline = "S10"
 
     var code: String { rawValue }
 
@@ -51,6 +51,7 @@ enum Screen: String, CaseIterable, Hashable {
         case .tax: return ("Tax & permissions", "الضريبة والصلاحيات", "percent", .setup, ["tax.manage"])
         case .roles: return ("Custom roles", "أدوار مخصصة", "person.badge.shield.checkmark", .setup, ["roles.manage"])
         case .excel: return ("Excel import & export", "استيراد وتصدير Excel", "tablecells", .system, ["data.export"])
+        case .reports: return ("Accounting reports", "التقارير المحاسبية", "doc.text.magnifyingglass", .owner, ["data.export", "reports.finance"])
         case .activity: return ("Activity log", "سجل النشاط", "clock.arrow.circlepath", .system, ["audit.view"])
         case .notifications: return ("Notifications", "الإشعارات", "bell", .system, [])
         case .settings: return ("Settings", "الإعدادات", "gearshape", .system, ["settings.manage"])
@@ -154,8 +155,9 @@ final class Station_Nav {
         if replace { back() }
         path.append(d)
     }
-    func openOrder(_ id: String, _ screen: Screen, replace: Bool = false, extra: String? = nil) {
-        var d = next(screen); d.orderId = id; d.extra = extra
+    /// scanId on an order screen = the plate was scanned again: the car is leaving (offer "Car out").
+    func openOrder(_ id: String, _ screen: Screen, replace: Bool = false, extra: String? = nil, scanId: String? = nil) {
+        var d = next(screen); d.orderId = id; d.extra = extra; d.scanId = scanId
         if replace { back() }
         path.append(d)
     }
@@ -186,6 +188,7 @@ struct Station_Shell: View {
     @Environment(App_State.self) private var app
     @State private var me: MeResponse?
     @State private var loadingMe = true
+    @State private var lock = Feature_Lock_Signal()
 
     var body: some View {
         let access = Access(permissions: app.session.permissions)
@@ -194,10 +197,16 @@ struct Station_Shell: View {
                 Access_Loading(loading: loadingMe, onRetry: { Task { await loadMe() } }, onSignOut: { Task { await signOut() } })
             } else {
                 Station_Tabs(access: access, userName: me?.displayName ?? app.session.displayName ?? "",
-                             stationName: me?.stationName ?? app.session.stationName ?? "", onSignOut: { await signOut() })
+                             stationName: me?.stationName ?? app.session.stationName ?? "", lock: lock, onSignOut: { await signOut() })
+                    .environment(\.subscription, me?.subscription)
+                    .environment(\.refreshSession, { await loadMe() })
             }
         }
-        .task { await loadMe() }
+        .task {
+            let signal = lock
+            app.api.onFeatureLocked = { _ in Task { @MainActor in signal.locked = true } }
+            await loadMe()
+        }
         .onAppear { app.offline.startLoop() }
         .onDisappear { app.offline.stopLoop() }
     }
@@ -226,6 +235,7 @@ private struct Station_Tabs: View {
     let access: Access
     let userName: String
     let stationName: String
+    @Bindable var lock: Feature_Lock_Signal
     let onSignOut: () async -> Void
     @State private var nav = Station_Nav()
     @State private var pinger: Attendance_Pinger?
@@ -252,6 +262,9 @@ private struct Station_Tabs: View {
             }
         }
         .animation(Car_Shape.fade, value: nav.path.isEmpty)
+        .sheet(isPresented: $lock.locked) {
+            Feature_Locked_Sheet(canChoosePlan: access.can(.plan)) { nav.open(.plan) }
+        }
         .environment(nav)
         .environment(\.access, access)
         .task {
@@ -276,6 +289,13 @@ private struct Station_Tabs: View {
         case .more: More_Screen(userName: userName, stationName: stationName, onSignOut: onSignOut)
         }
     }
+}
+
+/// Set by the API client when a call answers 402 FEATURE_NOT_IN_PLAN; the shell then shows the friendly lock sheet.
+@MainActor
+@Observable
+final class Feature_Lock_Signal {
+    var locked = false
 }
 
 private struct Access_Key: EnvironmentKey { static let defaultValue = Access(permissions: []) }
@@ -378,6 +398,7 @@ struct Screen_Host: View {
         case .roles: Roles_Screen()
         case .excel: Excel_Screen()
         case .activity: Activity_Screen()
+        case .reports: Reports_Screen()
         case .notifications: Notifications_Screen()
         case .settings: Settings_Screen()
         case .plan: Plan_Screen()

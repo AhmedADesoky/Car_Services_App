@@ -8,6 +8,7 @@ import { useState } from 'react';
 import { Animated_Number } from '@/components/Animated_Number';
 import { can, useMe } from '@/components/Console_Shell';
 import { Station_Logo_Card } from '@/components/Station_Logo_Card';
+import { Trial_Panel } from '@/components/Trial_Panel';
 import { Field, formatDate, Modal, Page_Header, Skeleton, Status_Badge, Toast } from '@/components/Ui';
 import { featureAllowed, money, monthlyTotal } from '@/lib/Pricing';
 import type { Plan, Plan_Feature, Station_Detail } from '@/lib/Types';
@@ -90,6 +91,8 @@ export default function StationDetailPage() {
         <aside className="flex flex-col gap-4">
           <Station_Logo_Card stationId={s.id} name={s.display_name} url={data.logo?.url ?? null} canEdit={can(me, 'stations.update')}
             onChanged={() => void reload()} onMessage={(text, tone) => setToast({ text, tone })} />
+          <Trial_Panel stationId={s.id} canEdit={can(me, 'stations.update')} plans={plans.data ?? []} features={features}
+            onChanged={() => void reload()} onMessage={(text, tone) => setToast({ text, tone })} />
           <section className="panel p-6">
             <h2 className="mb-3 font-display text-lg font-semibold text-white">Owner account</h2>
             {inv ? (
@@ -99,7 +102,7 @@ export default function StationDetailPage() {
                 <div className="flex items-center justify-between"><span className="text-mist">State</span><Status_Badge status={ownerState === 'expired' ? 'suspended' : ownerState} /></div>
                 <div className="flex items-center justify-between"><span className="text-mist">Link expires</span><span className="text-fog">{formatDate(inv.expires_at)}</span></div>
                 {ownerState !== 'active' && can(me, 'stations.create') && (
-                  <button className="btn btn-ghost mt-3 w-full" onClick={() => { setOwnerEmail(s.owner_email ?? s.contact_email ?? ''); setAction('resend'); }}><Send size={16} /> Resend invitation</button>
+                  <button suppressHydrationWarning className="btn btn-ghost mt-3 w-full" onClick={() => { setOwnerEmail(s.owner_email ?? s.contact_email ?? ''); setAction('resend'); }}><Send size={16} /> Resend invitation</button>
                 )}
               </div>
             ) : <p className="text-sm text-mist">No owner invitation.</p>}
@@ -107,10 +110,10 @@ export default function StationDetailPage() {
 
           <section className="panel flex flex-col gap-2 p-6">
             <h2 className="mb-1 font-display text-lg font-semibold text-white">Actions</h2>
-            {can(me, 'stations.update') && <button className="btn btn-ghost" onClick={() => { setPlan(s.plan_code); setChosen(s.features ?? []); setAction('plan'); }}><Mail size={16} /> Change plan & features</button>}
-            {can(me, 'stations.suspend') && s.status !== 'suspended' && <button className="btn btn-danger" onClick={() => setAction('suspend')}><PauseCircle size={16} /> Suspend</button>}
-            {can(me, 'stations.suspend') && (s.status === 'suspended' || s.status === 'pending_deletion') && <button className="btn btn-ghost" onClick={() => setAction('reactivate')}><PlayCircle size={16} /> Reactivate</button>}
-            {can(me, 'stations.delete') && s.status !== 'pending_deletion' && <button className="btn btn-danger" onClick={() => setAction('schedule-deletion')}><Trash2 size={16} /> Schedule deletion (30 days)</button>}
+            {can(me, 'stations.update') && <button suppressHydrationWarning className="btn btn-ghost" onClick={() => { setPlan(s.plan_code); setChosen(s.features ?? []); setAction('plan'); }}><Mail size={16} /> Change plan & features</button>}
+            {can(me, 'stations.suspend') && s.status !== 'suspended' && <button suppressHydrationWarning className="btn btn-danger" onClick={() => setAction('suspend')}><PauseCircle size={16} /> Suspend</button>}
+            {can(me, 'stations.suspend') && (s.status === 'suspended' || s.status === 'pending_deletion') && <button suppressHydrationWarning className="btn btn-ghost" onClick={() => setAction('reactivate')}><PlayCircle size={16} /> Reactivate</button>}
+            {can(me, 'stations.delete') && s.status !== 'pending_deletion' && <button suppressHydrationWarning className="btn btn-danger" onClick={() => setAction('schedule-deletion')}><Trash2 size={16} /> Schedule deletion (30 days)</button>}
           </section>
         </aside>
       </div>
@@ -123,7 +126,7 @@ export default function StationDetailPage() {
             const allowed = featureAllowed(f, selectedPlan);
             return (
               <label key={f.code} className={`flex items-center gap-2 rounded-xl border p-3 text-sm ${chosen.includes(f.code) && allowed ? 'border-glow bg-glow/10 text-white' : 'border-line text-fog'} ${allowed ? '' : 'opacity-50'}`}>
-                <input type="checkbox" disabled={!allowed} checked={chosen.includes(f.code) && allowed}
+                <input suppressHydrationWarning type="checkbox" disabled={!allowed} checked={chosen.includes(f.code) && allowed}
                   onChange={() => setChosen((c) => (c.includes(f.code) ? c.filter((x) => x !== f.code) : [...c, f.code]))} />
                 <span className="flex-1">{f.name_en}</span><span className="text-glow">{money(f.price_monthly)}</span>
               </label>
@@ -132,14 +135,14 @@ export default function StationDetailPage() {
         </div>
         <p className="mt-3 text-sm text-mist">New monthly total: <b className="text-white">{money(monthlyTotal(selectedPlan, features, chosen.filter((c) => features.some((f) => f.code === c && featureAllowed(f, selectedPlan)))))}</b>.
           Changes apply in the station&apos;s app at once; removed features disappear from its screens.</p>
-        <div className="mt-4 flex justify-end gap-2"><button className="btn btn-ghost" onClick={() => setAction(null)}>Cancel</button>
-          <button className="btn btn-primary" onClick={() => run(`stations/${id}`, { planCode: plan, features: chosen.filter((c) => features.some((f) => f.code === c && featureAllowed(f, selectedPlan))) }, 'PATCH', 'Subscription changed')}>Save</button></div>
+        <div className="mt-4 flex justify-end gap-2"><button suppressHydrationWarning className="btn btn-ghost" onClick={() => setAction(null)}>Cancel</button>
+          <button suppressHydrationWarning className="btn btn-primary" onClick={() => run(`stations/${id}`, { planCode: plan, features: chosen.filter((c) => features.some((f) => f.code === c && featureAllowed(f, selectedPlan))) }, 'PATCH', 'Subscription changed')}>Save</button></div>
       </Modal>
       <Modal open={action === 'resend'} onClose={() => setAction(null)} title="Resend activation link">
         <p className="mb-3 text-sm text-mist">The old link stops working. A new one-time link (48 h) is emailed to the owner.</p>
-        <Field label="Owner email"><input className="field" type="email" value={ownerEmail} onChange={(e) => setOwnerEmail(e.target.value)} /></Field>
-        <div className="mt-4 flex justify-end gap-2"><button className="btn btn-ghost" onClick={() => setAction(null)}>Cancel</button>
-          <button className="btn btn-primary" disabled={!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ownerEmail.trim())} onClick={async () => {
+        <Field label="Owner email"><input suppressHydrationWarning className="field" type="email" value={ownerEmail} onChange={(e) => setOwnerEmail(e.target.value)} /></Field>
+        <div className="mt-4 flex justify-end gap-2"><button suppressHydrationWarning className="btn btn-ghost" onClick={() => setAction(null)}>Cancel</button>
+          <button suppressHydrationWarning className="btn btn-primary" disabled={!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ownerEmail.trim())} onClick={async () => {
             if (ownerEmail.trim() !== (s.owner_email ?? '')) await api(`stations/${id}`, { method: 'PATCH', body: { ownerEmail: ownerEmail.trim() } }).catch(() => undefined);
             await run(`stations/${id}/resend-invitation`, { email: ownerEmail.trim() }, 'POST', 'New activation link sent');
           }}><Send size={16} /> Send</button></div>
@@ -150,9 +153,9 @@ export default function StationDetailPage() {
           {action === 'suspend' ? 'Everyone at this station is signed out immediately. Data is kept unchanged.' : action === 'schedule-deletion'
             ? 'The station is blocked now and its data is destroyed after 30 days (owner can export before). This can be undone during the 30 days.' : 'The station can sign in again.'}
         </p>
-        <Field label="Reason (kept in the audit log)"><textarea className="field min-h-24" value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
-        <div className="mt-4 flex justify-end gap-2"><button className="btn btn-ghost" onClick={() => setAction(null)}>Cancel</button>
-          <button className={action === 'reactivate' ? 'btn btn-primary' : 'btn btn-danger'} disabled={reason.trim().length < 3}
+        <Field label="Reason (kept in the audit log)"><textarea suppressHydrationWarning className="field min-h-24" value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+        <div className="mt-4 flex justify-end gap-2"><button suppressHydrationWarning className="btn btn-ghost" onClick={() => setAction(null)}>Cancel</button>
+          <button suppressHydrationWarning className={action === 'reactivate' ? 'btn btn-primary' : 'btn btn-danger'} disabled={reason.trim().length < 3}
             onClick={() => run(`stations/${id}/${action}`, { reason }, 'POST', 'Station updated')}>Confirm</button></div>
       </Modal>
       <Toast message={toast?.text ?? null} tone={toast?.tone} onDone={() => setToast(null)} />

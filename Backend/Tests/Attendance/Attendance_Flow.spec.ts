@@ -6,6 +6,7 @@
  *               rooted phone, self-correction, IDOR across stations (records, manual, board)
  * The Inference Service is replaced by a scripted FACE_ANALYZER: these tests check the server's decisions, not the models.
  */
+import { activateLink } from '../Helpers/Account_Links';
 import 'dotenv/config';
 import 'reflect-metadata';
 import { INestApplication } from '@nestjs/common';
@@ -126,7 +127,7 @@ describeDb('Phase 6: attendance', () => {
         await admin.query('BEGIN');
         await admin.query(`SELECT set_config('app.tenant_id', $1, true)`, [s.id]);
         await admin.query(`SELECT app.erase_station_security_rows($1)`, [s.id]);
-        for (const t of ['refresh_tokens', 'login_attempts', 'devices', 'user_recovery_codes', 'user_roles', 'role_permissions', 'roles', 'users']) {
+        for (const t of ['refresh_tokens', 'login_attempts', 'devices', 'user_recovery_codes', 'owner_invitations', 'user_roles', 'role_permissions', 'roles', 'users']) {
           await admin.query(`DELETE FROM app.${t} WHERE tenant_id = $1`, [s.id]);
         }
         await admin.query(`DELETE FROM app.tenants WHERE id = $1`, [s.id]);
@@ -159,9 +160,9 @@ describeDb('Phase 6: attendance', () => {
     const id = res.body.worker.id as string;
     const username = (await S().get(`/v1/workers/${id}`).set(owner).expect(200)).body.username;
     const deviceId = await bind(code);
-    const first = await S().post('/v1/auth/login').send({ stationCode: code, deviceId, username, password: res.body.temporaryPassword }).expect(200);
+    const first = await S().post('/v1/auth/login').send({ stationCode: code, deviceId, username, password: (await activateLink(S, res.body)) }).expect(200);
     const changed = await S().post('/v1/auth/password').set({ Authorization: `Bearer ${first.body.accessToken}` })
-      .send({ currentPassword: res.body.temporaryPassword, newPassword: `Worker-${RUN}-Own#7` }).expect(200);
+      .send({ currentPassword: (await activateLink(S, res.body)), newPassword: `Worker-${RUN}-Own#7` }).expect(200);
     return { id, auth: { Authorization: `Bearer ${changed.body.accessToken}` } };
   }
   const consent = { accepted: true, textVersion: 'face-consent-2026-11', method: 'in_app_signature' };

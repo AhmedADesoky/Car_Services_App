@@ -1,0 +1,29 @@
+{
+  "id": "u-1",
+  "username": "owner",
+  "displayName": "Owner",
+  "roles": [
+    "owner"
+  ],
+  "permissions": [
+    "settings.manage"
+  ],
+  "features": [],
+  "stationName": "Shuwaikh Auto",
+  "locale": "en",
+  "mfaEnabled": true,
+  "mfaMethod": "email",
+  "subscription": {
+    "plan": {
+      "code": "pro",
+      "name": "Pro",
+      "nameAr": "برو"
+    },
+    "trial": {
+      "phase": "active",
+      "endsAt": "2026-12-25T21:00:00.000Z",
+      "daysLeft": 2
+    },
+    "paid": null
+  }
+}

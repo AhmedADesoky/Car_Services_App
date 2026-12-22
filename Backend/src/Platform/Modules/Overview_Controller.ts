@@ -2,6 +2,7 @@ import { Body, Controller, Get, HttpCode, HttpStatus, Param, Patch, Post, Query 
 import { z } from 'zod';
 import { Api_Error } from '../../Common/Errors/Problem_Json_Filter';
 import { parseBody } from '../../Common/Validation/Zod_Body';
+import { describeAudit } from '../../Common/Audit/Audit_Text';
 import { Platform_Audit } from '../Common/Platform_Audit';
 import { currentActor } from '../Common/Platform_Context';
 import { Platform_Requires } from '../Common/Platform_Decorators';
@@ -21,11 +22,15 @@ const Plan_Schema = z.object({
     branches: z.number().int().positive().nullable().optional(),
     workers: z.number().int().positive().nullable().optional(),
     plate_scans_month: z.number().int().positive().nullable().optional(),
+    orders_month: z.number().int().positive().nullable().optional(),
     fine_tune: z.union([z.boolean(), z.enum(['quarterly', 'monthly'])]).optional(),
     custom_roles: z.boolean().optional(),
     import: z.boolean().optional(),
   }).strict().optional(),
   isActive: z.boolean().optional(),
+  // features every station on this plan gets (used by the Free plan after a trial) and the default trial length
+  includedFeatures: z.array(z.string().regex(/^[a-z][a-z0-9_]{1,39}$/)).max(40).optional(),
+  trialDays: z.number().int().min(0).max(180).optional(),
 }).strict();
 
 const New_Plan_Schema = Plan_Schema.extend({
@@ -45,7 +50,7 @@ const Feature_Schema = z.object({
 }).strict();
 
 const PLAN_COLUMNS = `p.code, p.name, p.name_ar, p.tagline_en, p.tagline_ar, p.sort_order, p.is_public, p.highlight, p.limits, p.price_monthly,
-              p.currency, p.is_active, p.updated_at`;
+              p.currency, p.is_active, p.updated_at, p.included_features, p.trial_days`;
 
 /** Dashboard (totals only), plans, audit log. No station business data is ever returned here. */
 @Controller()
@@ -89,10 +94,12 @@ export class Overview_Controller {
       const exists = await tx.query(`SELECT 1 FROM app.plans WHERE code = $1`, [input.code]);
       if (exists.rowCount) throw new Api_Error(HttpStatus.CONFLICT, 'PLAN_CODE_TAKEN', 'A plan with this code already exists');
       await tx.query(
-        `INSERT INTO app.plans (code, name, name_ar, tagline_en, tagline_ar, sort_order, is_public, highlight, limits, price_monthly, is_active)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11)`,
+        `INSERT INTO app.plans (code, name, name_ar, tagline_en, tagline_ar, sort_order, is_public, highlight, limits, price_monthly, is_active,
+                                included_features, trial_days)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11,$12,$13)`,
         [input.code, input.name, input.nameAr, input.taglineEn ?? null, input.taglineAr ?? null, input.sortOrder ?? 10, input.isPublic ?? true,
-          input.highlight ?? false, JSON.stringify(input.limits ?? {}), input.priceMonthly ?? 0, input.isActive ?? true]);
+          input.highlight ?? false, JSON.stringify(input.limits ?? {}), input.priceMonthly ?? 0, input.isActive ?? true,
+          await this.checkFeatures(tx, input.includedFeatures ?? []), input.trialDays ?? 30]);
       await this.audit.record(tx, { actorId: actor.id, actorEmail: actor.email, action: 'plan.create', targetType: 'plan',
         targetId: input.code, details: { plan: input }, ip: actor.ip });
       return { code: input.code };
@@ -134,30 +141,45 @@ export class Overview_Controller {
     const input = parseBody(Plan_Schema, body);
     const actor = currentActor();
     return this.db.tx(async (tx) => {
-      const before = (await tx.query(`SELECT name, name_ar, tagline_en, tagline_ar, sort_order, is_public, highlight, limits, price_monthly, is_active
+      const before = (await tx.query(`SELECT name, name_ar, tagline_en, tagline_ar, sort_order, is_public, highlight, limits, price_monthly, is_active,
+                                             included_features, trial_days
                                         FROM app.plans WHERE code = $1 FOR UPDATE`, [code])).rows[0];
       if (!before) throw new Api_Error(HttpStatus.NOT_FOUND, 'NOT_FOUND', 'Plan not found');
+      const included = input.includedFeatures ? await this.checkFeatures(tx, input.includedFeatures) : null;
       await tx.query(
         `UPDATE app.plans SET name = coalesce($2, name), price_monthly = coalesce($3, price_monthly),
                 limits = CASE WHEN $4::jsonb IS NULL THEN limits ELSE limits || $4::jsonb END, is_active = coalesce($5, is_active),
                 name_ar = coalesce($6, name_ar), tagline_en = coalesce($7, tagline_en), tagline_ar = coalesce($8, tagline_ar),
-                sort_order = coalesce($9, sort_order), is_public = coalesce($10, is_public), highlight = coalesce($11, highlight), updated_at = now()
+                sort_order = coalesce($9, sort_order), is_public = coalesce($10, is_public), highlight = coalesce($11, highlight),
+                included_features = coalesce($12, included_features), trial_days = coalesce($13, trial_days), updated_at = now()
           WHERE code = $1`,
         [code, input.name ?? null, input.priceMonthly ?? null, input.limits ? JSON.stringify(input.limits) : null, input.isActive ?? null,
-          input.nameAr ?? null, input.taglineEn ?? null, input.taglineAr ?? null, input.sortOrder ?? null, input.isPublic ?? null, input.highlight ?? null]);
+          input.nameAr ?? null, input.taglineEn ?? null, input.taglineAr ?? null, input.sortOrder ?? null, input.isPublic ?? null, input.highlight ?? null,
+          included, input.trialDays ?? null]);
       await this.audit.record(tx, { actorId: actor.id, actorEmail: actor.email, action: 'plan.update', targetType: 'plan',
         targetId: code, details: { before, change: input }, ip: actor.ip });
       return { ok: true };
     });
   }
 
+  private async checkFeatures(tx: import('pg').PoolClient, codes: string[]): Promise<string[]> {
+    const wanted = [...new Set(codes)];
+    const { rows } = await tx.query<{ code: string }>(`SELECT code FROM app.plan_features WHERE code = ANY($1::text[]) ORDER BY sort_order, code`, [wanted]);
+    const unknown = wanted.filter((c) => !rows.some((r) => r.code === c));
+    if (unknown.length) throw new Api_Error(HttpStatus.UNPROCESSABLE_ENTITY, 'FEATURE_NOT_FOUND', `Unknown feature: ${unknown.join(', ')}`);
+    return rows.map((r) => r.code);
+  }
+
   @Get('audit-logs') @Platform_Requires('audit.view')
-  auditLogs(@Query('before') before?: string, @Query('action') action?: string) {
+  async auditLogs(@Query('before') before?: string, @Query('action') action?: string) {
     const beforeSeq = before && /^\d+$/.test(before) ? before : null;
-    return this.db.query(
-      `SELECT seq, actor_email, action, target_type, target_id, tenant_id, details, ip, at FROM app.platform_audit_logs
-        WHERE ($1::bigint IS NULL OR seq < $1) AND ($2::text IS NULL OR action LIKE $2 || '%')
-        ORDER BY seq DESC LIMIT 100`, [beforeSeq, action?.slice(0, 40) || null]);
+    const rows = await this.db.query<{ action: string; details: Record<string, unknown> | null }>(
+      `SELECT l.seq, l.actor_email, l.action, l.target_type, l.target_id, l.tenant_id, t.display_name AS station_name, l.details, l.ip, l.at
+         FROM app.platform_audit_logs l LEFT JOIN app.tenants t ON t.id = l.tenant_id
+        WHERE ($1::bigint IS NULL OR l.seq < $1) AND ($2::text IS NULL OR l.action LIKE $2 || '%')
+        ORDER BY l.seq DESC LIMIT 100`, [beforeSeq, action?.slice(0, 40) || null]);
+    // readable sentence + lines for the console; the raw details stay for the "technical details" toggle
+    return rows.map((r) => ({ ...r, text: describeAudit(r.action, r.details) }));
   }
 
   @Get('audit-logs/verify') @Platform_Requires('audit.view')

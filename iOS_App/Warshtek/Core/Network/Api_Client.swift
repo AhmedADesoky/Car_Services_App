@@ -81,6 +81,9 @@ final class Api_Client: @unchecked Sendable {
     let tokens: Token_Provider
     let appVersion: String
     private let refresher = Refresh_Coordinator()
+    /// Called (on any thread) when a call is refused because the feature is not in the station's plan (402
+    /// FEATURE_NOT_IN_PLAN): the shell shows a friendly "not in your plan" screen instead of a raw error.
+    var onFeatureLocked: (@Sendable (Problem) -> Void)?
 
     /// These answer 401 for a wrong password / code: that is not an expired session, never refresh for them.
     static let credentialPaths = ["auth/login", "auth/mfa/verify", "auth/password", "auth/mfa/enable", "auth/mfa/setup", "auth/logout", "auth/refresh"]
@@ -206,6 +209,7 @@ final class Api_Client: @unchecked Sendable {
         guard (200..<300).contains(response.statusCode) else {
             var problem = (try? Self.decoder.decode(Problem.self, from: data)) ?? Problem(code: "HTTP_\(response.statusCode)")
             if problem.status == 0 { problem.status = response.statusCode }
+            if response.statusCode == 402 && problem.code == "FEATURE_NOT_IN_PLAN" { onFeatureLocked?(problem) }
             throw ApiError.problem(problem)
         }
         return (data, response)

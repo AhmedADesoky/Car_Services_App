@@ -82,7 +82,7 @@ export function Site_Header({ t, locale }: { t: Dictionary; locale: Locale }) {
             <span className="relative">{t.nav.cta}</span>
             <ArrowRight size={16} className="relative transition-transform group-hover:translate-x-0.5 rtl:rotate-180 rtl:group-hover:-translate-x-0.5" />
           </a>
-          <button className="flex h-11 w-11 items-center justify-center rounded-xl lg:hidden" onClick={() => setOpen(true)} aria-label="Menu"><Menu size={20} strokeWidth={1.6} /></button>
+          <button suppressHydrationWarning className="flex h-11 w-11 items-center justify-center rounded-xl lg:hidden" onClick={() => setOpen(true)} aria-label="Menu"><Menu size={20} strokeWidth={1.6} /></button>
         </div>
 
         {/* reading progress along the bottom edge */}
@@ -94,7 +94,7 @@ export function Site_Header({ t, locale }: { t: Dictionary; locale: Locale }) {
           <motion.div className="pointer-events-auto fixed inset-0 z-50 bg-[#0D1B2A]/95 p-6 text-white backdrop-blur lg:hidden" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
             <div className="flex items-center justify-between">
               <span className="flex items-center gap-3"><Brand_Nut size={34} /><Warshtek_Wordmark caret={false} tone="light" className="text-xl" /></span>
-              <button className="flex h-11 w-11 items-center justify-center" onClick={() => setOpen(false)} aria-label="Close"><X /></button>
+              <button suppressHydrationWarning className="flex h-11 w-11 items-center justify-center" onClick={() => setOpen(false)} aria-label="Close"><X /></button>
             </div>
             <motion.nav className="mt-12 flex flex-col gap-2" initial="h" animate="s" variants={{ h: {}, s: { transition: { staggerChildren: 0.05 } } }}>
               {[...links, [`/${other}`, t.nav.lang] as [string, string]].map(([href, label]) => (

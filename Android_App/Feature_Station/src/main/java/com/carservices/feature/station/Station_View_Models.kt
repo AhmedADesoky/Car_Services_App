@@ -20,6 +20,8 @@ import com.carservices.core.network.StationProfile
 import com.carservices.core.network.TaxSettings
 import com.carservices.core.network.WorkerCreateRequest
 import com.carservices.core.network.WorkerCreated
+import com.carservices.core.network.AccountLinkSent
+import com.carservices.core.network.LinkRequest
 import com.carservices.core.network.WorkerDetail
 import com.carservices.core.network.WorkerDevice
 import com.carservices.core.network.WorkerPatchRequest
@@ -91,6 +93,8 @@ data class AddWorkerForm(
     val branchId: String? = null,
     val role: String = "worker",
     val username: String = "",
+    val email: String = "",
+    val inviteBy: String = "sms",
     val shiftStart: String = "08:00",
     val shiftEnd: String = "16:00",
     val workDays: Set<Int> = setOf(0, 1, 2, 3, 4, 6),   // Sun-Thu + Sat; Friday off
@@ -141,6 +145,7 @@ class AddWorkerViewModel(private val repo: StationRepository) : ViewModel() {
             nationalId = f.nationalId.trim().ifBlank { null }, jobTitle = f.jobTitle.trim().ifBlank { null }, employmentType = f.employmentType,
             branchIds = listOf(branch), primaryBranchId = branch, role = f.role, username = f.username.trim().ifBlank { null },
             schedule = f.workDays.sorted().map { Shift(it, f.shiftStart, f.shiftEnd) },
+            email = f.email.trim().ifBlank { null }, inviteBy = f.inviteBy,
         )
         val r = repo.call { createWorker(body, idempotencyKey) }
         _state.update { it.copy(busy = false, created = (r as? ApiResult.Success)?.value, error = r.error()) }
@@ -156,7 +161,7 @@ data class WorkerUi(
     val face: FaceStatus? = null,
     val busy: Boolean = false,
     val error: UiError? = null,
-    val temporaryPassword: String? = null,
+    val linkSent: AccountLinkSent? = null,
     val done: Boolean = false,
 )
 
@@ -181,14 +186,15 @@ class WorkerViewModel(private val repo: StationRepository, private val workerId:
     fun suspend(reason: String) = act { suspendWorker(workerId, ReasonRequest(reason)) }
     fun reactivate() = act { reactivateWorker(workerId) }
 
-    fun resetPassword() = viewModelScope.launch {
+    /** Sends the person a one-time link (SMS or email) to choose a new password; nobody else sees it. */
+    fun sendPasswordLink(by: String) = viewModelScope.launch {
         _state.update { it.copy(busy = true, error = null) }
-        val r = repo.call { resetWorkerPassword(workerId) }
-        _state.update { it.copy(busy = false, temporaryPassword = (r as? ApiResult.Success)?.value?.temporaryPassword, error = r.error()) }
+        val r = repo.call { resetWorkerPassword(workerId, LinkRequest(by)) }
+        _state.update { it.copy(busy = false, linkSent = (r as? ApiResult.Success)?.value, error = r.error()) }
         load()
     }
 
-    fun dismissPassword() = _state.update { it.copy(temporaryPassword = null) }
+    fun dismissLink() = _state.update { it.copy(linkSent = null) }
 
     fun signOutDevice(deviceId: String) = viewModelScope.launch {
         val r = repo.call { signOutWorkerDevice(workerId, deviceId) }

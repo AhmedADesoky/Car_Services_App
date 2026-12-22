@@ -99,7 +99,7 @@ fun ScanPlateScreen(nav: StationNav, repo: StationRepository) {
         val r = s.result ?: return@LaunchedEffect
         vm.consumed()
         when {
-            r.openOrder != null -> nav.openOrder(r.openOrder!!.id, Screen.InProgress, replace = true)
+            r.openOrder != null -> nav.openLeavingCar(r.openOrder!!.id, r.scanId)
             r.vehicle != null -> nav.openVehicle(r.vehicle!!.id, Screen.Returning, replace = true, scanId = r.scanId)
             else -> nav.newCar(r.plateKey, scanId = r.scanId)
         }

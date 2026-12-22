@@ -7,7 +7,7 @@
 #   PLATE_PACKAGE_HOST_DIR=../AI_Models/Plate_Recognition/plate_package_2.1.0-kw
 #   FACE_PACKAGE_HOST_DIR=../AI_Models/Face_Recognition/face_package_1.3.0-kw
 #   LIVENESS_PACKAGE_HOST_DIR=../AI_Models/Face_Liveness/liveness_package_2.0.0-kw
-#   LIVENESS_APPROVED_VERSION=2.0.0-kw   # your sign-off for this liveness version (empty = the app shows "pilot")
+#   LIVENESS_APPROVED_VERSION=2.0.0-kw   # your sign-off for this liveness version (default 2.0.0-kw, approved for the test phase; a different version shows "pilot")
 #   INFERENCE_BIND=127.0.0.1        # the Core API runs on this host
 #                                   # or the host's PRIVATE network address (10.x / 172.16-31.x / 192.168.x) when the
 #                                   # API runs on another server in the same private network - NEVER 0.0.0.0 / a public IP
@@ -26,7 +26,7 @@ services:
       PLATE_PACKAGE_DIR: /models/plate
       FACE_PACKAGE_DIR: /models/face
       LIVENESS_PACKAGE_DIR: /models/liveness
-      LIVENESS_APPROVED_VERSION: ${LIVENESS_APPROVED_VERSION:-}
+      LIVENESS_APPROVED_VERSION: ${LIVENESS_APPROVED_VERSION:-2.0.0-kw}   # 2.0 approved for the test phase (21 Dec 2026); 2.1 needs its own sign-off
       ORT_THREADS: "2"
       LOG_LEVEL: INFO
     volumes:

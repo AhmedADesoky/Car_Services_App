@@ -21,6 +21,7 @@ const Forgot_Schema = z.object({
   stationCode: z.string().min(4).max(12),
   deviceId: z.string().uuid(),
   username: z.string().min(1).max(64),
+  channel: z.enum(['sms', 'email']).optional(),         // where the code goes; SMS by default
 }).strict();
 const Reset_Schema = Forgot_Schema.extend({ code: z.string().trim().min(6).max(8), newPassword: z.string().min(1).max(200) }).strict();
 
@@ -47,7 +48,7 @@ export class Auth_Controller {
     return this.auth.refresh(parseBody(Refresh_Schema, body).refreshToken);
   }
 
-  /** POST /v1/auth/password/forgot - send a 6-digit code by SMS. Same answer whether or not the account exists. */
+  /** POST /v1/auth/password/forgot - send a 6-digit code by SMS or email (any role). Same answer whether or not the account exists. */
   @Post('password/forgot') @Public() @HttpCode(202) @Throttle({ default: { ttl: 60_000, limit: 5 } })
   forgotPassword(@Body() body: unknown, @Ip() ip: string) {
     return this.resets.requestCode({ ...parseBody(Forgot_Schema, body), ip });

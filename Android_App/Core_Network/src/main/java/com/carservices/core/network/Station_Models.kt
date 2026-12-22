@@ -128,6 +128,7 @@ data class WorkerDetail(
     val mustChangePassword: Boolean = false,
     val locale: String = "ar",
     val phone: String? = null,
+    val email: String? = null,
     val whatsapp: String? = null,
     val emergencyContact: EmergencyContact? = null,
     val employmentType: String = "full_time",
@@ -155,10 +156,20 @@ data class WorkerCreateRequest(
     val role: String = "worker",
     val username: String? = null,
     val schedule: List<Shift>? = null,
+    val email: String? = null,
+    /** "sms" or "email": where the one-time activation link goes. The worker chooses their own password from it. */
+    val inviteBy: String = "sms",
 )
 
+/** A one-time account link that was sent (activation or new password). Never contains the password or the link. */
 @Serializable
-data class WorkerCreated(val worker: WorkerDetail, val temporaryPassword: String, val seats: SeatUsage = SeatUsage())
+data class AccountLinkSent(val sentBy: String, val expiresAt: String, val purpose: String = "activate")
+
+@Serializable
+data class WorkerCreated(val worker: WorkerDetail, val invitation: AccountLinkSent, val seats: SeatUsage = SeatUsage())
+
+@Serializable
+data class LinkRequest(val by: String? = null)
 
 @Serializable
 data class WorkerPatchRequest(
@@ -172,8 +183,6 @@ data class WorkerPatchRequest(
 @Serializable
 data class UsernameSuggestion(val username: String)
 
-@Serializable
-data class TemporaryPassword(val temporaryPassword: String)
 
 @Serializable
 data class ReasonRequest(val reason: String? = null)

@@ -160,3 +160,10 @@ Nothing below has been compiled or run (no Mac, Xcode or Swift on the machine it
   it could share one view model.
 - **2-step QR code**: Core Image `qrCodeGenerator` scaling and sharpness.
 - **NSAllowsLocalNetworking** being enough for `http://` to a Mac on the local Wi-Fi.
+- **Subscription, reports and car times (added December 2026)**: the trial banner (`Subscription_Banner`), the
+  "not in your plan" sheet after a 402 `FEATURE_NOT_IN_PLAN` (`Api_Client.onFeatureLocked`), the plan screen (choose a
+  plan, pay on the gateway's page via `openURL`, then a 3-second `billing/payments/check` loop), invoice PDFs, the
+  accounting reports screen (PDF / Excel / XBRL), the time-at-station price in Settings, and "Car out now" on the
+  order screen after a second plate scan. Also the add-worker SMS/email link choice, new-password links from the
+  worker's account screen, and "Forgot password?" by SMS or email. The activation and new-password links themselves
+  open the public website page, so they work in Safari with no app screen.

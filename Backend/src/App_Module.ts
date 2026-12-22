@@ -1,3 +1,4 @@
+import { Billing_Module } from './Modules/Billing/Billing_Controller';
 import { Module } from '@nestjs/common';
 import { Common_Module } from './Common/Common_Module';
 import { Access_Module } from './Modules/Access/Access_Module';
@@ -25,7 +26,7 @@ import { Workers_Module } from './Modules/Workers/Workers_Module';
  * are added under src/Modules/<Name>/ with <Name>_Module.ts, <Name>_Controller.ts, <Name>_Service.ts.
  */
 @Module({
-  imports: [Common_Module, Health_Module, Devices_Module, Auth_Module, Access_Module, Audit_Module, Station_Module, Workers_Module, Catalog_Module, Customers_Module, Orders_Module, Plates_Module, Checkout_Module, Attendance_Module, Money_Module, Exports_Module, System_Module, Ai_Module],
+  imports: [Common_Module, Health_Module, Devices_Module, Auth_Module, Access_Module, Audit_Module, Station_Module, Workers_Module, Catalog_Module, Customers_Module, Orders_Module, Plates_Module, Checkout_Module, Attendance_Module, Money_Module, Exports_Module, System_Module, Ai_Module, Billing_Module],
   controllers: [Public_Controller, Assistant_Controller],
 })
 export class App_Module {}

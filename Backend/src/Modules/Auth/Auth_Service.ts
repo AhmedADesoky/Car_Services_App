@@ -16,6 +16,7 @@ import { currentTenant } from '../../Common/Tenant_Context/Tenant_Store';
 import { Station_Lookup } from '../Devices/Station_Lookup';
 import { maskEmail } from '../../Common/Messaging/Messaging';
 import { Station_Email_Codes } from './Station_Email_Codes';
+import { graceEndsAt, paidDaysLeft, paidPhase, trialDaysLeft, trialPhase } from '../../Common/Plans/Trial';
 
 const MAX_FAILED = 5;
 const LOCK_MINUTES = 15;
@@ -235,9 +236,12 @@ export class Auth_Service {
   async me() {
     const ctx = currentTenant();
     return this.db.inCurrentTenant(async (db) => {
-      const { rows } = await db.query<{ id: string; username: string; display_name: string; locale: string; station_name: string; mfa_type: string; must_change_password: boolean; email: string | null }>(
-        `SELECT u.id, u.username, u.display_name, u.locale, u.mfa_type, u.must_change_password, u.email, t.display_name AS station_name
-           FROM app.users u JOIN app.tenants t ON t.id = u.tenant_id
+      const { rows } = await db.query<{ id: string; username: string; display_name: string; locale: string; station_name: string; mfa_type: string;
+        must_change_password: boolean; email: string | null; tenant_status: string; trial_ends_at: Date | null; trial_grace_days: number;
+        paid_until: Date | null; billing_grace_days: number; plan_code: string; plan_name: string; plan_name_ar: string | null }>(
+        `SELECT u.id, u.username, u.display_name, u.locale, u.mfa_type, u.must_change_password, u.email, t.display_name AS station_name,
+                t.status::text AS tenant_status, t.trial_ends_at, t.trial_grace_days, t.paid_until, t.billing_grace_days, p.code AS plan_code, p.name AS plan_name, p.name_ar AS plan_name_ar
+           FROM app.users u JOIN app.tenants t ON t.id = u.tenant_id JOIN app.plans p ON p.id = t.plan_id
           WHERE u.id = $1`,
         [ctx.userId],
       );
@@ -248,6 +252,7 @@ export class Auth_Service {
         id: user.id, username: user.username, displayName: user.display_name, roles: ctx.roles, permissions: [...ctx.permissions].sort(), features: [...ctx.features].sort(),
         stationName: user.station_name, locale: user.locale, mfaEnabled: MFA_ON.includes(user.mfa_type), mfaMethod: MFA_ON.includes(user.mfa_type) ? user.mfa_type : null,
         setup: this.setupNeeds(user.must_change_password, user.mfa_type, ctx.roles, user.email),
+        subscription: subscriptionView(user),
       };
     });
   }
@@ -517,3 +522,22 @@ export class Auth_Service {
     return { accessToken, refreshToken, expiresIn: this.config.JWT_ACCESS_TTL_SECONDS };
   }
 }
+
+/** What the apps show about the plan: name, and for a trial the end date, days left and phase (trial / grace / ended). */
+function subscriptionView(t: { tenant_status: string; trial_ends_at: Date | null; trial_grace_days: number; paid_until: Date | null; billing_grace_days: number;
+  plan_code: string; plan_name: string; plan_name_ar: string | null }) {
+  const state = { status: t.tenant_status, trial_ends_at: t.trial_ends_at, trial_grace_days: t.trial_grace_days };
+  const phase = trialPhase(state);
+  const paid = { paid_until: t.paid_until, billing_grace_days: t.billing_grace_days };
+  const pp = paidPhase(paid);
+  return {
+    plan: { code: t.plan_code, name: t.plan_name, nameAr: t.plan_name_ar },
+    // the paid month: "due" = renewal invoice waiting (last 7 days), "grace" = unpaid after the end, "ended" = Free features only
+    paid: pp === 'none' ? null : { phase: pp, paidUntil: t.paid_until, daysLeft: paidDaysLeft(paid),
+      graceEndsAt: t.paid_until ? new Date(new Date(t.paid_until).getTime() + t.billing_grace_days * 86_400_000) : null },
+    trial: phase === 'none' ? null : {
+      phase, endsAt: t.trial_ends_at, daysLeft: trialDaysLeft(state), graceEndsAt: graceEndsAt(state),
+    },
+  };
+}
+

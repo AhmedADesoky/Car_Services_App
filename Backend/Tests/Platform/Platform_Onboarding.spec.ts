@@ -33,6 +33,7 @@ describeDb('Platform onboarding chain', () => {
   let saToken = '';
   let stationId = '';
   let requestId = '';
+  let ownerToken = '';
   const staffIds: string[] = [];
 
   beforeAll(async () => {
@@ -179,6 +180,7 @@ describeDb('Platform onboarding chain', () => {
     const setupAuth = { Authorization: `Bearer ${login.body.accessToken}` };
     const mfa = await S().post('/v1/auth/mfa/setup').set(setupAuth).expect(200);
     const full = (await S().post('/v1/auth/mfa/enable').set(setupAuth).send({ code: totpCode(mfa.body.secret, currentStep()) }).expect(200)).body.accessToken;
+    ownerToken = full;
     const S_ = (path: string) => S().get(path).set('Authorization', `Bearer ${full}`);
     const me = await S_('/v1/auth/me').expect(200);
     expect(me.body.features).toEqual(['plate_scan', 'whatsapp_receipts']);
@@ -196,6 +198,81 @@ describeDb('Platform onboarding chain', () => {
       .send({ features: ['plate_scan', 'whatsapp_receipts', 'face_attendance'] }).expect(200);
     await S_('/v1/attendance/board').expect(200);
     await P().patch(`/platform/v1/stations/${stationId}`).set('Authorization', `Bearer ${saToken}`).send({ features: ['nope'] }).expect(422);
+  });
+
+  it('trial: the company sets length / grace / features; after the grace only Free features remain; the sweep moves the station; convert to paid', async () => {
+    const SA = { Authorization: `Bearer ${saToken}` };
+    const OWN = { Authorization: `Bearer ${ownerToken}` };
+    const t0 = await P().get(`/platform/v1/stations/${stationId}/trial`).set(SA).expect(200);
+    expect(t0.body).toMatchObject({ status: 'trial', phase: 'trial', graceDays: 7 });
+    expect(t0.body.daysLeft).toBeGreaterThanOrEqual(29);                              // the plan's default trial (30 days)
+    expect(t0.body.freeFeatures).toEqual(['plate_scan']);
+
+    await P().post(`/platform/v1/stations/${stationId}/trial`).set(SA).send({ days: 0, reason: 'x' }).expect(400);
+    await P().post(`/platform/v1/stations/${stationId}/trial`).set(SA).send({ days: 10, reason: 'no' }).expect(400);   // reason too short
+    const t1 = await P().post(`/platform/v1/stations/${stationId}/trial`).set(SA)
+      .send({ days: 10, graceDays: 2, features: ['plate_scan', 'whatsapp_receipts', 'face_attendance'], reason: 'pilot station, shorter trial' }).expect(200);
+    expect(t1.body).toMatchObject({ phase: 'trial', daysLeft: 10, graceDays: 2, hiddenAfterTrial: ['face_attendance', 'whatsapp_receipts'] });
+    const me = await S().get('/v1/auth/me').set(OWN).expect(200);
+    expect(me.body.subscription.trial).toMatchObject({ phase: 'trial', daysLeft: 10 });
+    await S().get('/v1/attendance/board').set(OWN).expect(200);
+
+    // reminders: 2 days left -> the "3 days" reminder goes to the owner, once
+    const trials = platform.get((await import('../../src/Platform/Modules/Trials_Service')).Trials_Service);
+    const notes: Outgoing_Message[] = [];
+    testMessageSink.capture = (m) => notes.push(m);
+    await admin.query(`UPDATE app.tenants SET trial_ends_at = now() + interval '2 days' - interval '1 minute' WHERE id = $1`, [stationId]);
+    await trials.sweep();
+    await trials.sweep();
+    const reminders = notes.filter((n) => n.template === 'trial_notice' && n.to === `mona.${RUN.toLowerCase()}@example.test`);
+    expect(reminders).toHaveLength(1);
+    expect(reminders[0].text).toContain('2 days');
+
+    // trial + grace over: the station API hides non-Free features AT ONCE, before any job runs
+    await admin.query(`UPDATE app.tenants SET trial_ends_at = now() - interval '3 days' WHERE id = $1`, [stationId]);
+    const ended = await S().get('/v1/auth/me').set(OWN).expect(200);
+    expect(ended.body.features).toEqual(['plate_scan']);
+    expect(ended.body.subscription.trial.phase).toBe('ended');
+    expect((await S().get('/v1/attendance/board').set(OWN).expect(402)).body.code).toBe('FEATURE_NOT_IN_PLAN');
+
+    // the sweep moves it to the Free plan (data kept, features hidden) and tells the owner
+    const moved = await trials.sweep();
+    expect(moved.moved).toBeGreaterThanOrEqual(1);
+    testMessageSink.capture = undefined;
+    const t2 = await P().get(`/platform/v1/stations/${stationId}/trial`).set(SA).expect(200);
+    expect(t2.body).toMatchObject({ status: 'active', plan: 'free', phase: 'none', outcome: 'free', features: ['plate_scan'] });
+    expect(notes.some((n) => n.template === 'trial_notice' && /Free plan/.test(n.text))).toBe(true);
+    expect((await S().get('/v1/auth/me').set(OWN).expect(200)).body.subscription).toMatchObject({ plan: { code: 'free' }, trial: null });
+
+    // the owner subscribes: convert to a paid plan, features come back at once
+    await P().post(`/platform/v1/stations/${stationId}/trial/end`).set(SA).send({ to: 'paid', planCode: 'free', reason: 'subscribed' }).expect(422);
+    const paid = await P().post(`/platform/v1/stations/${stationId}/trial/end`).set(SA)
+      .send({ to: 'paid', planCode: 'pro', features: ['plate_scan', 'whatsapp_receipts', 'face_attendance'], reason: 'owner subscribed by KNET' }).expect(200);
+    expect(paid.body).toMatchObject({ status: 'active', plan: 'pro', outcome: 'paid' });
+    await S().get('/v1/attendance/board').set(OWN).expect(200);
+    // a paying station cannot be put back on trial by mistake
+    expect((await P().post(`/platform/v1/stations/${stationId}/trial`).set(SA).send({ days: 5, reason: 'oops wrong one' }).expect(409)).body.code).toBe('ALREADY_SUBSCRIBED');
+    const logs = await P().get('/platform/v1/audit-logs?action=station.trial').set(SA).expect(200);
+    expect(logs.body.map((l: { action: string }) => l.action)).toEqual(expect.arrayContaining(['station.trial_change', 'station.trial_ended', 'station.trial_converted']));
+  });
+
+  it('forgot password by EMAIL works for the owner too (generic answer, code by email, new password, old one stops)', async () => {
+    const relay = station.get((await import('../../src/Common/Outbox/Outbox')).Outbox_Relay);
+    const mails: Outgoing_Message[] = [];
+    testMessageSink.capture = (m) => mails.push(m);
+    const device = (await S().post('/v1/devices/bind').send({ stationCode: STATION_CODE, platform: 'android', model: 'jest' }).expect(200)).body.deviceId;
+    const unknown = await S().post('/v1/auth/password/forgot').send({ stationCode: STATION_CODE, deviceId: device, username: 'nobody', channel: 'email' }).expect(202);
+    const known = await S().post('/v1/auth/password/forgot').send({ stationCode: STATION_CODE, deviceId: device, username: 'mona', channel: 'email' }).expect(202);
+    expect(known.body).toEqual(unknown.body);                                      // no account discovery
+    await relay.drainOnce(20, stationId);
+    testMessageSink.capture = undefined;
+    const mail = mails.find((m) => m.channel === 'email' && m.template === 'password_reset');
+    expect(mail?.to).toBe(`mona.${RUN.toLowerCase()}@example.test`);
+    const code = /\b(\d{6})\b/.exec(mail!.text)![1];
+    const NEW = `Owner-${RUN}-Reset#2`;
+    await S().post('/v1/auth/password/reset').send({ stationCode: STATION_CODE, deviceId: device, username: 'mona', code, newPassword: NEW }).expect(200);
+    await S().post('/v1/auth/login').send({ stationCode: STATION_CODE, deviceId: device, username: 'mona', password: OWNER_PASSWORD }).expect(401);
+    await S().post('/v1/auth/login').send({ stationCode: STATION_CODE, deviceId: device, username: 'mona', password: NEW }).expect(200);
   });
 
   it('plans and features edited in the Admin Console are what the public website shows', async () => {

@@ -11,8 +11,19 @@ import com.carservices.core.network.apiCall
  * Phase 2 data access for the station screens (S3, S4, W1-W7). Every call returns ApiResult - the screens show the
  * server's answer, they never guess. Ids from another station are simply "not found" (the server enforces it).
  */
-class StationRepository(val api: Car_Services_Api, val logo: com.carservices.core.network.StationLogoCache? = null) {
-    suspend fun <T> call(block: suspend Car_Services_Api.() -> T): ApiResult<T> = apiCall { api.block() }
+/** The signed-in session's tokens (password change / 2-step set-up return a new session that must replace the old one). */
+interface SessionTokens {
+    suspend fun accessToken(): String?
+    suspend fun save(accessToken: String, refreshToken: String)
+}
+
+class StationRepository(val api: Car_Services_Api, val logo: com.carservices.core.network.StationLogoCache? = null, val tokens: SessionTokens? = null) {
+    /** Set when the server answers 402 (a feature outside the plan, or the plan is full): the shell explains it kindly. */
+    val locked = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+
+    suspend fun <T> call(block: suspend Car_Services_Api.() -> T): ApiResult<T> = apiCall { api.block() }.also { r ->
+        if (r is ApiResult.Failure && r.problem.status == 402 && r.problem.code == "FEATURE_NOT_IN_PLAN") locked.value = r.problem.code
+    }
 }
 
 /** A failure the user can read, in the current language. */
@@ -46,9 +57,28 @@ fun UiError.text(): String = when (code) {
     "NOT_ELIGIBLE" -> l("This model is not better than the current one.", "هذا النموذج ليس أفضل من الحالي.")
     "NOT_CANDIDATE" -> l("This model is no longer waiting for a decision.", "هذا النموذج لم يعد بانتظار قرار.")
     "NOTHING_TO_ROLL_BACK" -> l("The station already uses the platform model.", "المحطة تستخدم نموذج المنصة بالفعل.")
+    "INVALID_CREDENTIALS" -> l("The current password is not right.", "كلمة المرور الحالية غير صحيحة.")
+    "PASSWORD_POLICY" -> l("The new password is too weak or the same as before. Use 10+ characters with letters, numbers and a symbol.", "كلمة المرور الجديدة ضعيفة أو مطابقة للقديمة. استخدم ١٠ أحرف فأكثر مع حروف وأرقام ورمز.")
+    "MFA_INVALID" -> l("That code is not right. Check the time on your phone and try again.", "الرمز غير صحيح. تحقق من الوقت على هاتفك وحاول مرة أخرى.")
+    "MFA_EXPIRED", "MFA_NOT_STARTED" -> l("The code expired. Start again.", "انتهت صلاحية الرمز. ابدأ من جديد.")
+    "MFA_ALREADY_ENABLED" -> l("2-step verification is already on.", "التحقق بخطوتين مفعّل بالفعل.")
+    "CODE_RECENTLY_SENT" -> l("A code was sent less than a minute ago. Check your email.", "تم إرسال رمز قبل أقل من دقيقة. تحقق من بريدك.")
+    "SESSION_EXPIRED" -> l("Your session ended. Sign in again.", "انتهت الجلسة. سجّل الدخول مرة أخرى.")
+    "NO_BROWSER" -> l("No browser app was found to open the payment page.", "لم يتم العثور على متصفح لفتح صفحة الدفع.")
+    "DATES_INVALID" -> l("Type the dates as YYYY-MM-DD, at most 400 days apart.", "اكتب التواريخ بصيغة سنة-شهر-يوم، بفارق ٤٠٠ يوم كحد أقصى.")
+    "PAYMENTS_NOT_SET_UP" -> l("Online payment is not set up yet. Contact Warshtek support.", "الدفع الإلكتروني غير مُعد بعد. تواصل مع دعم ورشتك.")
+    "PAYMENT_GATEWAY_DOWN", "PAYMENT_GATEWAY_ERROR" -> l("The payment page did not open. Try again in a minute.", "لم تفتح صفحة الدفع. حاول بعد دقيقة.")
+    "NOTHING_TO_PAY" -> l("This plan has no price. Choose the Free plan instead.", "هذه الباقة بلا سعر. اختر الباقة المجانية.")
+    "INVOICE_NOT_OPEN" -> l("This invoice is already paid or replaced.", "هذه الفاتورة مدفوعة أو مستبدلة.")
+    "STATION_NOT_ACTIVE" -> l("The plan can't be changed now. Contact support.", "لا يمكن تغيير الباقة الآن. تواصل مع الدعم.")
+    "STAY_PRICE_REQUIRED" -> l("Type the price per hour first.", "اكتب السعر لكل ساعة أولاً.")
+    "STAY_LINE_AUTOMATIC" -> l("The time charge is calculated automatically.", "رسوم الوقت تُحسب تلقائياً.")
+    "ORDER_NOT_FINISHED" -> l("The work on this car is not finished yet. Finish or skip every job first.", "لم ينتهِ العمل على هذه السيارة. أنهِ أو تخطَّ كل الأعمال أولاً.")
+    "SCAN_OTHER_CAR" -> l("That scan is of another car.", "هذا المسح لسيارة أخرى.")
+    "FORMAT_NOT_AVAILABLE" -> l("This report is not available in that format.", "هذا التقرير غير متاح بهذه الصيغة.")
     "NETWORK" -> l("No connection. Check the internet and try again.", "لا يوجد اتصال. تحقق من الإنترنت وحاول مرة أخرى.")
     "PLAN_LIMIT_REACHED" -> l("Your plan is full. Upgrade the plan or deactivate someone first.", "باقتك ممتلئة. قم بترقية الباقة أو إيقاف أحد الموظفين أولاً.")
-    "FEATURE_NOT_IN_PLAN" -> l("This feature is not part of your station's subscription. Ask Warshtek to add it.", "هذه الميزة ليست ضمن اشتراك محطتك. اطلب إضافتها من ورشتك.")
+    "FEATURE_NOT_IN_PLAN" -> l("This feature is not in your current plan. The owner can choose a plan under Settings > Plan.", "هذه الميزة ليست ضمن باقتك الحالية. يمكن للمالك اختيار باقة من الإعدادات ← الباقة.")
     "USERNAME_TAKEN" -> l("This username is already used. Try another one.", "اسم المستخدم مستخدم بالفعل. جرّب اسماً آخر.")
     "VERSION_CONFLICT" -> l("Someone else changed this just now. It was reloaded - check and save again.", "قام شخص آخر بتعديل هذا للتو. تم التحديث - راجع واحفظ مرة أخرى.")
     "FACE_BELONGS_TO_OTHER_WORKER" -> l("This face is already enrolled for another worker.", "هذا الوجه مسجل بالفعل لعامل آخر.")

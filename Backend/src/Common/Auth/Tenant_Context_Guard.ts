@@ -6,6 +6,7 @@ import { Db_Client } from '../Database/Db_Client';
 import { Api_Error } from '../Errors/Problem_Json_Filter';
 import { setCurrentTenant } from '../Tenant_Context/Tenant_Store';
 import { ACCESS_FEATURE, effectivePermissions } from '../Plans/Plan_Features';
+import { effectiveFeatures } from '../Plans/Trial';
 import { ACCESS_ALLOW_SETUP, ACCESS_ANY_USER, ACCESS_PUBLIC, ACCESS_REQUIRES } from './Access_Decorators';
 
 export interface Access_Claims {
@@ -26,6 +27,11 @@ interface Session_Row {
   roles: string[];
   permissions: string[];
   features: string[];
+  trial_ends_at: Date | null;
+  paid_until: Date | null;
+  billing_grace_days: number;
+  trial_grace_days: number;
+  free_features: string[];
 }
 
 /**
@@ -75,7 +81,9 @@ export class Station_Access_Guard implements CanActivate {
     try {
       row = await this.db.withTenant(claims.tid, async (db) => {
         const { rows } = await db.query<Session_Row>(
-          `SELECT t.status::text AS tenant_status, t.features, u.status::text AS user_status, u.perm_version,
+          `SELECT t.status::text AS tenant_status, t.features, t.trial_ends_at, t.trial_grace_days, t.paid_until, t.billing_grace_days,
+                  coalesce((SELECT p.included_features FROM app.plans p WHERE p.code = 'free'), '{}') AS free_features,
+                  u.status::text AS user_status, u.perm_version,
                   EXISTS (SELECT 1 FROM app.devices d WHERE d.id = $2 AND d.revoked_at IS NULL AND d.user_id = u.id) AS device_ok,
                   ARRAY(SELECT r.name FROM app.user_roles ur JOIN app.roles r ON r.tenant_id = ur.tenant_id AND r.id = ur.role_id
                          WHERE ur.user_id = u.id ORDER BY r.name) AS roles,
@@ -102,6 +110,9 @@ export class Station_Access_Guard implements CanActivate {
       throw new Api_Error(HttpStatus.UNAUTHORIZED, 'TOKEN_STALE', 'Permissions changed, refresh the token');
     }
 
+    // a trial past its grace period keeps only the Free plan's features (until the company scheduler moves the station)
+    row.features = effectiveFeatures({ status: row.tenant_status, trial_ends_at: row.trial_ends_at, trial_grace_days: row.trial_grace_days,
+      paid_until: row.paid_until, billing_grace_days: row.billing_grace_days, features: row.features }, row.free_features);
     const restricted = claims.rst === 'setup';
     if (restricted && !this.reflector.getAllAndOverride<boolean>(ACCESS_ALLOW_SETUP, targets)) {
       throw new Api_Error(HttpStatus.FORBIDDEN, 'SETUP_REQUIRED', 'Finish setting up your account first');

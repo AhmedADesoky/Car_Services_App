@@ -121,10 +121,10 @@ export function Ai_Assistant({ t, locale }: { t: Dictionary; locale: Locale }) {
                   </div>
                 </div>
                 {turns.length > 0 && (
-                  <button type="button" onClick={() => { setTurns([]); setOffline(false); }} aria-label={t.assistant.clear} title={t.assistant.clear}
+                  <button suppressHydrationWarning type="button" onClick={() => { setTurns([]); setOffline(false); }} aria-label={t.assistant.clear} title={t.assistant.clear}
                     className="flex h-9 w-9 items-center justify-center rounded-full text-white/70 transition-colors hover:bg-white/10 hover:text-white"><RotateCcw size={16} /></button>
                 )}
-                <button type="button" onClick={() => setOpen(false)} aria-label="Close"
+                <button suppressHydrationWarning type="button" onClick={() => setOpen(false)} aria-label="Close"
                   className="flex h-9 w-9 items-center justify-center rounded-full text-white/70 transition-colors hover:bg-white/10 hover:text-white"><X size={18} /></button>
               </div>
             </div>
@@ -135,7 +135,7 @@ export function Ai_Assistant({ t, locale }: { t: Dictionary; locale: Locale }) {
               {turns.length === 0 && (
                 <div className="flex flex-wrap gap-2 pt-1">
                   {t.assistant.suggestions.map((s, i) => (
-                    <motion.button key={s} type="button" onClick={() => ask(s)} disabled={busy}
+                    <motion.button suppressHydrationWarning key={s} type="button" onClick={() => ask(s)} disabled={busy}
                       initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.15 + i * 0.06, ease }} whileHover={{ y: -2 }} whileTap={{ scale: 0.96 }}
                       className="rounded-full border border-teal/25 bg-white px-3.5 py-2 text-[13px] font-medium text-teal transition-colors hover:border-teal/60 hover:bg-teal/5">
                       {s}
@@ -158,9 +158,9 @@ export function Ai_Assistant({ t, locale }: { t: Dictionary; locale: Locale }) {
 
             <div className="border-t border-line/70 bg-white px-3 pb-3 pt-3">
               <form onSubmit={submit} className="flex items-center gap-2 rounded-full bg-paper p-1.5 ps-4 ring-1 ring-transparent transition-shadow focus-within:ring-teal/35">
-                <input ref={input} value={text} onChange={(e) => setText(e.target.value)} maxLength={1000} placeholder={t.assistant.placeholder} aria-label={t.assistant.placeholder}
+                <input suppressHydrationWarning ref={input} value={text} onChange={(e) => setText(e.target.value)} maxLength={1000} placeholder={t.assistant.placeholder} aria-label={t.assistant.placeholder}
                   className="min-h-10 flex-1 bg-transparent text-[15px] text-ink outline-none placeholder:text-mist/70" />
-                <motion.button whileTap={{ scale: 0.9 }} type="submit" disabled={!text.trim() || busy} aria-label={t.assistant.send}
+                <motion.button suppressHydrationWarning whileTap={{ scale: 0.9 }} type="submit" disabled={!text.trim() || busy} aria-label={t.assistant.send}
                   className="flex h-10 w-10 items-center justify-center rounded-full bg-navy text-white transition-opacity disabled:opacity-25">
                   <ArrowUp size={18} />
                 </motion.button>
@@ -175,7 +175,7 @@ export function Ai_Assistant({ t, locale }: { t: Dictionary; locale: Locale }) {
       <div className="flex items-center gap-3">
         <AnimatePresence>
           {teaser && !open && (
-            <motion.button type="button" onClick={() => setOpen(true)}
+            <motion.button suppressHydrationWarning type="button" onClick={() => setOpen(true)}
               initial={{ opacity: 0, x: 20, scale: 0.9 }} animate={{ opacity: 1, x: 0, scale: 1 }} exit={{ opacity: 0, x: 12, scale: 0.9 }} transition={{ type: 'spring', stiffness: 300, damping: 24 }}
               className="hidden max-w-[230px] rounded-2xl rounded-ee-md bg-white px-4 py-3 text-start text-sm font-medium text-navy shadow-[0_20px_40px_-15px_rgba(11,37,69,0.35)] ring-1 ring-navy/5 sm:block">
               {t.assistant.eyebrow} ✦ <span className="text-mist">{t.assistant.suggestions[0]}</span>
@@ -184,7 +184,7 @@ export function Ai_Assistant({ t, locale }: { t: Dictionary; locale: Locale }) {
         </AnimatePresence>
         <AnimatePresence>
           {!open && (
-            <motion.button type="button" onClick={() => setOpen(true)} aria-label={t.nav.faq}
+            <motion.button suppressHydrationWarning type="button" onClick={() => setOpen(true)} aria-label={t.nav.faq}
               initial={{ scale: 0, rotate: -90 }} animate={{ scale: 1, rotate: 0 }} exit={{ scale: 0, rotate: 90 }} transition={{ type: 'spring', stiffness: 320, damping: 18 }}
               whileHover={{ scale: 1.08 }} whileTap={{ scale: 0.92 }} className="relative rounded-full">
               <motion.span className="absolute inset-0 rounded-full bg-teal/40" animate={{ scale: [1, 1.6], opacity: [0.5, 0] }} transition={{ duration: 2.2, repeat: Infinity, ease: 'easeOut' }} />

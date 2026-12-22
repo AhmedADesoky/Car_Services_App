@@ -10,6 +10,7 @@ import { Crypto_Service } from '../../Common/Security/Crypto_Service';
 import { normalPhone, phoneColumns } from '../../Common/Security/Phone_Crypto';
 import { currentTenant, Tenant_Context } from '../../Common/Tenant_Context/Tenant_Store';
 import { Auth_Service } from '../Auth/Auth_Service';
+import { Account_Invitations, Invite_Channel } from './Account_Invitations';
 import { expectedVersion } from './Versioning';
 
 /** Roles a manager may give from the worker screens (owners are made in the roles screen, by an owner). */
@@ -26,6 +27,9 @@ export interface Worker_Input {
   assignedHoursPerDay?: number; payBase?: number; payHourly?: number; commissionPct?: number;
   branchIds: string[]; primaryBranchId: string; role?: typeof STAFF_ROLES[number]; roleId?: string; username?: string;
   schedule?: Schedule_Entry[];
+  email?: string;
+  /** how the activation link is sent (the person then chooses their own password) */
+  inviteBy?: Invite_Channel;
 }
 
 interface Worker_Row {
@@ -35,11 +39,11 @@ interface Worker_Row {
   emergency_contact: Buffer | null; job_title: string | null; skills: string[]; employment_type: string; hire_date: string | null;
   end_date: string | null; primary_branch_id: string | null; primary_branch_name: string | null; assigned_hours_per_day: string;
   pay_base: string | null; pay_hourly: string | null; commission_pct: string | null; deactivation_reason: string | null;
-  version: number; roles: string[]; face_enrolled: boolean;
+  version: number; roles: string[]; face_enrolled: boolean; email: string | null;
 }
 
 const WORKER_SELECT = `
-  SELECT wp.*, u.id AS user_id, u.username::text AS username, u.status::text AS status, u.must_change_password, u.last_login_at, u.locale,
+  SELECT wp.*, u.id AS user_id, u.username::text AS username, u.status::text AS status, u.must_change_password, u.last_login_at, u.locale, u.email::text AS email,
          b.name AS primary_branch_name, to_char(wp.birth_date, 'YYYY-MM-DD') AS birth_date, to_char(wp.hire_date, 'YYYY-MM-DD') AS hire_date,
          to_char(wp.end_date, 'YYYY-MM-DD') AS end_date,
          ARRAY(SELECT r.name FROM app.user_roles ur JOIN app.roles r ON r.tenant_id = ur.tenant_id AND r.id = ur.role_id
@@ -75,6 +79,7 @@ export class Workers_Service {
     private readonly audit: Station_Audit,
     private readonly outbox: Outbox,
     private readonly auth: Auth_Service,
+    private readonly invitations: Account_Invitations,
   ) {}
 
   /* ===================================================================================== read */
@@ -127,7 +132,10 @@ export class Workers_Service {
 
   /* ==================================================================================== write */
 
-  /** W2: creates the account (temporary password, must change it) + profile + branches + schedule. */
+  /**
+   * W2: creates the account + profile + branches + schedule. The account starts 'invited' with no usable password:
+   * a one-time link goes to the person by SMS or email (the manager chooses) and they choose their own password.
+   */
   async create(db: PoolClient, input: Worker_Input) {
     const ctx = currentTenant();
     this.assertConfidentialAllowed(ctx, input);
@@ -140,11 +148,16 @@ export class Workers_Service {
     if (taken.rowCount) throw new Api_Error(HttpStatus.CONFLICT, 'USERNAME_TAKEN', 'This username is already used in your station',
       [{ suggestion: await this.suggestUsername(db, input.fullNameEn) }]);
 
-    const password = temporaryPassword();
+    const inviteBy: Invite_Channel = input.inviteBy ?? (input.email ? 'email' : 'sms');
+    if (inviteBy === 'email' && !input.email) {
+      throw new Api_Error(HttpStatus.UNPROCESSABLE_ENTITY, 'EMAIL_MISSING', 'Add an email address to send the invitation by email');
+    }
+    // nobody knows this password (random, never stored or shown): the account works only after the person chooses one
     const { rows: [user] } = await db.query<{ id: string }>(
-      `INSERT INTO app.users (tenant_id, username, display_name, password_hash, status, must_change_password, locale, created_by)
-       VALUES ($1,$2,$3,$4,'active',true,$5,$6) RETURNING id`,
-      [ctx.tenantId, username, input.fullNameEn, await argon2.hash(password, { type: argon2.argon2id }), 'ar', ctx.userId]);
+      `INSERT INTO app.users (tenant_id, username, display_name, password_hash, status, must_change_password, locale, created_by, email)
+       VALUES ($1,$2,$3,$4,'invited',false,$5,$6,$7) RETURNING id`,
+      [ctx.tenantId, username, input.fullNameEn, await argon2.hash(randomBytes(32).toString('base64url'), { type: argon2.argon2id }), 'ar', ctx.userId,
+        input.email ?? null]);
     const phone = await phoneColumns(this.crypto, db, ctx.tenantId, user.id, input.phone);
     await db.query(`UPDATE app.users SET phone_e164 = $2, phone_hash = $3 WHERE id = $1`, [user.id, phone.phone_e164, phone.phone_hash]);
     await db.query(`INSERT INTO app.user_roles (tenant_id, user_id, role_id) VALUES ($1,$2,$3)`, [ctx.tenantId, user.id, roleId]);
@@ -163,18 +176,12 @@ export class Workers_Service {
     await this.writeBranches(db, ctx.tenantId, user.id, input.branchIds, input.primaryBranchId);
     if (input.schedule?.length) await this.writeSchedule(db, ctx.tenantId, user.id, input.schedule, true);
 
-    const station = (await db.query<{ station_code: string; display_name: string }>(
-      `SELECT station_code, display_name FROM app.tenants WHERE id = $1`, [ctx.tenantId])).rows[0];
-    // The password is NOT in the SMS: the manager hands it over in person (or it is reset later).
-    await this.outbox.enqueue(db, ctx.tenantId, 'message.send', {
-      channel: 'sms', to: normalPhone(input.phone), template: 'otp',
-      text: `${station.display_name}: your work account is ready. Station code ${station.station_code}, username ${username}. Your manager gives you the first password.`,
-    }, `worker_invite:${user.id}`);
+    const invitation = await this.invitations.send(db, ctx.tenantId, { userId: user.id, purpose: 'activate', channel: inviteBy, createdBy: ctx.userId });
     await this.audit.record(db, ctx.tenantId, { action: 'worker.create', targetType: 'user', targetId: user.id,
-      details: { employeeCode: code, roleId, branches: input.branchIds.length } });
+      details: { employeeCode: code, roleId, branches: input.branchIds.length, invitedBy: inviteBy } });
     return {
       worker: await this.get(db, user.id),
-      temporaryPassword: password,                // shown once on this screen; the worker must change it at first sign-in
+      invitation,                                 // { sentBy, expiresAt } - no password: the person chooses it from the link
       seats: { used: seats.used + 1, limit: seats.limit },
     };
   }
@@ -192,6 +199,7 @@ export class Workers_Service {
       await db.query(`UPDATE app.worker_profiles SET mobile_hash = $2 WHERE user_id = $1`, [userId, phone.phone_hash]);
     }
     if (input.fullNameEn) await db.query(`UPDATE app.users SET display_name = $2, updated_at = now() WHERE id = $1`, [userId, input.fullNameEn]);
+    if (input.email) await db.query(`UPDATE app.users SET email = $2, updated_at = now() WHERE id = $1`, [userId, input.email]);
     const set = (v: unknown) => v === undefined ? null : v;
     await db.query(
       `UPDATE app.worker_profiles SET
@@ -238,17 +246,30 @@ export class Workers_Service {
     return this.get(db, userId);
   }
 
-  /** W5: new temporary password; every session ends now. */
-  async resetPassword(db: PoolClient, userId: string) {
+  /**
+   * W5: sends the person a one-time link to choose a NEW password (by SMS or email). The manager never sees or sets
+   * it. The old password keeps working until the link is used; then every session ends.
+   * For an account that was never activated, this sends a fresh activation link instead (the old one is revoked).
+   */
+  async resetPassword(db: PoolClient, userId: string, by?: Invite_Channel) {
     const ctx = currentTenant();
-    await this.row(db, userId, true);
-    const password = temporaryPassword();
-    await db.query(
-      `UPDATE app.users SET password_hash = $2, must_change_password = true, password_changed_at = now(), updated_at = now() WHERE id = $1`,
-      [userId, await argon2.hash(password, { type: argon2.argon2id })]);
-    await this.auth.endAllSessions(db, userId);
-    await this.audit.record(db, ctx.tenantId, { action: 'worker.password_reset', targetType: 'user', targetId: userId });
-    return { temporaryPassword: password };
+    const current = await this.row(db, userId, true);
+    if (!['active', 'invited'].includes(current.status)) {
+      throw new Api_Error(HttpStatus.CONFLICT, 'INVALID_STATUS_CHANGE', `Cannot send a password link to a ${current.status} account`);
+    }
+    const { rows: [u] } = await db.query<{ email: string | null }>(`SELECT email::text AS email FROM app.users WHERE id = $1`, [userId]);
+    const channel: Invite_Channel = by ?? (u?.email ? 'email' : 'sms');
+    const purpose = current.status === 'invited' ? 'activate' : 'reset';
+    const sent = await this.invitations.send(db, ctx.tenantId, { userId, purpose, channel, createdBy: ctx.userId });
+    await this.audit.record(db, ctx.tenantId, { action: purpose === 'reset' ? 'worker.password_link' : 'worker.invitation_resend',
+      targetType: 'user', targetId: userId, details: { sentBy: channel } });
+    return sent;
+  }
+
+  /** The newest account link of a worker (for the worker screen). */
+  async invitationStatus(db: PoolClient, userId: string) {
+    await this.row(db, userId);
+    return { invitation: await this.invitations.latest(db, userId) };
   }
 
   async setStatus(db: PoolClient, userId: string, status: 'suspended' | 'active', reason?: string) {
@@ -330,9 +351,17 @@ export class Workers_Service {
   }
 
   /** A worker may change only: phone, WhatsApp, emergency contact, language. */
-  async updateMyProfile(db: PoolClient, input: { phone?: string; whatsapp?: string; emergencyContact?: Worker_Input['emergencyContact']; locale?: 'ar' | 'en' }) {
+  async updateMyProfile(db: PoolClient, input: { phone?: string; whatsapp?: string; emergencyContact?: Worker_Input['emergencyContact']; locale?: 'ar' | 'en'; email?: string }) {
     const ctx = currentTenant();
     if (input.locale) await db.query(`UPDATE app.users SET locale = $2, updated_at = now() WHERE id = $1`, [ctx.userId, input.locale]);
+    if (input.email) {
+      // the email that receives 2-step codes is changed only through 2-step set-up, never from the profile
+      const { rows: [me] } = await db.query<{ mfa_type: string }>(`SELECT mfa_type FROM app.users WHERE id = $1`, [ctx.userId]);
+      if (me?.mfa_type === 'email') {
+        throw new Api_Error(HttpStatus.CONFLICT, 'EMAIL_USED_FOR_2FA', 'This email receives your 2-step codes. Change it from 2-step verification settings.');
+      }
+      await db.query(`UPDATE app.users SET email = $2, updated_at = now() WHERE id = $1`, [ctx.userId, input.email]);
+    }
     const profile = await db.query(`SELECT 1 FROM app.worker_profiles WHERE user_id = $1`, [ctx.userId]);
     if (input.phone) {
       const phone = await phoneColumns(this.crypto, db, ctx.tenantId, ctx.userId, input.phone);
@@ -382,7 +411,7 @@ export class Workers_Service {
     const emergency = await open(r.emergency_contact, 'emergency_contact');
     const base = {
       ...this.summary(r),
-      version: r.version, mustChangePassword: r.must_change_password, locale: r.locale,
+      version: r.version, mustChangePassword: r.must_change_password, locale: r.locale, email: r.email,
       phone: await open(r.mobile, 'mobile'), whatsapp: await open(r.whatsapp, 'whatsapp'), emergencyContact: emergency ? JSON.parse(emergency) : null,
       birthDate: r.birth_date, gender: r.gender, nationality: r.nationality, skills: r.skills, employmentType: r.employment_type,
       hireDate: r.hire_date, endDate: r.end_date, deactivationReason: r.deactivation_reason,

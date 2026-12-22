@@ -163,7 +163,7 @@ export function Request_Form({ t, locale, catalog }: { t: Dictionary; locale: Lo
                   }}
                   initial="enter" animate="center" exit="exit" transition={{ duration: 0.38, ease }} className="flex min-h-[420px] flex-col gap-4 [transform-style:preserve-3d]">
                   {/* honeypot: invisible to people, bots fill it */}
-                  <input type="text" name="website" tabIndex={-1} autoComplete="off" value={f.website} onChange={(e) => set('website', e.target.value)} className="absolute -left-[9999px] h-0 w-0 opacity-0" aria-hidden="true" />
+                  <input suppressHydrationWarning type="text" name="website" tabIndex={-1} autoComplete="off" value={f.website} onChange={(e) => set('website', e.target.value)} className="absolute -left-[9999px] h-0 w-0 opacity-0" aria-hidden="true" />
                   {step === 0 && (<>
                     <Light_Field label={t.form.businessName} icon={Building2} value={f.businessName} onChange={(v) => set('businessName', v)} dir="ltr" autoFocus placeholder={t.form.ph.businessName} />
                     <Light_Field label={t.form.businessNameAr} icon={Building2} value={f.businessNameAr} onChange={(v) => set('businessNameAr', v)} dir="rtl" placeholder={t.form.ph.businessNameAr} />
@@ -184,7 +184,7 @@ export function Request_Form({ t, locale, catalog }: { t: Dictionary; locale: Lo
                         {plans.map((p) => {
                           const on = f.planCode === p.code;
                           return (
-                            <motion.button key={p.code} type="button" onClick={() => { setPlanTouched(true); set('planCode', p.code); }} aria-pressed={on} whileHover={{ y: -3 }} whileTap={{ scale: 0.97 }}
+                            <motion.button suppressHydrationWarning key={p.code} type="button" onClick={() => { setPlanTouched(true); set('planCode', p.code); }} aria-pressed={on} whileHover={{ y: -3 }} whileTap={{ scale: 0.97 }}
                               className={`relative min-h-[88px] overflow-hidden rounded-2xl px-4 py-3 text-start transition-colors ${on ? 'text-white' : 'bg-paper text-navy hover:bg-[#e8eef5]'}`}>
                               {on && <motion.span layoutId="plan-bg" className="absolute inset-0 bg-gradient-to-br from-navy to-[#164a7a]" transition={{ type: 'spring', stiffness: 400, damping: 32 }} />}
                               <span className="relative flex items-center justify-between font-display font-bold">{ar ? p.nameAr : p.nameEn}
@@ -205,7 +205,7 @@ export function Request_Form({ t, locale, catalog }: { t: Dictionary; locale: Lo
                             const allowed = featureAllowed(x, chosenPlan);
                             const on = allowed && features.includes(x.code);
                             return (
-                              <button key={x.code} type="button" disabled={!allowed} aria-pressed={on} onClick={() => toggleFeature(x.code)}
+                              <button suppressHydrationWarning key={x.code} type="button" disabled={!allowed} aria-pressed={on} onClick={() => toggleFeature(x.code)}
                                 className={`flex items-start gap-2.5 rounded-2xl px-3 py-2.5 text-start text-sm transition-colors ${on ? 'bg-teal/10 ring-1 ring-teal' : 'bg-paper hover:bg-[#e8eef5]'} disabled:cursor-not-allowed disabled:opacity-45`}>
                                 <span className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md ${on ? 'bg-teal text-white' : 'bg-white ring-1 ring-line'}`}>{on && <Check size={13} strokeWidth={3} />}</span>
                                 <span className="min-w-0 flex-1">
@@ -246,8 +246,8 @@ export function Request_Form({ t, locale, catalog }: { t: Dictionary; locale: Lo
                     ))}
                   </div>
                   <div className="flex justify-between gap-3">
-                    <button type="button" className="btn border border-line text-navy disabled:invisible" disabled={step === 0} onClick={() => go(step - 1)}><ArrowLeft size={18} className="rtl:rotate-180" />{t.form.back}</button>
-                    <motion.button type="submit" whileTap={{ scale: 0.97 }} disabled={!valid[step] || busy}
+                    <button suppressHydrationWarning type="button" className="btn border border-line text-navy disabled:invisible" disabled={step === 0} onClick={() => go(step - 1)}><ArrowLeft size={18} className="rtl:rotate-180" />{t.form.back}</button>
+                    <motion.button suppressHydrationWarning type="submit" whileTap={{ scale: 0.97 }} disabled={!valid[step] || busy}
                       className={`btn group relative overflow-hidden ${step === 2 ? 'btn-amber' : 'btn-navy'} disabled:opacity-40`}>
                       {valid[step] && !busy && <motion.span className="absolute inset-y-0 w-1/3 -skew-x-12 bg-white/25 blur-md" initial={{ x: '-200%' }} animate={{ x: '400%' }} transition={{ duration: 2.2, repeat: Infinity, repeatDelay: 1.2 }} />}
                       <span className="relative flex items-center gap-2">
@@ -342,8 +342,8 @@ function Light_Field({ label, icon: Icon, value, onChange, dir, type = 'text', i
           {label}
         </motion.label>
         {multiline
-          ? <textarea {...common} maxLength={1000} rows={2} onChange={(e) => onChange(e.target.value)} className={`${common.className} w-full resize-none`} />
-          : <input {...common} type={type} inputMode={inputMode} autoFocus={autoFocus} onChange={(e) => onChange(e.target.value)} className={`${common.className} absolute bottom-2.5 left-3 right-3 min-w-0`} />}
+          ? <textarea suppressHydrationWarning {...common} maxLength={1000} rows={2} onChange={(e) => onChange(e.target.value)} className={`${common.className} w-full resize-none`} />
+          : <input suppressHydrationWarning {...common} type={type} inputMode={inputMode} autoFocus={autoFocus} onChange={(e) => onChange(e.target.value)} className={`${common.className} absolute bottom-2.5 left-3 right-3 min-w-0`} />}
       </div>
     </motion.div>
   );
@@ -357,15 +357,15 @@ function Stepper({ label, icon: Icon, value, min, max, step = 1, onChange }: { l
     <div className="rounded-2xl bg-paper p-3">
       <div className="flex items-center gap-1.5 text-xs font-semibold text-mist"><Icon size={13} className="text-teal" />{label}</div>
       <div className="mt-2 flex items-center justify-between">
-        <motion.button type="button" whileTap={{ scale: 0.85 }} onClick={() => onChange(clamp(value - step))} disabled={value <= min} aria-label={`− ${label}`}
+        <motion.button suppressHydrationWarning type="button" whileTap={{ scale: 0.85 }} onClick={() => onChange(clamp(value - step))} disabled={value <= min} aria-label={`− ${label}`}
           className="flex h-9 w-9 items-center justify-center rounded-full bg-white text-navy shadow-sm disabled:opacity-30"><Minus size={16} /></motion.button>
         <div className="relative h-9 w-16 overflow-hidden text-center">
           {editing ? (
-            <input type="number" min={min} max={max} value={value} aria-label={label} autoFocus onBlur={() => setEditing(false)}
+            <input suppressHydrationWarning type="number" min={min} max={max} value={value} aria-label={label} autoFocus onBlur={() => setEditing(false)}
               onChange={(e) => onChange(clamp(Number(e.target.value) || min))}
               className="h-9 w-full bg-transparent text-center font-display text-2xl font-bold text-navy outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none" />
           ) : (
-            <button type="button" onClick={() => setEditing(true)} aria-label={label} className="h-9 w-full">
+            <button suppressHydrationWarning type="button" onClick={() => setEditing(true)} aria-label={label} className="h-9 w-full">
               <AnimatePresence mode="popLayout" initial={false}>
                 <motion.span key={value} className="block font-display text-2xl font-bold leading-9 text-navy"
                   initial={{ y: 16, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: -16, opacity: 0 }} transition={{ duration: 0.18 }}>{value}</motion.span>
@@ -373,7 +373,7 @@ function Stepper({ label, icon: Icon, value, min, max, step = 1, onChange }: { l
             </button>
           )}
         </div>
-        <motion.button type="button" whileTap={{ scale: 0.85 }} onClick={() => onChange(clamp(value + step))} disabled={value >= max} aria-label={`+ ${label}`}
+        <motion.button suppressHydrationWarning type="button" whileTap={{ scale: 0.85 }} onClick={() => onChange(clamp(value + step))} disabled={value >= max} aria-label={`+ ${label}`}
           className="flex h-9 w-9 items-center justify-center rounded-full bg-navy text-white shadow-sm disabled:opacity-30"><Plus size={16} /></motion.button>
       </div>
     </div>

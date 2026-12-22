@@ -36,6 +36,7 @@ struct Dashboard_Screen: View {
                  subtitle: isRoot ? (stationName.isEmpty ? l("Owner dashboard", "لوحة المالك") : stationName) : nil,
                  onBack: isRoot ? nil : { nav.back() },
                  actions: [Page_Action(systemImage: "bell", label: l("Notifications", "الإشعارات")) { nav.open(.notifications) }]) {
+            if isRoot { Subscription_Banner() }
             Segmented_Tabs(options: [("today", l("Today", "اليوم")), ("week", l("Week", "الأسبوع")), ("month", l("Month", "الشهر"))], selection: $range)
             if let error { Error_Note(text: error.text) { Task { await load() } } }
             Button { if access.can(.finance) { nav.open(.finance) } } label: {
@@ -202,6 +203,7 @@ struct Finance_Screen: View {
         let today = stationDay()
         Car_Page(title: Screen.finance.title, subtitle: Date_Format.monthName(String(today.prefix(7)), arabic: Language_State.shared.isArabic),
                  onBack: isRoot ? nil : { nav.back() }) {
+            if isRoot { Subscription_Banner() }
             if let error { Error_Note(text: error.text) }
             Navy_Card {
                 Text(l("Revenue after refunds", "الإيراد بعد المرتجعات")).font(Car_Font.label).foregroundStyle(Car_Colors.tealGlow)

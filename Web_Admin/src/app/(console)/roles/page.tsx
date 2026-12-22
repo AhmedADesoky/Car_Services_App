@@ -50,13 +50,13 @@ export default function RolesPage() {
   return (
     <>
       <Page_Header title="Roles & access" subtitle="Company departments and what each role may do. Every change is audited and takes effect immediately."
-        actions={manage ? <button className="btn btn-primary" onClick={() => setCreating(true)}><Plus size={16} /> New role</button> : undefined} />
+        actions={manage ? <button suppressHydrationWarning className="btn btn-primary" onClick={() => setCreating(true)}><Plus size={16} /> New role</button> : undefined} />
       {!roles || !permissions ? <Skeleton className="h-96" /> : (
         <div className="grid gap-4 lg:grid-cols-[280px_1fr]">
           <div className="space-y-4">
             <nav className="panel p-2" aria-label="Roles">
               {roles.map((r) => (
-                <button key={r.id} onClick={() => setSelected(r.id)} className={`relative flex min-h-12 w-full items-center justify-between rounded-xl px-3 text-left text-sm ${role?.id === r.id ? 'text-white' : 'text-mist hover:text-white'}`}>
+                <button suppressHydrationWarning key={r.id} onClick={() => setSelected(r.id)} className={`relative flex min-h-12 w-full items-center justify-between rounded-xl px-3 text-left text-sm ${role?.id === r.id ? 'text-white' : 'text-mist hover:text-white'}`}>
                   {role?.id === r.id && <motion.span layoutId="role-pick" className="absolute inset-0 rounded-xl bg-glow/10 ring-1 ring-glow/30" transition={{ type: 'spring', stiffness: 420, damping: 34 }} />}
                   <span className="relative flex items-center gap-2">{r.is_system && <Lock size={13} className="text-mist" />}{r.name}</span>
                   <span className="relative text-xs text-mist">{r.members} · {r.permissions.length}</span>
@@ -73,7 +73,7 @@ export default function RolesPage() {
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
               <div><h2 className="font-display text-xl font-semibold text-white">{role?.name}</h2><p className="text-sm text-mist">{role?.description}</p></div>
               <AnimatePresence>{dirty && !locked && (
-                <motion.button initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.9 }} className="btn btn-primary" onClick={save}><Save size={16} /> Save changes</motion.button>
+                <motion.button suppressHydrationWarning initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.9 }} className="btn btn-primary" onClick={save}><Save size={16} /> Save changes</motion.button>
               )}</AnimatePresence>
             </div>
             {role?.name === 'Super Admin' && <p className="mb-4 rounded-xl border border-line bg-ink/40 p-3 text-sm text-mist">Super Admin always has every permission and cannot be reduced.</p>}
@@ -86,7 +86,7 @@ export default function RolesPage() {
                       const on = draft.has(p.code);
                       const grantable = me?.permissions.includes(p.code);
                       return (
-                        <button key={p.code} type="button" disabled={locked || !grantable} aria-pressed={on}
+                        <button suppressHydrationWarning key={p.code} type="button" disabled={locked || !grantable} aria-pressed={on}
                           onClick={() => setDraft((d) => { const n = new Set(d); if (n.has(p.code)) n.delete(p.code); else n.add(p.code); return n; })}
                           className={`flex min-h-14 items-start gap-3 rounded-xl border p-3 text-left text-sm transition-colors disabled:cursor-not-allowed ${on ? 'border-glow/50 bg-glow/10' : 'border-line hover:border-glow/30'} ${locked ? 'opacity-80' : ''}`}>
                           <span className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${on ? 'border-glow bg-glow text-ink' : 'border-line'}`}>
@@ -105,10 +105,10 @@ export default function RolesPage() {
       )}
       <Modal open={creating} onClose={() => setCreating(false)} title="New role">
         <div className="space-y-4">
-          <Field label="Name"><input className="field" value={newRole.name} onChange={(e) => setNewRole({ ...newRole, name: e.target.value })} /></Field>
-          <Field label="Description"><input className="field" value={newRole.description} onChange={(e) => setNewRole({ ...newRole, description: e.target.value })} /></Field>
+          <Field label="Name"><input suppressHydrationWarning className="field" value={newRole.name} onChange={(e) => setNewRole({ ...newRole, name: e.target.value })} /></Field>
+          <Field label="Description"><input suppressHydrationWarning className="field" value={newRole.description} onChange={(e) => setNewRole({ ...newRole, description: e.target.value })} /></Field>
         </div>
-        <div className="mt-5 flex justify-end gap-2"><button className="btn btn-ghost" onClick={() => setCreating(false)}>Cancel</button><button className="btn btn-primary" disabled={newRole.name.trim().length < 2} onClick={create}>Create</button></div>
+        <div className="mt-5 flex justify-end gap-2"><button suppressHydrationWarning className="btn btn-ghost" onClick={() => setCreating(false)}>Cancel</button><button suppressHydrationWarning className="btn btn-primary" disabled={newRole.name.trim().length < 2} onClick={create}>Create</button></div>
       </Modal>
       <Toast message={toast?.text ?? null} tone={toast?.tone} onDone={() => setToast(null)} />
     </>

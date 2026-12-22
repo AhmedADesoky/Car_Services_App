@@ -26,7 +26,8 @@ final class Plate_Entry_View_Model {
 /// Where a confirmed plate leads: its open order, the known car, or "new car".
 @MainActor
 func route(_ r: PlateScanResult, nav: Station_Nav) {
-    if let open = r.openOrder { nav.openOrder(open.id, .inProgress, replace: true) }
+    // second scan of a car that already has an order = the car is leaving (records car-out on the order screen)
+    if let open = r.openOrder { nav.openOrder(open.id, .inProgress, replace: true, scanId: r.scanId) }
     else if let v = r.vehicle { nav.openVehicle(v.id, .returning, replace: true, scanId: r.scanId) }
     else { nav.newCar(plate: r.plateKey, scanId: r.scanId) }
 }

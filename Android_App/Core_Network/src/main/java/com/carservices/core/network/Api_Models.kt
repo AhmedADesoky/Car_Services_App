@@ -22,6 +22,19 @@ data class BindResponse(val deviceId: String, val stationCode: String, val stati
 @Serializable
 data class LoginRequest(val stationCode: String, val deviceId: String, val username: String, val password: String)
 
+/** "Forgot password": a 6-digit code by SMS or email. The answer is the same whether or not the account exists. */
+@Serializable
+data class ForgotPasswordRequest(val stationCode: String, val deviceId: String, val username: String, val channel: String = "sms")
+
+@Serializable
+data class ForgotPasswordSent(val sent: Boolean = true, val channel: String = "sms", val expiresInSeconds: Int = 600)
+
+@Serializable
+data class ResetPasswordRequest(val stationCode: String, val deviceId: String, val username: String, val code: String, val newPassword: String)
+
+@Serializable
+data class ResetPasswordDone(val reset: Boolean = true)
+
 /**
  * Sign-in result. One of three shapes:
  *  - mfaRequired = true  -> mfaToken set, no tokens: ask for the 6-digit code (POST auth/mfa/verify)
@@ -105,7 +118,22 @@ data class MeResponse(
     val features: List<String> = emptyList(),
     val stationName: String,
     val locale: String = "en",
+    /** Trial / paid month: the app shows the banner, the "choose a plan" screen and the friendly lock screen from it. */
+    val subscription: Subscription? = null,
+    /** 2-step verification: on/off and "totp" (authenticator app) or "email". */
+    val mfaEnabled: Boolean = false,
+    val mfaMethod: String? = null,
 )
+
+@Serializable
+data class SubscriptionPlan(val code: String, val name: String, val nameAr: String? = null)
+
+/** phase: trial = "active" | "grace" | "ended"; paid month = "active" | "due" | "grace" | "ended". */
+@Serializable
+data class SubscriptionPeriod(val phase: String, val endsAt: String? = null, val paidUntil: String? = null, val daysLeft: Int? = null, val graceEndsAt: String? = null)
+
+@Serializable
+data class Subscription(val plan: SubscriptionPlan, val trial: SubscriptionPeriod? = null, val paid: SubscriptionPeriod? = null)
 
 /** RFC 9457 problem+json returned by the backend for every error. */
 @Serializable

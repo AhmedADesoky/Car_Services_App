@@ -16,10 +16,26 @@ export interface Platform_Audit_Entry {
 
 /** Deterministic JSON (sorted keys) so the hash can be recomputed exactly when verifying. */
 function canonical(value: unknown): string {
+  // a Date is stored in jsonb as its ISO text: hash it the same way (Object.keys(new Date()) is empty)
+  if (value instanceof Date) return JSON.stringify(value.toISOString());
   if (value === null || typeof value !== 'object') return JSON.stringify(value);
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
   const object = value as Record<string, unknown>;
   return `{${Object.keys(object).sort().map((k) => `${JSON.stringify(k)}:${canonical(object[k])}`).join(',')}}`;
+}
+
+/**
+ * Entries written before 15 Dec 2026 were hashed by an older canonical() that turned a Date into {} (the stored jsonb
+ * holds its ISO text). Found by the 21 Dec 2026 security audit (seq 512 and 551, both station.trial_change). For those
+ * entries only, verify() also accepts that old form; every later entry must match the current form exactly.
+ */
+const LEGACY_DATE_HASH_BEFORE = Date.parse('2026-12-15T00:00:00Z');
+const ISO_TIME = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/;
+function legacyDetails(value: unknown): unknown {
+  if (typeof value === 'string' && ISO_TIME.test(value)) return {};
+  if (Array.isArray(value)) return value.map(legacyDetails);
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, legacyDetails(v)]));
+  return value;
 }
 
 export function auditHash(prevHash: string, seq: number, entry: Platform_Audit_Entry, at: string): string {
@@ -52,21 +68,27 @@ export class Platform_Audit {
   }
 
   /** Recomputes the whole chain. Returns the first broken seq, or null when intact. */
-  async verify(): Promise<{ checked: number; brokenAt: number | null }> {
+  async verify(): Promise<{ checked: number; brokenAt: number | null; legacyHashed: number[] }> {
     const rows = await this.db.query<{
       seq: string; actor_id: string | null; action: string; target_type: string; target_id: string | null;
       tenant_id: string | null; details: Record<string, unknown>; at: Date; prev_hash: string; hash: string;
     }>(`SELECT seq, actor_id, action, target_type, target_id, tenant_id, details, at, prev_hash, hash
           FROM app.platform_audit_logs ORDER BY seq`);
     let prev = 'GENESIS';
+    const legacyHashed: number[] = [];
     for (const row of rows) {
-      const expected = auditHash(prev, Number(row.seq), {
-        actorId: row.actor_id, actorEmail: null, action: row.action, targetType: row.target_type,
-        targetId: row.target_id, tenantId: row.tenant_id, details: row.details,
-      }, new Date(row.at).toISOString());
-      if (row.prev_hash !== prev || row.hash !== expected) return { checked: rows.length, brokenAt: Number(row.seq) };
+      const at = new Date(row.at);
+      const entry = { actorId: row.actor_id, actorEmail: null, action: row.action, targetType: row.target_type,
+        targetId: row.target_id, tenantId: row.tenant_id, details: row.details };
+      let ok = row.prev_hash === prev && row.hash === auditHash(prev, Number(row.seq), entry, at.toISOString());
+      if (!ok && row.prev_hash === prev && at.getTime() < LEGACY_DATE_HASH_BEFORE
+          && row.hash === auditHash(prev, Number(row.seq), { ...entry, details: legacyDetails(row.details) as Record<string, unknown> }, at.toISOString())) {
+        ok = true;
+        legacyHashed.push(Number(row.seq));
+      }
+      if (!ok) return { checked: rows.length, brokenAt: Number(row.seq), legacyHashed };
       prev = row.hash;
     }
-    return { checked: rows.length, brokenAt: null };
+    return { checked: rows.length, brokenAt: null, legacyHashed };
   }
 }

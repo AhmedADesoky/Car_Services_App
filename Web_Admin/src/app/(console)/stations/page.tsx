@@ -26,7 +26,7 @@ export default function StationsPage() {
       <div className="mb-5 grid gap-3 sm:grid-cols-[1fr_180px_180px]">
         <label className="relative"><span className="sr-only">Search</span>
           <Search size={16} className="absolute left-3 top-3.5 text-mist" />
-          <input className="field pl-9" placeholder="Search by name or station code" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input suppressHydrationWarning className="field pl-9" placeholder="Search by name or station code" value={q} onChange={(e) => setQ(e.target.value)} />
         </label>
         <Fancy_Select theme="dark" label="Status" value={status} onChange={(v) => setStatus(v)} options={[{ value: '', label: 'All statuses' }, { value: 'trial', label: 'Trial' }, { value: 'active', label: 'Active' }, { value: 'suspended', label: 'Suspended' }, { value: 'pending_deletion', label: 'Pending deletion' }]} />
         <Fancy_Select theme="dark" label="Plan" value={plan} onChange={(v) => setPlan(v)} options={[{ value: '', label: 'All plans' }, ...(plans.data ?? []).map((p) => ({ value: p.code, label: p.name }))]} />

@@ -61,7 +61,7 @@ Money is in KWD with 3 decimals (12.500). There is no VAT unless you turn it on 
 | ID | Steps | Expected | P/F |
 |---|---|---|---|
 | C1 | More → **Workers** → **+**. Fill Personal (English and Arabic name, mobile `+965…`) → Next | Moves to "Job & branch". A wrong mobile format is refused. | |
-| C2 | Job title `Mechanic`, Full time, branch Shuwaikh → Next | Account & role step. | |
+| C2 | Job title `mmoa`, Full time, branch Shuwaikh → Next | Account & role step. | |
 | C3 | Role **Worker** → Schedule → Review → **Add & send invite** | "Worker added", with the username, employee code and temporary password. Write them down. | |
 | C4 | Repeat for a cashier (Shuwaikh), a branch manager (Shuwaikh), an accountant, and a worker in Salmiya | All 5 show in the list with the right role and branch. | |
 | C5 | Search by name, username, code and phone | Each search finds the person. | |

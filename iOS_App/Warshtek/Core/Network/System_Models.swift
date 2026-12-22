@@ -124,6 +124,21 @@ struct StationSettings: Codable, Equatable {
     var whatsapp: Configured = Configured()
     var knet: KnetMode = KnetMode()
     var push: PushFlags = PushFlags()
+    var stayPricing: StayPricing = StayPricing()
+}
+
+/// Charge for the time the car stays at the station: KWD per started hour (in fils) after some free minutes.
+struct StayPricing: Codable, Equatable {
+    var enabled: Bool = false
+    var hourlyFils: Int = 0
+    var freeMinutes: Int = 60
+}
+
+extension StayPricing {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        enabled = try c.value(.enabled, false); hourlyFils = try c.value(.hourlyFils, 0); freeMinutes = try c.value(.freeMinutes, 60)
+    }
 }
 
 extension StationSettings {
@@ -136,6 +151,7 @@ extension StationSettings {
         whatsapp = try c.value(.whatsapp, Configured())
         knet = try c.value(.knet, KnetMode())
         push = try c.value(.push, PushFlags())
+        stayPricing = try c.value(.stayPricing, StayPricing())
     }
 }
 
@@ -144,6 +160,7 @@ struct SettingsPatch: Codable, Equatable {
     var askRating: Bool? = nil
     var notify: NotifyPrefs? = nil
     var version: Int? = nil
+    var stayPricing: StayPricing? = nil
 }
 
 struct PlanInfo: Codable, Equatable {
@@ -284,9 +301,36 @@ struct AuditEntry: Codable, Equatable, Identifiable {
     var targetId: String? = nil
     var details: [String: JSONValue]? = nil
     let at: String
+    /// Readable sentence + "label: value" lines from the backend; shown instead of the action code and raw details.
+    var text: AuditText? = nil
     var id: Int { seq }
 
-    enum CodingKeys: String, CodingKey { case seq, actorKind, actorName, action, targetType, targetId, details, at }
+    enum CodingKeys: String, CodingKey { case seq, actorKind, actorName, action, targetType, targetId, details, at, text }
+}
+
+struct BiText: Codable, Equatable {
+    var en: String = ""
+    var ar: String = ""
+    /// The text in the app's language (falls back to English when the Arabic is missing).
+    var localized: String { l(en, ar.isEmpty ? en : ar) }
+}
+
+struct AuditLine: Codable, Equatable {
+    var label = BiText()
+    var value = BiText()
+}
+
+struct AuditText: Codable, Equatable {
+    var title = BiText()
+    var lines: [AuditLine] = []
+}
+
+extension AuditText {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        title = try c.value(.title, BiText())
+        lines = try c.value(.lines, [])
+    }
 }
 
 struct AuditPage: Codable, Equatable {

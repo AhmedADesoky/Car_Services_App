@@ -68,7 +68,7 @@ export function Fancy_Select({ value, onChange, options, placeholder = 'Selectâ€
 
   return (
     <div ref={root} className="relative" onKeyDown={onKey}>
-      <button ref={button} type="button" id={`${id}-button`} aria-haspopup="listbox" aria-expanded={open} aria-controls={`${id}-list`} aria-label={label}
+      <button suppressHydrationWarning ref={button} type="button" id={`${id}-button`} aria-haspopup="listbox" aria-expanded={open} aria-controls={`${id}-list`} aria-label={label}
         onClick={() => setOpen((o) => !o)}
         className={`flex min-h-[48px] w-full items-center justify-between gap-3 rounded-[14px] border-[1.5px] px-4 text-start outline-none transition-all duration-200 ${t.button} ${open ? t.open : ''}`}>
         <span className={`truncate ${selected ? '' : 'opacity-50'}`}>{selected?.label ?? placeholder}</span>
@@ -87,7 +87,7 @@ export function Fancy_Select({ value, onChange, options, placeholder = 'Selectâ€
             {search && (
               <div className={`flex items-center gap-2 border-b px-3 ${t.search}`}>
                 <Search size={15} strokeWidth={1.6} className="opacity-50" />
-                <input autoFocus value={query} onChange={(e) => { setQuery(e.target.value); setActive(0); }} placeholder="Type to searchâ€¦"
+                <input suppressHydrationWarning autoFocus value={query} onChange={(e) => { setQuery(e.target.value); setActive(0); }} placeholder="Type to searchâ€¦"
                   className="h-11 w-full bg-transparent text-sm outline-none" aria-label="Search options" />
               </div>
             )}

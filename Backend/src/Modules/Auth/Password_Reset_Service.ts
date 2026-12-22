@@ -4,6 +4,7 @@ import { randomInt, randomUUID } from 'crypto';
 import { Station_Audit } from '../../Common/Audit/Station_Audit';
 import { Db_Client } from '../../Common/Database/Db_Client';
 import { Api_Error } from '../../Common/Errors/Problem_Json_Filter';
+import { resetCodeEmail } from '../../Common/Messaging/Account_Emails';
 import { Outbox } from '../../Common/Outbox/Outbox';
 import { Crypto_Service } from '../../Common/Security/Crypto_Service';
 import { openPhone } from '../../Common/Security/Phone_Crypto';
@@ -15,11 +16,11 @@ const CODE_MINUTES = 10;
 const MAX_CODE_ATTEMPTS = 5;
 const MAX_REQUESTS_PER_HOUR = 3;
 
-export interface Forgot_Input { stationCode: string; deviceId: string; username: string; ip?: string }
+export interface Forgot_Input { stationCode: string; deviceId: string; username: string; ip?: string; channel?: 'sms' | 'email' }
 export interface Reset_Input extends Forgot_Input { code: string; newPassword: string }
 
 /**
- * Forgot password with an SMS code (#6). Rules:
+ * Forgot password with a code sent by SMS or by email - the person chooses (#6). Every role, the owner included. Rules:
  *  - The answer to "send me a code" is always the same, whether or not the account exists (no account discovery).
  *  - Only on a phone already bound to the station; max 3 codes per hour per account; a code lives 10 minutes,
  *    allows 5 tries and works once. Only an HMAC of the code (station key) is stored.
@@ -38,32 +39,42 @@ export class Password_Reset_Service {
   ) {}
 
   async requestCode(input: Forgot_Input) {
-    const generic = { sent: true, expiresInSeconds: CODE_MINUTES * 60,
-      message: 'If this account has a phone number, a code was sent to it.' };
+    const channel = input.channel ?? 'sms';
+    const generic = { sent: true, channel, expiresInSeconds: CODE_MINUTES * 60,
+      message: channel === 'email' ? 'If this account has an email address, a code was sent to it.' : 'If this account has a phone number, a code was sent to it.' };
     const station = await this.stations.findActive(input.stationCode);
     await this.db.withTenant(station.id, async (db) => {
       await this.auth.assertDeviceBound(db, input.deviceId);
-      const { rows: [user] } = await db.query<{ id: string; status: string; phone_e164: Buffer | null }>(
-        `SELECT id, status::text AS status, phone_e164 FROM app.users WHERE username = $1`, [input.username]);
-      if (!user || user.status !== 'active' || !user.phone_e164) return;
+      const { rows: [user] } = await db.query<{ id: string; status: string; phone_e164: Buffer | null; email: string | null; display_name: string; locale: string }>(
+        `SELECT id, status::text AS status, phone_e164, email::text AS email, display_name, locale FROM app.users WHERE username = $1`, [input.username]);
+      if (!user || user.status !== 'active') return;
+      if (channel === 'sms' ? !user.phone_e164 : !user.email) return;      // silently: same answer
       const recent = await db.query<{ n: string }>(
         `SELECT count(*) AS n FROM app.password_resets WHERE user_id = $1 AND created_at > now() - interval '1 hour'`, [user.id]);
       if (Number(recent.rows[0].n) >= MAX_REQUESTS_PER_HOUR) return;     // silently: same answer
 
-      const phone = await openPhone(this.crypto, db, station.id, user.id, user.phone_e164);
       const id = randomUUID();
       const code = randomInt(0, 1_000_000).toString().padStart(6, '0');
       await db.query(`UPDATE app.password_resets SET used_at = now() WHERE user_id = $1 AND used_at IS NULL`, [user.id]);
       await db.query(
-        `INSERT INTO app.password_resets (id, tenant_id, user_id, code_hash, device_id, expires_at)
-         VALUES ($1,$2,$3,$4,$5, now() + make_interval(mins => $6))`,
-        [id, station.id, user.id, await this.codeHash(db, station.id, id, code), input.deviceId, CODE_MINUTES]);
-      await this.outbox.enqueue(db, station.id, 'message.send', {
-        channel: 'sms', to: phone, template: 'password_reset',
-        text: `${station.display_name}: your password reset code is ${code}. It expires in ${CODE_MINUTES} minutes. Never share it.`,
-      }, `password_reset:${id}`);
+        `INSERT INTO app.password_resets (id, tenant_id, user_id, code_hash, device_id, expires_at, channel)
+         VALUES ($1,$2,$3,$4,$5, now() + make_interval(mins => $6), $7)`,
+        [id, station.id, user.id, await this.codeHash(db, station.id, id, code), input.deviceId, CODE_MINUTES, channel]);
+      if (channel === 'email') {
+        const mail = resetCodeEmail({ locale: user.locale === 'en' ? 'en' : 'ar', name: user.display_name, stationName: station.display_name,
+          code, minutes: CODE_MINUTES });
+        await this.outbox.enqueue(db, station.id, 'message.send', {
+          channel: 'email', to: user.email, template: 'password_reset', subject: mail.subject, text: mail.text, html: mail.html,
+        }, `password_reset:${id}`);
+      } else {
+        const phone = await openPhone(this.crypto, db, station.id, user.id, user.phone_e164!);
+        await this.outbox.enqueue(db, station.id, 'message.send', {
+          channel: 'sms', to: phone, template: 'password_reset',
+          text: `${station.display_name}: your password reset code is ${code}. It expires in ${CODE_MINUTES} minutes. Never share it.`,
+        }, `password_reset:${id}`);
+      }
       await this.audit.record(db, station.id, { action: 'auth.password_reset_requested', targetType: 'user', targetId: user.id,
-        actorKind: 'system', deviceId: input.deviceId, ip: input.ip ?? null });
+        actorKind: 'system', deviceId: input.deviceId, ip: input.ip ?? null, details: { channel } });
     });
     return generic;
   }

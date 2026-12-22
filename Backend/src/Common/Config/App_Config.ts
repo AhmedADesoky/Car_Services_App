@@ -29,6 +29,15 @@ const Env_Schema = z.object({
   ATTENDANCE_INTEGRITY: z.enum(['play', 'dev', 'off']).default('dev'),
   // Sign of the head-turn signal: 1 = the app sends upright, NOT mirrored frames (a turn to the worker's right moves the
   // nose to the image's left = negative yaw). Set -1 only if field tests on a phone model show mirrored frames.
+  // Public website that hosts the account activation page (/activate?token=...) and how long an account link lives.
+  PUBLIC_SITE_URL: z.string().url().default('http://localhost:3002'),
+  ACCOUNT_LINK_TTL_HOURS: z.coerce.number().int().min(1).max(168).default(48),
+  // Subscription payments. 'test' = a built-in practice checkout page (refused in production); 'tap' = Tap Payments
+  // hosted checkout (KNET + cards; card details are typed on Tap's page, never on ours). API_PUBLIC_URL is this API's
+  // address as the payment page and the phone can reach it (return page + webhook).
+  PAYMENT_PROVIDER: z.enum(['test', 'tap']).default('test'),
+  TAP_SECRET_KEY: z.string().min(10).optional(),
+  API_PUBLIC_URL: z.string().url().default('http://localhost:3000'),
   ATTENDANCE_YAW_SIGN: z.coerce.number().int().refine((v) => v === 1 || v === -1).default(1),
 });
 

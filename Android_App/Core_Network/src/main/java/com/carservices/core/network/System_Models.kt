@@ -58,7 +58,12 @@ data class StationSettings(
     val whatsapp: Configured = Configured(),
     val knet: KnetMode = KnetMode(),
     val push: PushFlags = PushFlags(),
+    val stayPricing: StayPricing = StayPricing(),
 )
+
+/** Charge for the time the car stays at the station: KWD per started hour (in fils) after some free minutes. */
+@Serializable
+data class StayPricing(val enabled: Boolean = false, val hourlyFils: Long = 0, val freeMinutes: Int = 60)
 
 @Serializable
 data class SettingsPatch(
@@ -66,6 +71,7 @@ data class SettingsPatch(
     val askRating: Boolean? = null,
     val notify: NotifyPrefs? = null,
     val version: Int? = null,
+    val stayPricing: StayPricing? = null,
 )
 
 @Serializable
@@ -114,7 +120,18 @@ data class AuditEntry(
     val targetId: String? = null,
     val details: JsonObject? = null,
     val at: String,
+    /** Readable sentence + "label: value" lines from the backend; shown instead of the action code and raw details. */
+    val text: AuditText? = null,
 )
+
+@Serializable
+data class BiText(val en: String = "", val ar: String = "")
+
+@Serializable
+data class AuditLine(val label: BiText = BiText(), val value: BiText = BiText())
+
+@Serializable
+data class AuditText(val title: BiText = BiText(), val lines: List<AuditLine> = emptyList())
 
 @Serializable
 data class AuditPage(val items: List<AuditEntry> = emptyList(), val nextBeforeSeq: Long? = null)

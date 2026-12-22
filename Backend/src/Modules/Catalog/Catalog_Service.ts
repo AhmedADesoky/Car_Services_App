@@ -64,7 +64,7 @@ export class Catalog_Service {
          LEFT JOIN LATERAL (SELECT price_fils FROM app.service_prices p
                              WHERE p.service_id = s.id AND p.branch_id = $1 AND p.effective_from <= now()
                                AND (p.effective_to IS NULL OR p.effective_to > now())) bp ON $1::uuid IS NOT NULL
-        WHERE ($2::boolean OR s.retired_at IS NULL)
+        WHERE ($2::boolean OR s.retired_at IS NULL) AND s.system_kind IS NULL
           AND ($3::text IS NULL OR s.name_en ILIKE '%' || $3 || '%' OR s.name_ar ILIKE '%' || $3 || '%' OR s.code ILIKE $3 || '%')
         ORDER BY c.sort NULLS LAST, c.name_en NULLS LAST, s.name_en`,
       [opts.branchId ?? null, !!opts.includeRetired, opts.q?.replace(/[%_]/g, '') || null]);

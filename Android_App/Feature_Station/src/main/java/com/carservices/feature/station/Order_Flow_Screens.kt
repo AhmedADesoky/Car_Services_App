@@ -205,6 +205,15 @@ fun OrderScreen(nav: StationNav, repo: StationRepository) {
         }) {
         item { ErrorNote(s.error) }
         if (o != null) {
+            // the car was scanned again while it has this order = it is leaving
+            if (o.carOutAt == null && o.status in listOf("in_progress", "ready", "closed") && (nav.exitScanId != null || o.status != "in_progress")) item {
+                GlassCard(padding = 12.dp) {
+                    CarRow(if (nav.exitScanId != null) l("This car was scanned again", "تم مسح هذه السيارة مرة أخرى") else l("Car still at the station", "السيارة ما زالت في المحطة"),
+                        l("Record the time it leaves the station.", "سجّل وقت خروجها من المحطة."), icon = Icons.Outlined.Timer)
+                    CarButton(l("Car out now", "خروج السيارة الآن"), { vm.carOut(nav.exitScanId); nav.exitScanId = null }, icon = Icons.Outlined.CheckCircle,
+                        tone = CarColors.Teal, enabled = s.busy == null && (o.status != "in_progress" || o.canMarkReady))
+                }
+            }
             item {
                 NavyCard {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -232,11 +241,12 @@ fun OrderScreen(nav: StationNav, repo: StationRepository) {
                     GlassCard(padding = 8.dp) { CarRow(svc.label(), svc.priceFils?.let { money(it) }, icon = Icons.Outlined.Add, onClick = { vm.addService(svc.id) }) }
                 }
             }
-            items(o.items.filter { it.status != "removed" }, key = { it.id }) { item ->
+            items(o.items.filter { it.status != "removed" && it.kind == "service" }, key = { it.id }) { item ->
                 JobCard(item, o.status, tick, busy = s.busy == item.id, doneOpen = s.doneFor == item.id,
                     onStart = { vm.startItem(item.id) }, onPause = { vm.pauseItem(item.id) }, onOpenDone = { vm.openDone(if (s.doneFor == item.id) null else item.id) },
                     onDone = { outcomes, note -> vm.doneItem(item.id, outcomes, note) }, onSkip = { vm.skipItem(item.id, it) }, onRemove = { vm.removeItem(item.id) })
             }
+            item { CarTimesCard(o) }
             item { OrderFiles(o.id, repo, editable = o.status in listOf("open", "in_progress", "ready")) }
             item {
                 GlassCard {

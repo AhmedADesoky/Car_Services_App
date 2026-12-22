@@ -139,6 +139,11 @@ The threshold is chosen on development and APCER / BPCER / ACER / AUC are report
 challenge runs from the YuNet landmarks, with its thresholds measured on real faces. The notebook exports **one** ONNX
 (both crops in, fused spoof score out) with a parity check and a model card. The server ViT (03) and the blink / smile
 prompts (MediaPipe) are later steps.
+
+**v2.1 (current notebook):** two MobileNetV3-**Large** students (distilled from ConvNeXt-Tiny teachers), light normalisation
+of dark frames (same rule in the notebook and the AI service, from the model card), 55 % real faces per batch with extra
+weight on hard real faces, mirror-image averaging, a reject threshold with a 95 % safety bound, and robustness judged with
+the app's accept / retry / reject band. The phone apps light the face with a white screen in dark rooms during check-in.
 `01_Liveness_Dataset_Preparation` · `02_Liveness_Passive_Training` · `03_Liveness_Server_Vit_Training` ·
 `04_Liveness_Active_Prompts` · `05_Liveness_Evaluation` (APCER / BPCER / ACER, ISO/IEC 30107-3) ·
 `06_Liveness_Model_Export`
